@@ -389,6 +389,7 @@ fieldset.rzone .seg{ margin-bottom:10px; }
   const ERR = (code, message) => { const e = new Error(message); e.code = code; return e; };
   const S = { seq:0, base:null, listeners:new Set(), timer:null, polling:false };
   const enc = encodeURIComponent;
+  const encSeg = id => String(id).replace(/%/g, '%25').replace(/\//g, '%2F');
   async function api(method, url, body, raw){
     let r;
     try{
@@ -424,13 +425,13 @@ fieldset.rzone .seg{ margin-bottom:10px; }
     return {
       limit: n => query(collPath, { ...opts, limit:n }),
       orderBy: (f, dir) => query(collPath, { ...opts, orderBy:f, dir:dir || 'asc' }),
-      doc: id => docRef(collPath + '/' + id),
+      doc: id => docRef(collPath + '/' + encSeg(id)),
       get: async () => snapColl(await api('GET', `/api/coll?path=${enc(collPath)}${opts.limit ? '&limit=' + opts.limit : ''}${opts.orderBy ? `&orderBy=${enc(opts.orderBy)}&dir=${opts.dir}` : ''}`)),
       onSnapshot(cb, onErr){ return listen({ kind:'coll', path:collPath, run: async () => cb(await this.get()), onErr }); }
     };
   }
   function docRef(p){
-    const id = p.split('/').pop();
+    const id = p.split('/').pop().replace(/%2F/gi, '/').replace(/%25/g, '%');
     return {
       id, path:p,
       collection: name => query(p + '/' + name, {}),
@@ -1459,7 +1460,7 @@ function srvLocalBase(){ try{ const r = localStorage.getItem(LS_KEY4); if (!r) r
 async function srvSeedFromDevice(db){
   const d = srvLocalBase(); if (!d) return false;
   const writes = [];
-  for (const [c, all] of Object.entries(d.docs || {})) for (const [id, doc] of Object.entries(all || {})) if (doc && typeof doc === 'object' && !Array.isArray(doc)) writes.push({ path:`compta/principal/${c}/${id}`, data:doc });
+  for (const [c, all] of Object.entries(d.docs || {})) for (const [id, doc] of Object.entries(all || {})) if (doc && typeof doc === 'object' && !Array.isArray(doc)) writes.push({ path:`compta/principal/${c}/${String(id).replace(/%/g, '%25').replace(/\//g, '%2F')}`, data:doc });
   writes.push({ path:'compta/principal', data:d.meta });        // le document des comptes en dernier : le serveur n’est « occupé » qu’une fois tout transféré
   try{ await db.batchImport(writes, true); }
   catch(e){ if (e && e.code === 'already_exists') return true; throw e; }
