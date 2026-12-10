@@ -9220,5 +9220,171 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
  document.querySelectorAll('#fn a[href^="#"]').forEach(function(a){a.addEventListener("click",function(e){var t=$(a.getAttribute("href"),$("#fn"));if(t){e.preventDefault();t.scrollIntoView({behavior:"smooth"})}})});
 })();
 </script>
+<style id="fx-css">
+/* =====================================================================
+   INTERACTIONS : bouton magnétique, projecteur au curseur,
+   apparition au défilement, navigation collante.
+   Désactivées automatiquement sur écran tactile (magnétique, projecteur)
+   et quand le système demande moins d’animations.
+   ===================================================================== */
+@property --fx-a{ syntax:'<percentage>'; inherits:false; initial-value:0%; }
+:root{ --fx-ease:cubic-bezier(.2,.8,.2,1); }
+/* projecteur qui suit le curseur sur les cartes */
+.fx-spot{ background-image:radial-gradient(420px circle at var(--sx,50%) var(--sy,50%), color-mix(in srgb, var(--fx-tint, var(--accent, #0b5d3b)) var(--fx-a), transparent), transparent 70%); }
+.fx-spot.fx-lit{ --fx-a:11%; }
+.kpi.main.fx-spot, #fn .fn-cta.fx-spot{ --fx-tint:#fff; }
+.kpi.main.fx-spot.fx-lit{ --fx-a:18%; }
+/* apparition au défilement */
+.fx-rv{ opacity:0; translate:0 16px; }
+.fx-rv.fx-in{ opacity:1; translate:0 0; transition:opacity .55s var(--fx-ease), translate .55s var(--fx-ease); transition-delay:var(--fx-d, 0ms); }
+/* navigation collante */
+.topbar, #fn .fn-h{ transition:box-shadow .25s ease, background-color .25s ease; }
+body.fx-scrolled .topbar{ box-shadow:0 6px 22px rgba(16,24,40,.09); }
+body.fx-scrolled #fn .fn-h{ box-shadow:0 6px 22px rgba(11,42,91,.10); }
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  body.fx-scrolled .topbar{ background:color-mix(in srgb, var(--card) 82%, transparent); -webkit-backdrop-filter:saturate(1.6) blur(12px); backdrop-filter:saturate(1.6) blur(12px); }
+}
+.fx-tabs{ position:sticky; top:calc(var(--fx-top, 0px) + 8px); z-index:12; background:var(--card); transition:box-shadow .2s ease; }
+.fx-tabs.fx-stuck{ box-shadow:0 10px 24px rgba(16,24,40,.13); }
+@media print{ .fx-rv{ opacity:1 !important; translate:none !important; } .fx-spot{ background-image:none !important; } .fx-tabs{ position:static; box-shadow:none; } }
+@media (prefers-reduced-motion:reduce){ .fx-rv{ opacity:1 !important; translate:none !important; } }
+</style>
+<script id="fx-js">
+(()=>{
+  'use strict';
+  const fine = matchMedia('(hover:hover) and (pointer:fine)'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const MAG = '.btn, .fn-btn, .coswitch, .tb-bell, .seg button, #nav button, .kpi, .topbar button';
+  const NOMAG = '.lg-pw button, [disabled], [aria-disabled="true"], .fx-rv';
+  const SPOT = '.card, .kpi, #fn .fn-c, #fn .fn-cta, .invcard, .mdl-card';
+  const RV_MAIN = '.pagehead, .kpi, .card, .dash-h, #main > .alert, .invcard';
+  const RV_FN = '.fn-t, .fn-c, .fn-pt, .fn-cta, .fn-cp, .fn-fg > *';
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  const motion = () => !calm.matches;
+
+  /* ---------- bouton magnétique : interpolation à chaque image, sans toucher aux transitions existantes ---------- */
+  const anim = new Map(); let raf = 0;
+  function tick(){
+    raf = 0;
+    anim.forEach((s, el)=>{
+      s.x += (s.tx - s.x) * .2; s.y += (s.ty - s.y) * .2;
+      if (Math.abs(s.tx - s.x) < .04 && Math.abs(s.ty - s.y) < .04){ s.x = s.tx; s.y = s.ty; }
+      if (!el.isConnected || (!s.x && !s.y && !s.tx && !s.ty)){ el.style.translate = ''; anim.delete(el); return; }
+      el.style.translate = `${s.x.toFixed(2)}px ${s.y.toFixed(2)}px`;
+    });
+    if (anim.size) raf = requestAnimationFrame(tick);
+  }
+  function aim(el, x, y){ const s = anim.get(el) || { x:0, y:0, tx:0, ty:0 }; s.tx = x; s.ty = y; anim.set(el, s); if (!raf) raf = requestAnimationFrame(tick); }
+  function reach(el, r){
+    if (el.matches('.fn-btn')) return 8;
+    if (el.matches('.kpi')) return 4;
+    if (el.matches('#nav button, .coswitch') || r.width > 240) return 3;
+    if (el.matches('.sm') || r.height < 30) return 3;
+    return 6;
+  }
+
+  /* ---------- projecteur : coordonnées locales + fondu de l’intensité ---------- */
+  function prep(el){
+    if (el.__fx !== undefined) return el.__fx;
+    const cs = getComputedStyle(el);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return (el.__fx = false);   // ne jamais écraser un fond existant
+    const P = cs.transitionProperty.split(','), D = cs.transitionDuration.split(','), T = cs.transitionTimingFunction.split(','), L = cs.transitionDelay.split(',');
+    const keep = P.map((p, i)=>`${p.trim()} ${D[i % D.length].trim()} ${T[i % T.length].trim()} ${L[i % L.length].trim()}`).filter((x, i)=>parseFloat(D[i % D.length]) > 0 || parseFloat(L[i % L.length]) > 0);
+    el.style.transition = keep.concat('--fx-a .35s ease').join(', ');   // conserve les transitions déjà définies
+    el.classList.add('fx-spot');
+    return (el.__fx = true);
+  }
+
+  let px = -1, py = -1, tgt = null, pend = false, magEl = null, spotEl = null;
+  function frame(){
+    pend = false;
+    if (!fine.matches){ release(); return; }
+    let m = tgt && tgt.closest ? tgt.closest(MAG) : null;
+    if (m && (m.matches(NOMAG) || m.closest('.lg-pw') || !motion())) m = null;
+    if (magEl && magEl !== m) aim(magEl, 0, 0);
+    if (m){
+      const r = m.getBoundingClientRect(), s = anim.get(m), k = reach(m, r);
+      const cx = r.left - (s ? s.x : 0) + r.width / 2, cy = r.top - (s ? s.y : 0) + r.height / 2;
+      aim(m, clamp((px - cx) / (r.width / 2)) * k, clamp((py - cy) / (r.height / 2)) * k * .8);
+    }
+    magEl = m;
+    const sp = tgt && tgt.closest ? tgt.closest(SPOT) : null;
+    if (spotEl && spotEl !== sp) spotEl.classList.remove('fx-lit');
+    if (sp && prep(sp)){
+      const r = sp.getBoundingClientRect();
+      sp.style.setProperty('--sx', `${(px - r.left).toFixed(1)}px`); sp.style.setProperty('--sy', `${(py - r.top).toFixed(1)}px`);
+      if (!sp.classList.contains('fx-lit')) requestAnimationFrame(()=>sp.classList.add('fx-lit'));
+    }
+    spotEl = sp && sp.__fx ? sp : null;
+  }
+  const ask = () => { if (!pend){ pend = true; requestAnimationFrame(frame); } };
+  function release(){ if (magEl) aim(magEl, 0, 0); if (spotEl) spotEl.classList.remove('fx-lit'); magEl = spotEl = null; tgt = null; }
+  document.addEventListener('pointermove', e=>{ if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return; px = e.clientX; py = e.clientY; tgt = e.target; ask(); }, { passive:true });
+  document.documentElement.addEventListener('pointerleave', release);
+  window.addEventListener('blur', release);
+  document.addEventListener('pointerdown', e=>{ if (e.pointerType === 'touch') release(); }, { passive:true });
+
+  /* ---------- apparition au défilement ---------- */
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es=>{
+    let i = 0;
+    es.forEach(en=>{ if (!en.isIntersecting) return; io.unobserve(en.target); show(en.target, (i++) * 55); });
+  }, { rootMargin:'0px', threshold:0 }) : null;
+  function show(el, d){
+    el.style.setProperty('--fx-d', `${Math.min(d, 385)}ms`); el.classList.add('fx-in');
+    let over = false; const done = () => { if (over) return; over = true; el.classList.remove('fx-rv', 'fx-in'); el.style.removeProperty('--fx-d'); };
+    el.addEventListener('transitionend', e=>{ if (e.target === el && e.propertyName === 'opacity') done(); });
+    setTimeout(done, 900 + d);
+  }
+  function reveal(root, sel, max){
+    if (!io || !root || !motion()) return;
+    let n = 0;
+    root.querySelectorAll(sel).forEach(el=>{
+      if (n >= max || el.classList.contains('fx-rv')) return;
+      const up = el.parentElement && el.parentElement.closest(sel); if (up && root.contains(up)) return;   // un seul niveau : pas de carte dans une carte
+      if (el.closest('.modal-back')) return;
+      if (el.getBoundingClientRect().bottom < 0) return;                     // déjà dépassé : affiché tel quel
+      el.classList.add('fx-rv'); io.observe(el); n++;
+    });
+  }
+
+  /* ---------- navigation collante ---------- */
+  function topH(){ const tb = document.querySelector('.topbar'); return tb && tb.getClientRects().length ? tb.getBoundingClientRect().height : 0; }
+  let sPend = false;
+  function onScroll(){
+    sPend = false;
+    document.body.classList.toggle('fx-scrolled', window.scrollY > 4);
+    const h = topH(); document.documentElement.style.setProperty('--fx-top', `${h}px`);
+    const t = document.querySelector('#main .fx-tabs'); if (t) t.classList.toggle('fx-stuck', t.getBoundingClientRect().top <= h + 9);
+    if (magEl || spotEl) ask();
+  }
+  const scrolled = () => { if (!sPend){ sPend = true; requestAnimationFrame(onScroll); } };
+  window.addEventListener('scroll', scrolled, { passive:true });
+  window.addEventListener('resize', scrolled, { passive:true });
+
+  /* ---------- branchement sur chaque affichage de page ---------- */
+  let lastKey = '';
+  function pageKey(main){
+    let r = ''; try{ r = (typeof UI !== 'undefined' && UI && UI.route) || ''; }catch(e){}
+    const h1 = main.querySelector('h1'), tab = main.querySelector(':scope > .seg .on');
+    return [document.body.classList.contains('login') ? 'login' : 'app', r, h1 ? h1.textContent : '', tab ? tab.textContent : ''].join('|');
+  }
+  function onRender(){
+    const main = document.getElementById('main'); if (!main) return;
+    main.querySelectorAll(':scope > .pagehead + .seg').forEach(s=>s.classList.add('fx-tabs'));
+    const key = pageKey(main);
+    if (key !== lastKey){ lastKey = key; reveal(main, RV_MAIN, 36); }   // nouvelle page ou nouvel onglet ; pas lors d’un simple rafraîchissement
+    if (magEl && !magEl.isConnected) magEl = null;
+    if (spotEl && !spotEl.isConnected) spotEl = null;
+    scrolled();
+  }
+  function boot(){
+    const main = document.getElementById('main');
+    if (main) new MutationObserver(onRender).observe(main, { childList:true });
+    const fn = document.getElementById('fn'); if (fn) reveal(fn, RV_FN, 60);
+    onRender();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
+
 </body>
 </html>
