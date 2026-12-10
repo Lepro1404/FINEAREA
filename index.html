@@ -2469,9 +2469,17 @@ const IC = {
 };
 const icon = (k, cls='') => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
 const lockTag = () => `<span class="lock">${icon('lock')}Validé · verrouillé</span>`;
-const NAV = [
+const NAV = [   // espaces de travail : opérations courantes d’abord, rapports et paramètres à part
   {r:'dashboard', t:'Tableau de bord', i:'home', p:'dashboard'},
   {r:'notifications', t:'Notifications', i:'bell', p:'notifications'},
+  {g:'Clinique'},
+  {r:'clinique', t:'Tableau de bord clinique', i:'chart', p:'clinique_voir'},
+  {r:'cl_patients', t:'Patients', i:'id', p:'clinique_voir'},
+  {r:'cl_consult', t:'Consultations', i:'list', p:'clinique_medical'},
+  {r:'cl_labo', t:'Laboratoire', i:'check', p:'clinique_labo'},
+  {r:'cl_pharma', t:'Pharmacie', i:'check', p:'clinique_pharma'},
+  {r:'cl_caisse', t:'Caisse et facturation', i:'pay', p:'clinique_caisse'},
+  {r:'cl_notifs', t:'Notifications cliniques', i:'in', p:'clinique_voir'},
   {g:'Factures'},
   {r:'factures', t:'Factures', i:'upload', p:'factures'},
   {r:'gestion', t:'Gestion des factures', i:'list', p:'gestion'},
@@ -2484,41 +2492,34 @@ const NAV = [
   {r:'banques', t:'Banques et chèques', i:'bank', p:'compta'},
   {g:'Comptabilité'},
   {r:'journal', t:'Journaux / écritures', i:'book', p:'compta'},
-  {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
   {r:'clients', t:'Clients', i:'users', p:'tiers'},
   {r:'fournisseurs', t:'Fournisseurs', i:'truck', p:'tiers'},
-  {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
   {g:'Paie'},
   {r:'paie', t:'Paie', i:'pay', p:'paie_voir'},
   {r:'salaries', t:'Salariés', i:'id', p:'paie_voir'},
-  {r:'paie_etats', t:'États de paie', i:'list', p:'paie_voir'},
-  {r:'paie_params', t:'Paramètres de paie', i:'gear', p:'paie_params'},
   {g:'Stock'},
   {r:'stock', t:'Tableau de bord stock', i:'chart', p:'stock_voir'},
   {r:'stock_articles', t:'Articles', i:'list', p:'stock_voir'},
   {r:'stock_mvts', t:'Mouvements', i:'in', p:'stock_voir'},
   {r:'stock_inv', t:'Inventaires', i:'check', p:'stock_voir'},
   {r:'stock_alertes', t:'Alertes de stock', i:'shield', p:'stock_voir'},
-  {r:'stock_rapports', t:'Rapports de stock', i:'book', p:'stock_voir'},
   {g:'Flotte'},
   {r:'flotte', t:'Tableau de bord flotte', i:'chart', p:'flotte_voir'},
   {r:'flotte_vehicules', t:'Véhicules et motos', i:'truck', p:'flotte_voir'},
   {r:'flotte_conducteurs', t:'Conducteurs', i:'id', p:'flotte_voir'},
   {r:'flotte_ops', t:'Carburant, entretien…', i:'list', p:'flotte_voir'},
+  {g:'Rapports et analyses'},
+  {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
+  {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
+  {r:'paie_etats', t:'États de paie', i:'list', p:'paie_voir'},
+  {r:'stock_rapports', t:'Rapports de stock', i:'book', p:'stock_voir'},
   {r:'flotte_rapports', t:'Rentabilité', i:'book', p:'flotte_voir'},
-  {g:'Clinique'},
-  {r:'clinique', t:'Tableau de bord clinique', i:'chart', p:'clinique_voir'},
-  {r:'cl_patients', t:'Patients', i:'id', p:'clinique_voir'},
-  {r:'cl_consult', t:'Consultations', i:'list', p:'clinique_medical'},
-  {r:'cl_labo', t:'Laboratoire', i:'check', p:'clinique_labo'},
-  {r:'cl_pharma', t:'Pharmacie', i:'check', p:'clinique_pharma'},
-  {r:'cl_caisse', t:'Caisse et facturation', i:'pay', p:'clinique_caisse'},
-  {r:'cl_notifs', t:'Notifications cliniques', i:'in', p:'clinique_voir'},
-  {g:'Administration'},
+  {g:'Administration et paramètres'},
   {r:'personnel', t:'Gestion du personnel', i:'users', p:'utilisateurs'},
   {r:'mon_dept', t:'Mon département', i:'users', p:'dept_resp'},
-  {r:'parametres', t:'Paramètres', i:'gear', p:'parametres'},
   {r:'utilisateurs', t:'Utilisateurs / accès', i:'shield', p:'utilisateurs'},
+  {r:'parametres', t:'Paramètres', i:'gear', p:'parametres'},
+  {r:'paie_params', t:'Paramètres de paie', i:'gear', p:'paie_params'},
   {r:'maintenance', t:'Maintenance', i:'wrench', p:'maintenance'},
   {r:'plateforme', t:'Plateforme (éditeur)', i:'chart', p:'plateforme'}
 ];
@@ -2540,11 +2541,7 @@ function renderShell(){
   try{ alertScan(co); }catch(e){}
   const nfUnread = (()=>{ try{ const u = currentUser(); return alertListFor(co, u, { resolved:false }).filter(a=>!alertSeenBy(a, u)).length + cliNotifs(co).filter(n=>!n.lu).length; }catch(e){ return 0; } })();
   const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length };
-  $('#nav').innerHTML = NAV.map((n, i)=>{
-    if (n.g){ const next = NAV.slice(i+1); const idx = next.findIndex(x=>x.g); const items = (idx<0?next:next.slice(0,idx)).filter(x=>can(x.p)); return items.length ? `<div class="grp">${n.g}</div>` : ''; }
-    if (!can(n.p)) return '';
-    return `<button data-act="go" data-r="${n.r}" class="${UI.route===n.r?'active':''}" ${UI.route===n.r?'aria-current="page"':''}>${icon(n.i)}<span>${n.t}</span>${badge[n.r]?`<span class="count">${badge[n.r]}</span>`:''}</button>`;
-  }).join('');
+  $('#nav').innerHTML = navHtml(badge);
   const chain = verifyChain(co);
   $('#sideFoot').innerHTML = `
     <div><strong>${esc(u?.nom||u?.login||'')}</strong> · ${esc(isAdminG(u) ? ROLE_NAMES.admin : (ROLE_NAMES[accessOf(u, co.id)?.role] || ''))}</div>
@@ -2569,11 +2566,13 @@ document.addEventListener('focusout', ()=>setTimeout(()=>{ if (UI.pendingRender 
 function render(){
   applyTheme(); if (typeof syncUI === 'function' && UI.ready) setTimeout(syncUI, 0);
   if (!UI.ready){ return; }
+  document.body.classList.remove('fa-guest', 'fa-home');
   if (!S.securite.loginActif){
     if (!hasAdminAccount() && !Vault.on){ renderSetup(); return; }   // premier lancement : créer le compte administrateur (jamais sur une base déjà chiffrée)
     S.securite.loginActif = true; UI.session = null; try{ Store.saveMeta(); }catch(e){}   // l'identification est obligatoire
   }
   if (!currentUser()){ renderLogin(); return; }
+  faCleanHash();
   if (currentUser().mustSetup){ renderFirstLogin(); return; }       // personnalisation obligatoire des accès
   if (!S.companies.length){ renderNoCompany(); return; }
   if (!S.currentCompany || !canCompany(S.currentCompany)){ renderChooser(); return; }
@@ -3589,34 +3588,281 @@ function isolationReport(){
   const readable = cos.filter(id=>!!Vault.keys[id]).length;
   return { total, plain, readable, companies:cos.length, details:out };
 }
-function renderLogin(){
-  document.body.classList.add('login');
+/* =====================================================================
+   PORTE D’ENTRÉE FINAREA : accueil, connexion, création de compte,
+   mot de passe oublié. Réutilise l’authentification existante (doLogin,
+   S.users, PBKDF2, sessions, co.acces, chiffrement par entreprise) :
+   aucun second système de connexion.
+   ===================================================================== */
+const FA_HASH = { login:'#connexion', signup:'#inscription', forgot:'#mot-de-passe-oublie' };
+const FA_VIEWS = ['home','login','signup','forgot','done'];
+const FA_ACTIVITES = [['commerce','Commerce / distribution'],['services','Services / conseil'],['industrie','Industrie / production'],['btp','BTP / construction'],['transport','Transport / logistique'],['agriculture','Agriculture / agro-industrie'],['sante','Santé / clinique'],['ong','ONG / association'],['autre','Autre activité']];
+const FA = { pending:null, busy:false, opened:0 };
+function faFromHash(){ const h = String(location.hash || ''); return Object.keys(FA_HASH).find(k=>FA_HASH[k] === h) || 'home'; }
+UI.authView = faFromHash(); UI.authMsg = ''; UI.authSent = '';
+function faGo(v, opts={}){
+  if (!FA_VIEWS.includes(v)) v = 'home';
+  if (v !== 'done') FA.pending = null;                       // le mot de passe saisi à l’inscription ne reste pas en mémoire
+  UI.authView = v; UI.authMsg = opts.msg || ''; UI.authSent = '';
+  if (opts.push !== false){ try{ const h = FA_HASH[v] || ''; if (location.hash !== h) history.pushState({ fa:v }, '', h || (location.pathname + location.search)); }catch(e){} }
+  render(); try{ window.scrollTo(0, 0); }catch(e){}
+  if (v !== 'home') setTimeout(()=>{ const f = $({ login:'#lgLogin', signup:'#sgNom', forgot:'#fgId' }[v] || '#suNom') || $('#suNom'); if (f) f.focus({ preventScroll:true }); }, 40);
+}
+function faCleanHash(){ try{ if (Object.values(FA_HASH).includes(location.hash)) history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
+window.addEventListener('popstate', ()=>{ if (!UI.ready || currentUser()) return; const v = faFromHash(); if (v !== 'done') FA.pending = null; UI.authView = v; UI.authMsg = ''; UI.authSent = ''; render(); });
+/* identifiant OU adresse e-mail : l’e-mail n’est jamais stocké en clair dans les comptes, on compare son empreinte */
+function faFindUser(x){
+  x = String(x || '').trim().toLowerCase(); if (!x) return null;
+  if (x.includes('@')){ const eh = pzEmailH(x); return S.users.find(u=>u.emailH === eh && u.actif) || S.users.find(u=>u.emailH === eh) || null; }
+  return S.users.find(u=>u.login === x && u.actif) || S.users.find(u=>u.login === x) || null;
+}
+function faResolveLogin(x){ x = String(x || '').trim().toLowerCase(); if (!x.includes('@')) return x; const u = faFindUser(x); return u ? u.login : x; }
+const faSide = () => `<aside class="fa-side"><div class="fa-side-in"><span class="fa-kick">FINAREA</span>
+  <h2>La gestion financière de votre entreprise, simplifiée.</h2>
+  <p>Comptabilité, factures, caisse et trésorerie réunies dans un espace unique et sécurisé, partagé avec toute votre équipe.</p>
+  <ul><li>Données de chaque entreprise chiffrées et cloisonnées</li><li>Accès attribués selon le rôle de chacun</li><li>Sur ordinateur, tablette et téléphone</li></ul></div></aside>`;
+function faShell(inner, wide){
+  document.body.classList.add('login', 'fa-guest'); document.body.classList.toggle('fa-home', UI.authView === 'home');
   $('#sideCo').innerHTML = ''; $('#nav').innerHTML = ''; $('#sideFoot').innerHTML = '';
-  $('#main').innerHTML = `<div style="max-width:420px;margin:8vh auto 0" class="card">
-    <div class="fn-brand" role="img" aria-label="FINAREA">FINAREA</div><div style="margin-bottom:14px"><h1 style="margin:0;font-size:1.4em">Bienvenue sur FINAREA</h1><div class="muted" style="margin-top:4px">Connectez-vous à votre espace de gestion comptable</div>${Vault.on?'<p class="muted" style="margin:6px 0 0;font-size:.88em">Les données de chaque entreprise sont chiffrées : seules celles qui vous sont attribuées seront ouvertes.</p>':''}</div>
+  $('#main').innerHTML = `<div class="fa-auth">${faSide()}<section class="fa-panel"><div class="fa-box${wide ? ' wide' : ''}">
+    <div class="fa-top"><a href="#" class="fa-back" data-fa-go="home">← Retour à l’accueil</a></div>
+    <div class="fn-brand" role="img" aria-label="FINAREA">FINAREA</div>
+    ${inner}
+    <div class="lg-foot"><a href="#" data-info="aide">Centre d’aide</a><a href="#" data-info="contact">Contacter le support</a><a href="#" data-info="cgu">Conditions d’utilisation</a><a href="#" data-info="conf">Confidentialité</a></div>
+    <div class="fa-copy">© ${new Date().getFullYear()} FINAREA. Tous droits réservés.</div></div></section></div>`;
+}
+const faTyping = () => { const a = document.activeElement; return !!(a && $('#main').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); };
+function renderLogin(){
+  const v = UI.authView;
+  if (v === 'signup') return faSignupPage();
+  if (v === 'forgot') return faForgotPage();
+  if (v === 'done') return faDonePage();
+  faShell(`<h1 class="fa-h">Connexion</h1><p class="fa-sub">Accédez à votre espace de gestion FINAREA.</p>
     ${deviceStorageOk() ? '' : STORAGE_WARN}
-    <form id="loginForm" onsubmit="return false">
-      <label class="f" style="margin-bottom:10px"><span>Identifiant</span><input id="lgLogin" autocomplete="username" autocapitalize="off"></label>
-      <label class="f" style="margin-bottom:10px"><span>Mot de passe</span><span class="lg-pw"><input id="lgPwd" type="password" autocomplete="current-password"><button type="button" data-pw="lgPwd" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button></span></label>
-      <div class="muted" style="font-size:.85em;margin:-4px 0 10px">Identifiants oubliés ? <a href="#" data-act="pz-forgot">Demander une réinitialisation</a> · <a href="#" data-info="aide" data-q="mot de passe">Aide</a></div>
- <label class="check" style="margin:2px 0 4px"><input type="checkbox" id="lgRem"><span>Se souvenir de moi sur cet appareil</span></label>
-      <div class="muted" style="font-size:.8em;margin:0 0 10px">À éviter sur un ordinateur partagé. Session conservée ${sessionDays()} jour${sessionDays()>1?'s':''} au plus, ou jusqu’à la déconnexion.</div>
-      <div id="lgErr"></div>
-      <button class="btn" data-act="login" style="width:100%">Se connecter</button>
+    ${UI.authMsg ? `<div class="alert" role="status" style="margin:0 0 14px">${esc(UI.authMsg)}</div>` : ''}
+    <form id="loginForm" onsubmit="return false" novalidate>
+      <label class="f"><span>Identifiant ou adresse e-mail</span><input id="lgLogin" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="ex. marie.kone ou marie@entreprise.com"></label>
+      <label class="f" style="margin-bottom:6px"><span>Mot de passe</span><span class="lg-pw"><input id="lgPwd" type="password" autocomplete="current-password"><button type="button" data-pw="lgPwd" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button></span></label>
+      <div class="fa-row"><label class="check"><input type="checkbox" id="lgRem"><span>Se souvenir de moi</span></label><a href="#" data-fa-go="forgot">Mot de passe oublié ?</a></div>
+      <p class="fa-note">À éviter sur un ordinateur partagé. Session conservée ${sessionDays()} jour${sessionDays()>1?'s':''} au plus, ou jusqu’à la déconnexion.${Vault.on ? ' Les données de chaque entreprise sont chiffrées : seules celles qui vous sont attribuées seront ouvertes.' : ''}</p>
+      <div id="lgErr" aria-live="assertive"></div>
+      <button class="btn" data-act="login">Se connecter</button>
     </form>
-    <div id="ownerReset" style="margin-top:14px"></div>
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line,#e5e7eb)"><div class="muted" style="font-size:.9em;margin-bottom:8px">Nouvelle clinique ? Votre espace est créé immédiatement, sans attente de validation.</div><button class="btn secondary" data-act="signup" style="width:100%">Créer un compte</button></div>${TRANSFER_BLOCK('Compte inconnu sur cet appareil ? Récupérez ici l’espace créé sur votre autre appareil (cela remplace les données de celui-ci).')}
-    <div class="lg-foot"><a href="#" data-info="aide">Centre d’aide</a><a href="#" data-info="contact">Contacter le support</a><a href="#" data-info="cgu">Conditions d’utilisation</a><a href="#" data-info="conf">Confidentialité</a></div><div class="muted" style="text-align:center;font-size:.8em;margin-top:8px">© ${new Date().getFullYear()} FINAREA. Tous droits réservés.</div></div>`;
-  setTimeout(()=>$('#lgLogin')?.focus(), 30);
-  if (Vault.on && S.recovery) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="recovery">Mot de passe administrateur perdu : utiliser la clé de secours</button>`;
-  else if (Store.mode==='db' && Store.userCap) Store.userCap.isOwner().then(o=>{ if (o && $('#ownerReset')) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="owner-reset">Mot de passe perdu : réinitialiser l’accès (propriétaire)</button>`; }).catch(()=>{});
+    <p class="fa-alt">Pas encore de compte ? <a href="#" data-fa-go="signup">Créer un compte</a></p>`);
+  if (v === 'login' && !faTyping()) setTimeout(()=>$('#lgLogin')?.focus({ preventScroll:true }), 30);
+}
+/* ---------- mot de passe oublié ---------- */
+const faResetSteps = () => `<ol class="fa-steps">
+  <li><span><strong>Demande transmise</strong> à l’administrateur de votre entreprise : elle s’affiche dans sa liste du personnel.</span></li>
+  <li><span><strong>Accès provisoire sécurisé</strong> : il vous remet un identifiant et un mot de passe à usage unique, qui expirent automatiquement (72 h par défaut).</span></li>
+  <li><span><strong>Nouveau mot de passe</strong> : à la connexion, vous choisissez votre mot de passe personnel ; l’accès provisoire cesse aussitôt de fonctionner.</span></li></ol>`;
+function faForgotPage(){
+  const sent = UI.authSent;
+  faShell(sent ? `<div class="fa-ok" aria-hidden="true">✓</div><h1 class="fa-h">Demande enregistrée</h1>
+    <p class="fa-sub">Si un compte correspond à « ${esc(sent)} », la réinitialisation a été demandée à l’administrateur de votre entreprise. Prévenez-le également pour accélérer la remise de votre accès provisoire.</p>
+    ${faResetSteps()}
+    <button class="btn" data-fa-go="login" style="margin-top:16px">Retour à la connexion</button>`
+  : `<h1 class="fa-h">Mot de passe oublié ?</h1><p class="fa-sub">Indiquez l’adresse e-mail ou l’identifiant de votre compte pour lancer la réinitialisation.</p>
+    <form id="fgForm" onsubmit="return false" novalidate>
+      <label class="f"><span>Adresse e-mail ou identifiant</span><input id="fgId" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+      <div id="fgErr" aria-live="assertive"></div>
+      <button type="button" class="btn" data-act="fa-forgot">Réinitialiser mon mot de passe</button>
+    </form>
+    <h2 class="fa-h2">Comment ça se passe</h2>${faResetSteps()}
+    <div class="fa-info">Pourquoi pas de lien par e-mail ? Les données de votre entreprise sont chiffrées avec une clé liée à votre mot de passe. Seul un administrateur de votre entreprise peut vous redonner l’accès sans rien perdre. Administrateur principal ? <a href="#" data-info="contact">Contactez le support</a>.</div>
+    <div id="ownerReset" style="margin-top:12px"></div>
+    ${Store.mode === 'local' ? TRANSFER_BLOCK('Vous changez d’appareil ? Choisissez le fichier de transfert exporté depuis l’autre appareil (cela remplace les données de celui-ci).') : ''}
+    <p class="fa-alt"><a href="#" data-fa-go="login">← Retour à la connexion</a></p>`);
+  if (!sent){
+    if (Vault.on && S.recovery) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="recovery">Super administrateur : utiliser la clé de secours</button>`;
+    else if (Store.mode==='db' && Store.userCap) Store.userCap.isOwner().then(o=>{ if (o && $('#ownerReset')) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="owner-reset">Propriétaire : réinitialiser l’accès</button>`; }).catch(()=>{});
+    if (!faTyping()) setTimeout(()=>$('#fgId')?.focus({ preventScroll:true }), 30);
+  }
+}
+function faForgotSubmit(){
+  const raw = ($('#fgId')?.value || '').trim().toLowerCase(), err = m => { if ($('#fgErr')) $('#fgErr').innerHTML = `<div class="alert danger">${esc(m)}</div>`; $('#fgId')?.focus(); };
+  if (!raw) return err('Indiquez votre adresse e-mail ou votre identifiant.');
+  if (raw.includes('@') ? !pzEmailOk(raw) : !/^[a-z0-9._-]{3,32}$/.test(raw)) return err('Adresse e-mail ou identifiant invalide.');
+  let hist = []; try{ hist = JSON.parse(localStorage.getItem('fa_reset') || '[]').filter(t=>Date.now() - t < 3600000); }catch(e){}
+  if (hist.length >= 5) return err('Trop de demandes depuis cet appareil. Réessayez dans une heure.');
+  hist.push(Date.now()); try{ localStorage.setItem('fa_reset', JSON.stringify(hist)); }catch(e){}
+  const u = faFindUser(raw);
+  if (u && u.actif && !(u.resetDemande && Date.now() - Date.parse(u.resetDemande) < 3600000)){
+    u.resetDemande = nowIso(); Store.saveMeta();
+    audit('utilisateur', `Demande de réinitialisation du mot de passe pour ${u.login}`, { companyId:'', module:'securite' });
+  }
+  UI.authSent = raw; render();                         // réponse identique, que le compte existe ou non
+}
+/* ---------- création de compte ---------- */
+function faPwdRules(pwd, login){
+  pwd = String(pwd || ''); const n = norm(pwd).replace(/ /g,''), l = norm(login || '').replace(/ /g,'');
+  return { len: pwd.length >= 12, mix: [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r=>r.test(pwd)).length >= 3,
+    login: !!pwd && !(l.length >= 3 && n.includes(l)),
+    common: !!pwd && !(pwd.length < 16 && COMMON_PWD.some(w=>n.includes(w))) && !/(.)\1{3,}/.test(pwd) && !/(0123|1234|2345|3456|4567|5678|6789|abcd)/i.test(pwd) };
+}
+function faSignupPage(){
+  if (pzPlat().defaults.inscriptions === false){
+    faShell(`<h1 class="fa-h">Inscriptions fermées</h1><p class="fa-sub">Les nouvelles inscriptions sont momentanément fermées par l’éditeur de la plateforme. <a href="#" data-info="contact">Contactez le support</a>.</p><p class="fa-alt">Déjà un compte ? <a href="#" data-fa-go="login">Se connecter</a></p>`);
+    return;
+  }
+  FA.opened = Date.now();
+  faShell(`<h1 class="fa-h">Créer un compte</h1><p class="fa-sub">Ouvrez l’espace FINAREA de votre entreprise en quelques minutes. Vous en deviendrez l’administrateur principal.</p>
+    ${deviceStorageOk() ? '' : STORAGE_WARN}
+    <form id="sgForm" onsubmit="return false" novalidate>
+      <h2 class="fa-h2"><b>1</b>Informations personnelles</h2>
+      <div class="fa-g2"><label class="f"><span>Nom</span><input id="sgNom" autocomplete="family-name" maxlength="60"></label>
+        <label class="f"><span>Prénom(s)</span><input id="sgPrenom" autocomplete="given-name" maxlength="60"></label></div>
+      <div class="fa-g2"><label class="f"><span>Adresse e-mail</span><input id="sgMail" type="email" autocomplete="email" maxlength="120" placeholder="vous@entreprise.com"><small class="fa-hint" id="sgMailH"></small></label>
+        <label class="f"><span>Numéro de téléphone</span><input id="sgTel" type="tel" autocomplete="tel" maxlength="30" placeholder="+225 07 00 00 00 00"></label></div>
+      <label class="f"><span>Identifiant de connexion</span><input id="sgLogin" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="ex. marie.kone"><small class="fa-hint" id="sgLoginH">3 à 32 caractères : lettres minuscules, chiffres, point, tiret.</small></label>
+      <div class="fa-g2"><label class="f"><span>Mot de passe</span><span class="lg-pw"><input id="sgPwd" type="password" autocomplete="new-password"><button type="button" data-pw="sgPwd" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button></span></label>
+        <label class="f"><span>Confirmation du mot de passe</span><input id="sgPwd2" type="password" autocomplete="new-password"><small class="fa-hint" id="sgPwd2H"></small></label></div>
+      <div class="fa-meter" aria-hidden="true"><i id="sgMeter"></i></div>
+      <ul class="fa-rules" id="sgRules"><li data-r="len">12 caractères minimum</li><li data-r="mix">3 types : minuscules, majuscules, chiffres, symboles</li><li data-r="login">Ne contient pas l’identifiant</li><li data-r="common">Ni mot courant ni suite (1234, aaaa)</li></ul>
+      <h2 class="fa-h2"><b>2</b>Informations sur l’entreprise</h2>
+      <label class="f"><span>Nom de l’entreprise</span><input id="sgCo" autocomplete="organization" maxlength="80"></label>
+      <div class="fa-g2"><label class="f"><span>Type d’activité</span><select id="sgAct"><option value="">Choisir…</option>${FA_ACTIVITES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+        <label class="f"><span>Pays</span><select id="sgPays">${Object.entries(COUNTRIES).map(([k, c])=>`<option value="${k}" ${k==='CI'?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label></div>
+      <label class="f"><span>Numéro de téléphone de l’entreprise</span><input id="sgCoTel" type="tel" autocomplete="off" maxlength="30"></label>
+      <label class="pz-hp" aria-hidden="true">Site web <input id="sgSite" tabindex="-1" autocomplete="off"></label>
+      <label class="check fa-cgu"><input type="checkbox" id="sgCgu"><span>J’accepte les <a href="#" data-info="cgu">conditions d’utilisation</a> et la <a href="#" data-info="conf">politique de confidentialité</a>, et je certifie être habilité(e) à créer l’espace de cette entreprise.</span></label>
+      <div id="sgErr" aria-live="assertive"></div>
+      <button type="button" class="btn" data-act="fa-signup">Créer mon compte</button>
+    </form>
+    <p class="fa-alt">Déjà un compte ? <a href="#" data-fa-go="login">Se connecter</a></p>`, true);
+}
+function faLive(id){
+  const w = $('#sgForm'); if (!w) return;
+  const val = x => (w.querySelector('#'+x)?.value || '');
+  const hint = (x, cls, txt) => { const h = w.querySelector('#'+x); if (h){ h.className = 'fa-hint' + (cls ? ' ' + cls : ''); h.textContent = txt; } };
+  const login = val('sgLogin').trim().toLowerCase();
+  if (id === 'sgLogin'){
+    if (!login) hint('sgLoginH', '', '3 à 32 caractères : lettres minuscules, chiffres, point, tiret.');
+    else if (!/^[a-z0-9._-]{3,32}$/.test(login)) hint('sgLoginH', 'ko', 'Format invalide : 3 à 32 caractères (lettres minuscules, chiffres, point, tiret).');
+    else if (pzLoginTaken(login)) hint('sgLoginH', 'ko', 'Cet identifiant est déjà utilisé : choisissez-en un autre.');
+    else hint('sgLoginH', 'ok', '✓ Identifiant disponible.');
+  }
+  if (id === 'sgMail'){
+    const m = val('sgMail').trim().toLowerCase();
+    if (!m || !m.includes('@')) hint('sgMailH', '', '');
+    else if (!pzEmailOk(m)) hint('sgMailH', 'ko', 'Adresse e-mail invalide.');
+    else if (S.users.some(x=>x.emailH === pzEmailH(m))) hint('sgMailH', 'ko', 'Un compte existe déjà avec cette adresse.');
+    else hint('sgMailH', 'ok', '✓ Adresse valide.');
+  }
+  if (id === 'sgPwd' || id === 'sgPwd2' || id === 'sgLogin'){
+    const p = val('sgPwd'), p2 = val('sgPwd2'), r = faPwdRules(p, login), ok = Object.values(r).filter(Boolean).length;
+    w.querySelectorAll('#sgRules li').forEach(li=>li.classList.toggle('ok', !!r[li.dataset.r]));
+    const bar = w.querySelector('#sgMeter'); if (bar){ const sc = !p ? 0 : Math.min(100, ok * 22 + (p.length >= 16 ? 12 : 0)); bar.style.width = sc + '%'; bar.style.background = ok >= 4 ? '#1d7a4f' : ok >= 3 ? '#f28c28' : '#c0392b'; }
+    if (!p2) hint('sgPwd2H', '', ''); else if (p2 === p) hint('sgPwd2H', 'ok', '✓ Les mots de passe correspondent.'); else hint('sgPwd2H', 'ko', 'Les mots de passe ne correspondent pas.');
+  }
+}
+document.addEventListener('input', e=>{ const t = e.target; if (t && t.closest && t.closest('#sgForm')){ t.removeAttribute('aria-invalid'); faLive(t.id); } });
+document.addEventListener('keydown', e=>{
+  if (e.key !== 'Enter' || !e.target.closest) return;
+  if (e.target.closest('#fgForm')){ e.preventDefault(); faForgotSubmit(); }
+  else if (e.target.closest('#sgForm') && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'){ e.preventDefault(); faSignupSubmit(); }
+});
+/* modules proposés selon l’activité (modifiables ensuite dans les paramètres de l’entreprise) */
+function faModules(act){
+  const m = { ...MODULE_DEFAULTS };
+  if (act === 'sante'){ m.clinique = true; m.stock = true; }
+  if (['commerce','industrie','agriculture','btp'].includes(act)) m.stock = true;
+  if (act === 'transport') m.flotte = true;
+  return m;
+}
+async function faSignupSubmit(){
+  if (FA.busy) return;
+  const w = $('#sgForm'); if (!w) return;
+  const btn = w.querySelector('[data-act="fa-signup"]'), v = id => (w.querySelector('#'+id)?.value || '').trim();
+  w.querySelectorAll('[aria-invalid]').forEach(x=>x.removeAttribute('aria-invalid'));
+  const fail = (m, id) => { $('#sgErr').innerHTML = `<div class="alert danger">${esc(m)}</div>`; const f = id && w.querySelector('#'+id); if (f){ f.setAttribute('aria-invalid', 'true'); f.focus(); } else $('#sgErr').scrollIntoView({ block:'nearest' }); if (btn){ btn.disabled = false; btn.textContent = 'Créer mon compte'; } FA.busy = false; };
+  if (!deviceStorageOk()) return fail('Ce navigateur bloque l’enregistrement : ouvrez FINAREA avec Chrome ou Safari.');
+  if (pzPlat().defaults.inscriptions === false) return fail('Les inscriptions sont momentanément fermées. Contactez le support.');
+  const nom = v('sgNom').slice(0, 60), prenom = v('sgPrenom').slice(0, 60), email = v('sgMail').toLowerCase(), tel = v('sgTel').slice(0, 30);
+  const login = v('sgLogin').toLowerCase(), pwd = w.querySelector('#sgPwd').value, pwd2 = w.querySelector('#sgPwd2').value;
+  const coNom = v('sgCo').slice(0, 80), act = v('sgAct'), pays = COUNTRIES[v('sgPays')] ? v('sgPays') : 'CI', coTel = v('sgCoTel').slice(0, 30);
+  /* protections contre les inscriptions automatisées ou abusives (reprises de l’inscription existante) */
+  if (v('sgSite') || Date.now() - FA.opened < 3000) return fail('Inscription refusée. Réessayez dans quelques secondes.');
+  const lim = (()=>{ try{ return JSON.parse(localStorage.getItem('pz_signups') || '[]').filter(t=>Date.now() - t < 86400000); }catch(e){ return []; } })();
+  if (lim.length >= 3) return fail('Trop d’inscriptions depuis cet appareil aujourd’hui. Contactez le support.');
+  if (Object.values(pzPlat().signups).filter(t=>Date.now() - Date.parse(t) < 3600000).length >= 10) return fail('Trop d’inscriptions sur la plateforme en ce moment. Réessayez dans une heure.');
+  if (!nom) return fail('Indiquez votre nom.', 'sgNom');
+  if (!prenom) return fail('Indiquez votre prénom.', 'sgPrenom');
+  if (!pzEmailOk(email)) return fail('Adresse e-mail invalide.', 'sgMail');
+  const eh = pzEmailH(email);
+  if (S.users.some(x=>x.emailH === eh)) return fail('Un compte existe déjà avec cette adresse e-mail. Connectez-vous ou utilisez « Mot de passe oublié ? ».', 'sgMail');
+  if (!/^[+0-9 ().-]{6,30}$/.test(tel)) return fail('Numéro de téléphone invalide.', 'sgTel');
+  if (!/^[a-z0-9._-]{3,32}$/.test(login)) return fail('Identifiant : 3 à 32 caractères (lettres minuscules, chiffres, point, tiret).', 'sgLogin');
+  if (pzLoginTaken(login)) return fail('Cet identifiant existe déjà : choisissez-en un autre.', 'sgLogin');
+  const pb = pwdProblem(pwd, login); if (pb) return fail(pb, 'sgPwd');
+  if (pwd !== pwd2) return fail('Les deux mots de passe ne correspondent pas.', 'sgPwd2');
+  if (coNom.length < 3) return fail('Indiquez le nom de l’entreprise (3 caractères au moins).', 'sgCo');
+  if (Object.values(pzPlat().orgs).some(o=>norm(o.nom) === norm(coNom))) return fail('Un espace porte déjà ce nom. Si c’est le vôtre, connectez-vous ; sinon précisez le nom (ville, quartier…).', 'sgCo');
+  if (!act) return fail('Choisissez le type d’activité de l’entreprise.', 'sgAct');
+  if (coTel && !/^[+0-9 ().-]{6,30}$/.test(coTel)) return fail('Numéro de téléphone de l’entreprise invalide.', 'sgCoTel');
+  if (!w.querySelector('#sgCgu').checked) return fail('Vous devez accepter les conditions d’utilisation et la politique de confidentialité.', 'sgCgu');
+  FA.busy = true; $('#sgErr').innerHTML = ''; if (btn){ btn.disabled = true; btn.textContent = 'Création de votre espace…'; }
+  let u;
+  try{
+    const full = `${prenom} ${nom.toUpperCase()}`;
+    u = { id:uid(), login, nom:full, role:'admin_ent', actif:true, createdAt:nowIso(), emailH:eh, origine:'inscription' };
+    await setPassword(u, pwd);
+    const co = newCompany(coNom, pays);
+    co.modules = faModules(act); co.secteur = act; co.tel = coTel;
+    co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[act] || 'services';
+    co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
+    co.acces = { [u.id]:{ role:'admin_ent' } }; u.acces = { [co.id]:'admin_ent' }; u.orgId = co.id;
+    co.personnel = { [u.id]:{ nom, prenom, email, tel, fonction:'Administrateur principal', createdAt:nowIso() } };
+    co.departements = []; co.secuPerso = { tempHeures:72 };
+    if (Vault.on){
+      const kp = await Vault.makeKeyPair(pwd); u.pub = kp.pub; u.priv = kp.priv;
+      await Vault.newKey(co.id);
+      S.keyring[co.id] = { [u.id]: await Vault.wrap(co.id, u.pub) }; co.cles = { [u.id]: await keyFp(u.pub) };
+      if (S.recovery?.pub){ S.keyring[co.id]._recovery = await Vault.wrap(co.id, S.recovery.pub); co.cles._recovery = await keyFp(S.recovery.pub); }
+    }
+    S.users.push(u); pzRegister(co, u, 'inscription'); pzPlat().signups[u.id] = nowIso();
+    counters(co.id);
+    Store.sys = true;
+    try{ Store.saveCompany(co); Store.saveCounters(co.id); Store.saveMeta(); await Promise.all(Object.values(Store.chains)); }
+    finally{ Store.sys = false; }
+    try{ lim.push(Date.now()); localStorage.setItem('pz_signups', JSON.stringify(lim)); }catch(e){}
+    audit('utilisateur', `Inscription : espace « ${coNom} » créé, administrateur principal ${login}`, { companyId:'', module:'utilisateurs' });
+  }catch(e){ return fail('Création impossible : ' + (e.message || String(e))); }
+  FA.busy = false;
+  FA.pending = { id:u.id, login, pwd, prenom, coNom, at:Date.now() };
+  UI.authView = 'done'; UI.authMsg = '';
+  try{ history.replaceState({ fa:'done' }, '', location.pathname + location.search); }catch(e){}
+  render(); try{ window.scrollTo(0, 0); }catch(e){}
+}
+function faDonePage(){
+  const p = FA.pending;
+  if (!p || Date.now() - p.at > 15 * 60000){
+    FA.pending = null; UI.authView = 'login';
+    UI.authMsg = p ? 'Votre compte a été créé : connectez-vous avec votre identifiant et votre mot de passe.' : '';
+    return renderLogin();
+  }
+  faShell(`<div class="fa-ok" aria-hidden="true">✓</div><h1 class="fa-h">Votre compte a été créé</h1>
+    <p class="fa-sub">Bienvenue ${esc(p.prenom)} ! L’espace de « ${esc(p.coNom)} » est prêt et vous en êtes l’administrateur principal.</p>
+    <div class="fa-recap"><div><span>Identifiant de connexion</span><strong>${esc(p.login)}</strong></div><div><span>Entreprise</span><strong>${esc(p.coNom)}</strong></div></div>
+    <h2 class="fa-h2">Prochaine étape</h2>
+    <ol class="fa-steps"><li><span><strong>Accédez à votre espace</strong> avec le bouton ci-dessous (la prochaine fois : identifiant ou e-mail et mot de passe).</span></li>
+      <li><span><strong>Créez vos départements et les comptes de votre équipe</strong> dans Personnel, avec les droits adaptés à chacun.</span></li>
+      <li><span><strong>Complétez la fiche de l’entreprise</strong> (adresse, NCC, RCCM, logo) dans Paramètres.</span></li></ol>
+    <div id="lgErr" aria-live="assertive"></div>
+    <button type="button" class="btn" data-act="fa-enter" style="margin-top:14px">Accéder à mon espace</button>`);
+}
+async function faEnter(btn){
+  const p = FA.pending; if (!p){ faGo('login'); return; }
+  if (btn){ btn.disabled = true; btn.textContent = 'Ouverture de votre espace…'; }
+  await doLogin({ login:p.login, pwd:p.pwd, rem:false });
+  if (currentUser()?.id === p.id){
+    FA.pending = null; UI.route = 'personnel'; UI.sub.pers = 'depts'; render();
+    toast('Votre espace est prêt. Commencez par créer vos départements.');
+  } else if (btn && btn.isConnected){ btn.disabled = false; btn.textContent = 'Accéder à mon espace'; }
 }
 const hasAdminAccount = () => S.users.some(u=>u.role==='admin' && u.actif && u.hash);
 function renderSetup(){
-  document.body.classList.add('login');
-  $('#sideCo').innerHTML = ''; $('#nav').innerHTML = ''; $('#sideFoot').innerHTML = '';
-  $('#main').innerHTML = `<div style="max-width:460px;margin:7vh auto 0" class="card">
-    <div class="fn-brand" role="img" aria-label="FINAREA">FINAREA</div><div style="margin-bottom:14px"><div class="muted">Premier lancement</div><h1 style="margin:0;font-size:1.3em">Créez le compte administrateur</h1>
+  faShell(`<div style="margin-bottom:14px"><div class="muted">Premier lancement</div><h1 style="margin:0;font-size:1.3em">Créez le compte administrateur</h1>
     <p class="muted" style="margin:6px 0 0;font-size:.9em">Ce compte aura tous les droits. Ensuite, chaque personne devra se connecter avec l’identifiant et le mot de passe que vous lui créerez dans Utilisateurs.</p></div>
     ${deviceStorageOk() ? '' : STORAGE_WARN}
     <div class="alert" style="margin:0 0 12px;font-size:.9em">Cet appareil est <strong>neuf pour FINAREA</strong> : les comptes créés sur un autre appareil n’existent pas ici. Deux possibilités : créer un compte ci-dessous, ou récupérer votre espace existant (bouton en bas de page).</div>
@@ -3629,8 +3875,8 @@ function renderSetup(){
       <div id="suErr"></div>
       <button class="btn" data-act="setup-admin" style="width:100%">Créer le compte et ouvrir l’outil</button>
     </form>
-    <p class="muted" style="margin-top:12px;font-size:.85em">Notez bien ce mot de passe : sans lui, personne ne pourra plus ouvrir l’outil sur cet appareil.</p>${TRANSFER_BLOCK()}</div>`;
-  setTimeout(()=>$('#suNom')?.focus(), 30);
+    <p class="muted" style="margin-top:12px;font-size:.85em">Notez bien ce mot de passe : sans lui, personne ne pourra plus ouvrir l’outil sur cet appareil.</p>${TRANSFER_BLOCK()}`);
+  if (UI.authView !== 'home' && !faTyping()) setTimeout(()=>$('#suNom')?.focus({ preventScroll:true }), 30);
 }
 async function doSetupAdmin(){
   const nom = ($('#suNom')?.value||'').trim(), login = ($('#suLogin')?.value||'').trim().toLowerCase(), pwd = $('#suPwd')?.value||'', pwd2 = $('#suPwd2')?.value||'';
@@ -6794,11 +7040,11 @@ document.addEventListener('change', e=>{
 const SUPPORT = { tel:'07 88 01 07 09', telHref:'+2250788010709', mail:'alexcedric1404@gmail.com', maj:'9 décembre 2026' };
 const HELP_GUIDES = [
   { id:'start', t:'Premiers pas', k:'connexion compte créer identifiant mot de passe démarrer', items:[
-    ['Se connecter', 'Saisissez votre identifiant et votre mot de passe puis cliquez sur « Se connecter ». Après plusieurs essais incorrects, la connexion est bloquée quelques minutes : attendez, puis réessayez.'],
-    ['Créer un compte', 'Sur l’écran de connexion, cliquez sur « Créer un compte ». Votre demande reste « en attente » : un administrateur doit l’activer et vous donner accès à une entreprise avant votre première connexion.'],
-    ['Mot de passe oublié', 'Demandez à un administrateur de redéfinir votre mot de passe (menu Utilisateurs). Si c’est le compte administrateur, utilisez la clé de secours affichée sur l’écran de connexion, si elle a été conservée.'],
+    ['Se connecter', 'Saisissez votre identifiant (ou votre adresse e-mail) et votre mot de passe puis cliquez sur « Se connecter ». Après plusieurs essais incorrects, la connexion est bloquée quelques minutes : attendez, puis réessayez.'],
+    ['Créer un compte', 'Depuis l’accueil ou l’écran de connexion, cliquez sur « Créer un compte » et renseignez vos informations et celles de votre entreprise. L’espace est créé immédiatement et vous en devenez l’administrateur principal. Les comptes de vos collaborateurs se créent ensuite dans Personnel.'],
+    ['Mot de passe oublié', 'Sur l’écran de connexion, cliquez sur « Mot de passe oublié ? » et indiquez votre e-mail ou votre identifiant. L’administrateur de votre entreprise voit la demande et vous remet un accès provisoire à usage unique, qui expire automatiquement ; vous choisissez alors un nouveau mot de passe. Super administrateur : utilisez la clé de secours depuis la même page.'],
     ['Se souvenir de moi', 'Cochez « Se souvenir de moi » sur votre appareil personnel pour retrouver votre espace après la fermeture du navigateur. À éviter sur un ordinateur partagé. « Déconnecter tous mes appareils » (menu) ferme toutes vos sessions mémorisées ; l’administrateur règle la durée maximale dans Utilisateurs / Sécurité.'],
-    ['Utiliser FINAREA sur un autre appareil', 'Les données sont enregistrées sur l’appareil où vous travaillez. Pour changer d’appareil : sur l’ancien, utilisez « Transférer vers un autre appareil » ; sur le nouveau, « Récupérer mon espace ». Le fichier est protégé par un mot de passe de transfert.'] ]},
+    ['Utiliser FINAREA sur un autre appareil', 'Les données sont enregistrées sur l’appareil où vous travaillez. Pour changer d’appareil : sur l’ancien, utilisez « Transférer vers un autre appareil » ; sur le nouveau, « Mot de passe oublié ? » puis « Récupérer mon espace ». Le fichier est protégé par un mot de passe de transfert.'] ]},
   { id:'fact', t:'Factures, clients et fournisseurs', k:'facture facturation client fournisseur tiers paiement encaissement avoir annuler', items:[
     ['Créer et valider une facture', 'Menu Factures : renseignez le tiers, les lignes et la date, puis validez. Une facture validée est numérotée et scellée : elle ne se modifie plus.'],
     ['Enregistrer un paiement', 'Depuis la facture, utilisez « Encaisser » (ou « Payer » pour un fournisseur). Vous pouvez répartir le règlement sur plusieurs modes. Le montant ne peut pas dépasser le reste à payer.'],
@@ -7987,6 +8233,9 @@ document.addEventListener('click', async e=>{
     <div class="grid"><label class="f"><span>Identifiant de l’administrateur général</span><input id="rcLogin" autocapitalize="off"></label><label class="f"><span>Nouveau mot de passe</span><input id="rcPwd" type="password" autocomplete="new-password"><small class="muted">${PWD_HINT}</small></label><label class="f"><span>Confirmer</span><input id="rcPwd2" type="password" autocomplete="new-password"></label></div>`,
     [{label:'Annuler'},{label:'Rétablir l’accès', kind:'', run: async w=>{ if (val(w,'rcPwd') !== val(w,'rcPwd2')) throw new Error('Les mots de passe ne correspondent pas.'); await recoveryLogin(val(w,'rcCode'), val(w,'rcLogin').toLowerCase(), w.querySelector('#rcPwd').value); }}]); break;
   case 'login': doLogin(); break;
+  case 'fa-forgot': faForgotSubmit(); break;
+  case 'fa-signup': await faSignupSubmit(); break;
+  case 'fa-enter': await faEnter(b); break;
   case 'setup-admin': doSetupAdmin(); break;
   case 'owner-reset': if (Vault.on) break; confirmModal('Réinitialiser l’accès', 'L’identification sera désactivée. Vous pourrez ensuite redéfinir les mots de passe dans Utilisateurs / accès, puis la réactiver.', 'Réinitialiser', ()=>{ S.securite.loginActif = false; Store.saveMeta(); audit('securite', 'Identification désactivée par le propriétaire de l’outil (mot de passe perdu)'); UI.route = 'utilisateurs'; UI.sub.users = 'comptes'; render(); }); break;
 
@@ -8126,7 +8375,7 @@ document.addEventListener('click', async e=>{
   case 'backup-export': exportBackup(); break;
   case 'reset-open': resetOpen(); break;
   case 'backup-import': $('#backupInput').click(); break;
-  case 'signup': signupModal(); break;
+  case 'signup': faGo('signup'); break;
   case 'device-import': $('#deviceInput').click(); break;
   case 'device-export': exportDeviceModal(); break;
 
@@ -8547,12 +8796,12 @@ function pgPersonnel(){
         <select data-flt="pers.st" style="width:auto"><option value="">Tous les statuts</option>${Object.entries(PZ_STATUTS).map(([k, [l]])=>`<option value="${k}" ${f.st===k?'selected':''}>${l}</option>`).join('')}</select>
         <select data-flt="pers.d" style="width:auto"><option value="">Tous les départements</option>${pzDepts(co, true).map(d=>`<option value="${d.id}" ${f.d===d.id?'selected':''}>${esc(d.nom)}</option>`).join('')}</select>
         <select data-flt="pers.e" style="width:auto"><option value="">Tous les établissements</option>${pzEtabs(co).map(e=>`<option ${f.e===e?'selected':''}>${esc(e)}</option>`).join('')}</select></div>
-      <div class="tablewrap"><table><thead><tr><th>Nom et prénom</th><th>Identifiant</th><th>Fonction</th><th>Département(s)</th><th>Établissement</th><th>Création</th><th>Dernière connexion</th><th>Statut</th><th></th></tr></thead><tbody>
+      <div class="tablewrap"><table><thead><tr><th>Nom et prénom · fonction</th><th>Identifiant</th><th>Département · établissement</th><th>Dernière connexion · création</th><th>Statut</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
       ${list.length ? list.map(u=>{ const p = pzPers(co, u), a = co.acces[u.id];
-        return `<tr class="${u.actif?'':'cancel'}"><td><strong>${esc(u.nom)}</strong>${u.resetDemande?'<br><span class="tag warn">Réinitialisation demandée</span>':''}</td><td><code style="white-space:nowrap">${esc(pzShowLogin(u.login))}</code></td>
-        <td>${esc(p.fonction || ROLE_NAMES[a.role] || a.role)}</td><td>${esc(pzUserDepts(co, u.id).map(d=>d.nom + (d.responsableId===u.id?' (resp.)':'') + (d.actif===false?' — désactivé':'')).join(', ') || '—')}</td>
-        <td>${esc(p.etab || '—')}</td><td>${esc(frDate(u.createdAt))}</td><td>${esc(frDateTime(u.lastLogin) || 'Jamais')}</td><td>${pzTag(u)}${u.mustSetup && u.tempExp && Date.parse(u.tempExp) < Date.now() ? ' <span class="tag danger">Accès provisoire expiré</span>' : ''}</td><td>${acts(u)}</td></tr>`; }).join('')
-        : '<tr><td colspan="9" class="muted">Aucun membre du personnel ne correspond.</td></tr>'}
+        return `<tr class="${u.actif?'':'cancel'}"><td><strong>${esc(u.nom)}</strong><br><small class="muted">${esc(p.fonction || ROLE_NAMES[a.role] || a.role)}</small>${u.resetDemande?'<br><span class="tag warn">Réinitialisation demandée</span>':''}</td><td><code style="white-space:nowrap">${esc(pzShowLogin(u.login))}</code></td>
+        <td>${esc(pzUserDepts(co, u.id).map(d=>d.nom + (d.responsableId===u.id?' (resp.)':'') + (d.actif===false?' — désactivé':'')).join(', ') || '—')}<br><small class="muted">${esc(p.etab || 'Établissement non précisé')}</small></td>
+        <td>${esc(frDateTime(u.lastLogin) || 'Jamais connecté')}<br><small class="muted">Créé le ${esc(frDate(u.createdAt))}</small></td><td>${pzTag(u)}${u.mustSetup && u.tempExp && Date.parse(u.tempExp) < Date.now() ? ' <span class="tag danger">Accès provisoire expiré</span>' : ''}</td><td>${acts(u)}</td></tr>`; }).join('')
+        : '<tr><td colspan="6" class="muted">Aucun membre du personnel ne correspond.</td></tr>'}
       </tbody></table></div></section>`;
   } else if (sub === 'depts'){
     const ds = pzDepts(co, true);
@@ -8826,7 +9075,7 @@ document.addEventListener('click', async e=>{
   const act = b.dataset.act, co = company();
   const user = () => S.users.find(u=>u.id===b.dataset.id);
   try{ switch (act){
-    case 'pz-forgot': e.preventDefault(); pzForgotModal(); break;
+    case 'pz-forgot': e.preventDefault(); faGo('forgot'); break;
     case 'pz-fl-check': { const u = currentUser(); if (!u) break; const [ok, m] = pzCheckLogin(($('#flLogin').value||'').trim().toLowerCase(), u); $('#flAvail').innerHTML = `<span style="color:var(--${ok?'good':'danger'})">${ok?'✔':'✖'} ${esc(m)}</span>`; break; }
     case 'pz-fl-save': await pzFirstLoginSave(); break;
     case 'pz-me': pzMyAccount(); break;
@@ -8857,10 +9106,142 @@ document.addEventListener('click', async e=>{
 document.addEventListener('submit', e=>{ if (e.target.id === 'flForm'){ e.preventDefault(); pzFirstLoginSave(); } });
 document.addEventListener('input', e=>{ if (e.target.id === 'flLogin'){ const u = currentUser(); if (!u) return; const [ok, m] = pzCheckLogin(e.target.value.trim().toLowerCase(), u); const el = $('#flAvail'); if (el) el.innerHTML = `<span style="color:var(--${ok?'good':'danger'})">${ok?'✔':'✖'} ${esc(m)}</span>`; } });
 
+/* =====================================================================
+   26 quater. ERGONOMIE : menu par espaces de travail, recherche rapide,
+   raccourcis personnels, actions secondaires regroupées.
+   Rien n’est retiré : les fonctions restent accessibles, elles ne sont
+   simplement plus toutes affichées en même temps.
+   ===================================================================== */
+const NAV_FLAT_MAX = 9;                  // au-delà, les rubriques se replient (seule la rubrique en cours reste ouverte)
+UI.navGrp = UI.navGrp || {};
+function navGroups(){
+  const groups = [{ g:'', items:[] }];
+  NAV.forEach(n=>{ if (n.g) groups.push({ g:n.g, items:[] }); else if (can(n.p)) groups[groups.length - 1].items.push(n); });
+  return groups.filter(gr=>gr.items.length);
+}
+function navHtml(badge){
+  const groups = navGroups(), total = groups.reduce((s, g)=>s + g.items.length, 0), flat = total <= NAV_FLAT_MAX;
+  const item = n => `<button data-act="go" data-r="${n.r}" class="${UI.route===n.r?'active':''}" ${UI.route===n.r?'aria-current="page"':''}>${icon(n.i)}<span>${n.t}</span>${badge[n.r]?`<span class="count">${badge[n.r]}</span>`:''}</button>`;
+  const search = total > 5 ? `<button class="nav-search" data-act="ux-palette" aria-keyshortcuts="Control+K">${icon('list').replace('<svg','<svg aria-hidden="true"')}<span>Rechercher…</span><kbd>Ctrl K</kbd></button>` : '';
+  return search + groups.map(gr=>{
+    if (!gr.g) return gr.items.map(item).join('');
+    if (flat) return `<div class="grp">${esc(gr.g)}</div>${gr.items.map(item).join('')}`;
+    const active = gr.items.some(n=>n.r===UI.route), open = active || UI.navGrp[gr.g] === true;
+    const sum = gr.items.reduce((s, n)=>s + (+badge[n.r] || 0), 0);
+    return `<div class="navg${open?' open':''}"><button class="grp grp-t" data-act="nav-grp" data-g="${esc(gr.g)}" aria-expanded="${open}"><span class="grp-l">${esc(gr.g)}</span>${!open && sum ? `<span class="count">${sum}</span>` : ''}<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="navg-b"${open?'':' hidden'}>${gr.items.map(item).join('')}</div></div>`;
+  }).join('');
+}
+
+/* ---------- recherche rapide (Ctrl K) : pages et actions autorisées ---------- */
+function uxEntries(){
+  const out = [];
+  navGroups().forEach(gr=>gr.items.forEach(n=>out.push({ t:n.t, g:gr.g || 'Accueil', i:n.i, go:n.r })));
+  const co = company();
+  if (co && typeof pzCanManage === 'function' && pzCanManage(co)){
+    out.push({ t:'Créer un utilisateur', g:'Action', i:'users', run:()=>{ UI.route = 'personnel'; UI.sub.pers = 'liste'; render(); pzUserModal(null); } });
+    out.push({ t:'Créer un département', g:'Action', i:'users', run:()=>{ UI.route = 'personnel'; UI.sub.pers = 'depts'; render(); pzDeptModal(null); } });
+  }
+  const u = currentUser();
+  if (u && !u.implicit) out.push({ t:'Mon compte (identifiant, mot de passe)', g:'Action', i:'id', run:()=>pzMyAccount() });
+  return out;
+}
+function uxPalette(){
+  if ($('#uxPal')) return;
+  const all = uxEntries(); let sel = 0, list = all;
+  const back = document.createElement('div'); back.className = 'modal-back ux-pal-back'; back.id = 'uxPal';
+  back.innerHTML = `<div class="ux-pal" role="dialog" aria-modal="true" aria-label="Recherche rapide">
+    <input id="uxQ" type="search" placeholder="Rechercher une page ou une action…" autocomplete="off" aria-controls="uxL">
+    <div id="uxL" class="ux-l" role="listbox"></div><div class="ux-h"><span><kbd>↑</kbd><kbd>↓</kbd> choisir</span><span><kbd>Entrée</kbd> ouvrir</span><span><kbd>Échap</kbd> fermer</span></div></div>`;
+  document.body.appendChild(back);
+  const q = back.querySelector('#uxQ'), L = back.querySelector('#uxL');
+  const draw = () => {
+    L.innerHTML = list.length ? list.slice(0, 40).map((x, i)=>`<button type="button" role="option" class="ux-it${i===sel?' on':''}" aria-selected="${i===sel}" data-i="${i}">${icon(x.i)}<span>${esc(x.t)}</span><small>${esc(x.g)}</small></button>`).join('') : '<div class="muted" style="padding:14px">Aucun résultat.</div>';
+    L.querySelector('.on')?.scrollIntoView({ block:'nearest' });
+  };
+  const close = () => back.remove();
+  const open = x => { close(); if (!x) return; if (x.go){ const b = document.createElement('button'); b.dataset.act = 'go'; b.dataset.r = x.go; b.hidden = true; document.body.appendChild(b); b.click(); b.remove(); } else x.run(); };
+  q.addEventListener('input', ()=>{ const s = norm(q.value); list = s ? all.filter(x=>norm(x.t + ' ' + x.g).includes(s)) : all; sel = 0; draw(); });
+  q.addEventListener('keydown', e=>{
+    if (e.key === 'ArrowDown'){ e.preventDefault(); sel = Math.min(list.length - 1, sel + 1); draw(); }
+    else if (e.key === 'ArrowUp'){ e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+    else if (e.key === 'Enter'){ e.preventDefault(); open(list[sel]); }
+    else if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  L.addEventListener('click', e=>{ const b = e.target.closest('[data-i]'); if (b) open(list[+b.dataset.i]); });
+  back.addEventListener('click', e=>{ if (e.target === back) close(); });
+  draw(); setTimeout(()=>q.focus(), 0);
+}
+
+/* ---------- raccourcis personnels sur le tableau de bord (pages les plus utilisées) ---------- */
+const uxFreqKey = () => 'ux_freq_' + (currentUser()?.id || 'x');
+function uxCount(r){ if (!r || ['dashboard'].includes(r)) return; try{ const m = JSON.parse(localStorage.getItem(uxFreqKey()) || '{}'); m[r] = (m[r] || 0) + 1; localStorage.setItem(uxFreqKey(), JSON.stringify(m)); }catch(e){} }
+function uxShortcuts(){
+  let m = {}; try{ m = JSON.parse(localStorage.getItem(uxFreqKey()) || '{}'); }catch(e){}
+  const items = navGroups().flatMap(g=>g.items).filter(n=>!['dashboard','notifications'].includes(n.r) && !/param|maintenance|plateforme|utilisateurs/.test(n.r));
+  const top = items.slice().sort((a, b)=>(m[b.r] || 0) - (m[a.r] || 0) || items.indexOf(a) - items.indexOf(b)).slice(0, 5);
+  if (!top.length) return '';
+  return `<div class="ux-quick" aria-label="Accès rapides">${top.map(n=>`<button class="ux-q" data-act="go" data-r="${n.r}">${icon(n.i)}<span>${esc(n.t)}</span></button>`).join('')}</div>`;
+}
+
+/* ---------- actions secondaires d’une ligne de tableau regroupées dans un menu « ⋯ » ---------- */
+function uxDeclutter(root){
+  root.querySelectorAll('table td').forEach(td=>{
+    if (td.__ux) return;
+    const bs = [...td.querySelectorAll('button')].filter(b=>!b.closest('.seg, .ux-menu') && b.offsetParent !== null);
+    if (bs.length < 3) return;
+    td.__ux = true;
+    const menu = document.createElement('div'); menu.className = 'ux-menu'; menu.hidden = true; menu.setAttribute('role', 'menu');
+    bs.slice(1).forEach(b=>{ b.setAttribute('role', 'menuitem'); menu.appendChild(b); });
+    const t = document.createElement('button'); t.type = 'button'; t.className = 'btn ghost sm ux-more'; t.setAttribute('aria-haspopup', 'menu'); t.setAttribute('aria-expanded', 'false');
+    t.setAttribute('aria-label', 'Autres actions'); t.title = 'Autres actions'; t.textContent = '⋯';
+    bs[0].after(t); t.after(menu);
+  });
+}
+function uxPlace(more, m){
+  const r = more.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w))}px`;
+  m.style.top = `${r.bottom + 4 + h > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
+}
+function uxMenuClose(except){ $$('.ux-menu').forEach(m=>{ if (m !== except && !m.hidden){ m.hidden = true; m.previousElementSibling?.setAttribute('aria-expanded', 'false'); } }); }
+document.addEventListener('click', e=>{
+  const more = e.target.closest('.ux-more');
+  if (more){
+    const m = more.nextElementSibling; uxMenuClose(m);
+    if (m.hidden){
+      m.hidden = false; more.setAttribute('aria-expanded', 'true'); uxPlace(more, m);
+      m.querySelector('button')?.focus({ preventScroll:true });
+    } else { m.hidden = true; more.setAttribute('aria-expanded', 'false'); }
+    return;
+  }
+  if (!e.target.closest('.ux-menu')) uxMenuClose(); else setTimeout(()=>uxMenuClose(), 0);
+  const g = e.target.closest('[data-act="nav-grp"]');
+  if (g){ const k = g.dataset.g, wasOpen = g.getAttribute('aria-expanded') === 'true'; UI.navGrp = {}; if (!wasOpen) UI.navGrp[k] = true; else UI.navGrp[k] = false; renderShell(); $(`[data-act="nav-grp"][data-g="${CSS.escape(k)}"]`)?.focus(); return; }
+  if (e.target.closest('[data-act="ux-palette"]')) uxPalette();
+});
+document.addEventListener('keydown', e=>{
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k' && currentUser() && !currentUser().mustSetup && !document.body.classList.contains('login')){ e.preventDefault(); uxPalette(); }
+  if (e.key === 'Escape') uxMenuClose();
+  const m = e.target.closest && e.target.closest('.ux-menu');
+  if (m && (e.key === 'ArrowDown' || e.key === 'ArrowUp')){ e.preventDefault(); const bs = $$('button', m), i = bs.indexOf(e.target); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+});
+/* le menu suit sa ligne pendant le défilement ; il se ferme si la ligne sort de l’écran */
+window.addEventListener('scroll', ()=>{ $$('.ux-menu').forEach(m=>{ if (m.hidden) return; const t = m.previousElementSibling, r = t && t.getBoundingClientRect(); if (!r || r.bottom < 0 || r.top > innerHeight) uxMenuClose(); else uxPlace(t, m); }); }, { passive:true, capture:true });
+
+/* ---------- branchement après chaque affichage ---------- */
+let uxLastRoute = '';
+function uxAfterRender(){
+  const main = $('#main'); if (!main || document.body.classList.contains('login')) return;
+  if (UI.route !== uxLastRoute){ uxLastRoute = UI.route; uxCount(UI.route); }
+  if (UI.route === 'dashboard' && !main.querySelector('.ux-quick')){ const h = main.querySelector(':scope > .pagehead') || main.firstElementChild; const html = uxShortcuts(); if (h && html) h.insertAdjacentHTML('afterend', html); }
+  uxDeclutter(main);
+}
+new MutationObserver(()=>uxAfterRender()).observe($('#main'), { childList:true });
+
 let loginBusy = false;
-async function doLogin(){
+async function doLogin(cred){
   if (loginBusy) return;
-  const login = ($('#lgLogin')?.value || '').trim().toLowerCase(), pwd = $('#lgPwd')?.value || '', rem = !!$('#lgRem')?.checked;
+  const login = faResolveLogin(cred ? cred.login : ($('#lgLogin')?.value || '')), pwd = cred ? cred.pwd : ($('#lgPwd')?.value || ''), rem = cred ? !!cred.rem : !!$('#lgRem')?.checked;
   const u = S.users.find(x=>x.login===login && x.actif);
   const fail = m => { if ($('#lgErr')) $('#lgErr').innerHTML = `<div class="alert danger">${esc(m)}</div>`; if ($('#lgPwd')){ $('#lgPwd').value = ''; $('#lgPwd').focus(); } };
   const wait = lgWait(login || '?');
@@ -8887,7 +9268,7 @@ async function doLogin(){
     if (u){ u.echecs = (u.echecs || 0) + 1; u.lastFail = nowIso(); if (u.echecs >= PZ_MAX_FAILS && !isAdminG(u)){ u.bloque = true; u.bloqueAt = nowIso(); audit('securite', `Compte ${u.login} bloqué après ${PZ_MAX_FAILS} tentatives incorrectes`, { companyId:'', module:'securite' }); } Store.saveMeta(); }
     audit('refus', `Échec de connexion pour l’identifiant « ${String(login).slice(0,32)} »${w ? ' — poste bloqué temporairement' : ''}`, { companyId:'', module:'securite' });
     if (btn){ btn.disabled = false; btn.textContent = 'Se connecter'; }
-    fail(w ? `Identifiant ou mot de passe incorrect. Trop de tentatives : connexion bloquée pendant ${Math.ceil(w/60000)} minute(s).` : 'Identifiant ou mot de passe incorrect.'); return;
+    fail(w ? `Identifiant ou mot de passe incorrect. Trop de tentatives : connexion bloquée pendant ${Math.ceil(w/60000)} minute(s).` : 'Identifiant, adresse e-mail ou mot de passe incorrect.'); return;
   }
   lgOk(login);
   if (u.mustSetup && u.tempExp && Date.now() > Date.parse(u.tempExp)){
@@ -8923,6 +9304,7 @@ async function doLogin(){
 }
 /* --- fin de session : clés et données déchiffrées effacées de la mémoire --- */
 async function endSession(msg){
+  UI.authView = msg ? 'login' : 'home'; UI.authMsg = msg || ''; UI.authSent = ''; FA.pending = null;
   UI.session = null; S.currentCompany = null; Vault.clear(); saveSession(); UI.previews = {};
   document.querySelectorAll('.modal-back').forEach(m=>m.remove());
   await decodeAll(); UI.route = 'dashboard'; render();
@@ -9098,7 +9480,7 @@ window.addEventListener('pagehide', ()=>{ clearTimeout(Store.localTimer); saveLo
 <style id="fn-css">
 #fn{display:none;position:fixed;inset:0;z-index:9999;overflow-y:auto;background:#fff;color:#14213d;font-family:"Instrument Sans",-apple-system,"Segoe UI",Roboto,sans-serif;scroll-behavior:smooth;
 --fb:#0b2a5b;--fb2:#12408a;--fo:#f28c28;--fo2:#d9761a;--fg:#5b6783;--fl:#f3f6fb}
-body.login:not(.fn-in) #fn{display:block}
+body.fa-guest.fa-home #fn{display:block}
 .fn-brand{height:110px;margin:0 0 14px;border-radius:10px;background:#fff center/contain no-repeat;color:#0b2a5b;font:700 26px/110px sans-serif;text-align:center}
 .fn-has-logo .fn-brand{background-image:var(--fn-logo);font-size:0}
 body.login #main .card{border-top:5px solid #f28c28}
@@ -9149,18 +9531,92 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
 .pzcode{font-size:1.15em;letter-spacing:.06em;background:var(--card2,#f3f6fb);padding:3px 8px;border-radius:6px;border:1px solid var(--border,#dce1dd);user-select:all;word-break:break-all}
 .pzds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px}
 </style>
+<style id="fa-css">
+/* ===== FINAREA : pages d’accès (connexion, création de compte, mot de passe oublié) ===== */
+body.fa-guest{background:#f3f6fb}
+body.fa-guest .content > footer{display:none}
+body.fa-guest #main{max-width:none;padding:0;margin:0}
+.fa-auth{--bg:#fff;--card:#fff;--card2:#f7f9fc;--text:#14213d;--muted:#5b6783;--border:#d6deeb;--line:#e3e9f3;--accent:#12408a;--accent-soft:#e8eefa;--on-accent:#fff;
+ min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(320px,.85fr) 1.15fr;background:#f3f6fb;color:#14213d;font-family:"Instrument Sans",-apple-system,"Segoe UI",Roboto,sans-serif}
+.fa-side{background:linear-gradient(150deg,#0b2a5b 0%,#12408a 100%);color:#fff;position:relative;overflow:hidden;padding:72px 48px}
+.fa-side:after{content:"";position:absolute;right:-140px;bottom:-140px;width:440px;height:440px;border-radius:50%;background:radial-gradient(circle,rgba(242,140,40,.3),transparent 70%)}
+.fa-side-in{position:sticky;top:72px;z-index:1;max-width:430px;margin-left:auto}
+.fa-kick{display:inline-block;font-size:13px;font-weight:700;letter-spacing:2px;color:#f28c28;margin-bottom:14px}
+.fa-side h2{font-size:clamp(26px,2.5vw,36px);line-height:1.16;margin:0 0 16px;font-weight:700}
+.fa-side p{color:#d6e1f5;line-height:1.65;margin:0 0 28px;font-size:16px}
+.fa-side ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.fa-side li{display:flex;gap:12px;align-items:center;font-weight:500;font-size:15px}
+.fa-side li:before{content:"✓";flex:none;width:26px;height:26px;border-radius:50%;background:#f28c28;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.fa-panel{display:flex;justify-content:center;align-items:flex-start;padding:44px 24px 36px}
+.fa-box{width:100%;max-width:450px;background:#fff;border:1px solid #e3e9f3;border-top:5px solid #f28c28;border-radius:16px;box-shadow:0 18px 44px rgba(11,42,91,.08);padding:26px 30px 20px;animation:faIn .35s cubic-bezier(.2,.8,.2,1) both}
+.fa-box.wide{max-width:640px}
+@keyframes faIn{from{opacity:0;transform:translateY(10px)}}
+.fa-top{margin:-4px 0 8px}
+.fa-auth a{color:#12408a;font-weight:600;text-decoration:none}.fa-auth a:hover{color:#d9761a;text-decoration:underline}
+.fa-auth a.fa-back{font-size:.86em;color:#5b6783;font-weight:500}
+.fa-auth .fn-brand{height:84px;max-width:210px;margin:0 auto 16px;line-height:84px}
+.fa-h{margin:0 0 6px;font-size:1.55em;line-height:1.2;color:#0b2a5b;text-align:center}
+.fa-sub{margin:0 0 22px;color:#5b6783;text-align:center;line-height:1.5}
+.fa-h2{font-size:.98em;color:#0b2a5b;margin:20px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e9f3;display:flex;gap:8px;align-items:center}
+.fa-h2 b{width:24px;height:24px;border-radius:50%;background:#0b2a5b;color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.fa-auth label.f{margin-bottom:12px}
+.fa-auth label.f > span{color:#33415c;font-weight:600;font-size:.86em;margin-bottom:5px}
+.fa-auth input:not([type=checkbox]):not([type=radio]),.fa-auth select{width:100%;padding:11px 12px;border:1px solid #d6deeb;border-radius:10px;background:#fff;color:#14213d;font:inherit;transition:border-color .2s,box-shadow .2s}
+.fa-auth .lg-pw input{padding-right:84px}
+.fa-auth input:focus,.fa-auth select:focus{outline:none;border-color:#12408a;box-shadow:0 0 0 3px rgba(18,64,138,.15)}
+.fa-auth [aria-invalid=true]{border-color:#c0392b!important;box-shadow:0 0 0 3px rgba(192,57,43,.12)!important}
+.fa-auth .lg-pw button{color:#12408a;font-weight:600}
+.fa-row{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;margin:0 0 4px;font-size:.92em}
+.fa-row .check{padding:4px 0}
+.fa-note{font-size:.8em;color:#6b7690;margin:0 0 12px;line-height:1.5}
+.fa-alt{text-align:center;margin:18px 0 0;color:#5b6783;font-size:.95em}
+body.login #main .fa-auth .btn:not(.ghost):not(.secondary){width:100%;justify-content:center;gap:10px;background:#f28c28;border:1px solid #f28c28;color:#fff;padding:12px 16px;border-radius:10px;font-size:1em;margin-top:6px;transition:background .2s,box-shadow .2s,border-color .2s}
+body.login #main .fa-auth .btn:not(.ghost):not(.secondary):hover{background:#d9761a;border-color:#d9761a;box-shadow:0 8px 20px rgba(242,140,40,.3)}
+body.login #main .fa-auth .btn[disabled]{opacity:.92;cursor:progress;box-shadow:none}
+body.login #main .fa-auth .btn[disabled]::before{content:"";width:16px;height:16px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:faSpin .7s linear infinite;flex:none}
+@keyframes faSpin{to{transform:rotate(360deg)}}
+.fa-auth .btn.secondary{width:100%;justify-content:center;border-radius:10px;padding:11px 16px}
+.fa-hint{display:block;font-size:.8em;min-height:1.25em;margin:4px 0 0;color:#6b7690}.fa-hint.ok{color:#1d7a4f}.fa-hint.ko{color:#c0392b}
+.fa-meter{height:6px;border-radius:4px;background:#e3e9f3;overflow:hidden;margin:2px 0 8px}.fa-meter i{display:block;height:100%;width:0;background:#c0392b;transition:width .25s,background .25s}
+.fa-rules{list-style:none;padding:0;margin:0 0 4px;display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;font-size:.78em;color:#6b7690}
+.fa-rules li:before{content:"○";display:inline-block;width:1.2em}.fa-rules li.ok{color:#1d7a4f}.fa-rules li.ok:before{content:"✓"}
+.fa-g2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.fa-cgu{font-size:.9em;margin:6px 0 4px}
+.fa-steps{margin:0;padding:0;list-style:none;counter-reset:fa;display:grid;gap:10px}
+.fa-steps li{counter-increment:fa;display:flex;gap:12px;align-items:flex-start;font-size:.9em;line-height:1.5;color:#33415c}
+.fa-steps li:before{content:counter(fa);flex:none;width:24px;height:24px;border-radius:50%;background:#e8eefa;color:#0b2a5b;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.fa-steps strong{color:#0b2a5b}
+.fa-ok{width:64px;height:64px;border-radius:50%;background:#e7f6ee;color:#1d7a4f;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:30px;font-weight:700;animation:faPop .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes faPop{from{transform:scale(.6);opacity:0}}
+.fa-recap{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:#f5f8fc;border:1px solid #e3e9f3;border-radius:12px;padding:12px 16px}
+.fa-recap span{display:block;font-size:.78em;color:#6b7690}.fa-recap strong{color:#0b2a5b;word-break:break-word}
+.fa-info{background:#f5f8fc;border:1px solid #e3e9f3;border-left:4px solid #f28c28;border-radius:10px;padding:12px 14px;margin:18px 0 0;font-size:.86em;line-height:1.55;color:#33415c}
+.fa-auth .lg-foot{border-color:#e3e9f3;margin-top:22px}
+.fa-copy{text-align:center;font-size:.78em;color:#8a94a8;margin-top:8px}
+@media(max-width:920px){.fa-auth{grid-template-columns:1fr}.fa-side{display:none}.fa-panel{padding:18px 12px 28px}}
+@media(max-width:540px){.fa-box{padding:20px 18px 16px;border-radius:14px}.fa-g2,.fa-recap,.fa-rules{grid-template-columns:1fr}.fa-h{font-size:1.35em}}
+@media(prefers-reduced-motion:reduce){.fa-box,.fa-ok{animation:none}}
+/* page d’accueil : boutons d’accès */
+.fn-hb{display:flex;gap:10px;align-items:center}
+.fn-btn.ol{background:transparent;color:var(--fb);border-color:var(--fb)}.fn-btn.ol:hover{background:var(--fb);border-color:var(--fb);color:#fff;box-shadow:0 8px 20px rgba(11,42,91,.2)}
+.fn-trust{list-style:none;display:flex;flex-wrap:wrap;gap:8px 22px;margin:28px 0 0;padding:0;font-size:14px;color:#c9d6ee}
+.fn-trust li:before{content:"✓";color:var(--fo);font-weight:700;margin-right:7px}
+@media(max-width:860px){.fn-h .fn-hb{margin-left:auto}}
+@media(max-width:520px){.fn-hb .fn-btn{padding:8px 12px;font-size:13px}.fn-hb .fn-btn:not(.ol){display:none}.fn-logo img{height:42px}}
+</style>
 <div id="fn" aria-label="Page d’accueil FINAREA">
  <header class="fn-h"><div class="fn-w">
   <a href="#fn-top" class="fn-logo"><span class="fn-lg">FINAREA</span></a>
   <nav class="fn-nav"><a href="#fn-top">Accueil</a><a href="#fn-fonc">Fonctionnalités</a><a href="#fn-apropos">À propos</a><a href="#fn-assist">Assistance</a></nav>
-  <button class="fn-btn" data-fn-go>Se connecter</button>
+  <div class="fn-hb"><button class="fn-btn ol" data-fa-go="login">Se connecter</button><button class="fn-btn" data-fa-go="signup">Créer un compte</button></div>
  </div></header>
  <section class="fn-hero" id="fn-top"><div class="fn-w">
   <div>
-   <span class="fn-kick">BIENVENUE SUR FINAREA</span>
-   <h1>Votre gestion financière et comptable, simplifiée.</h1>
-   <p>FINAREA est une plateforme de gestion intégrée qui vous accompagne dans le suivi de votre comptabilité, de vos factures, de vos opérations de caisse et de vos activités financières.</p>
-   <div class="fn-cta"><button class="fn-btn" data-fn-go>Accéder à mon espace</button><a class="fn-btn o" href="#fn-fonc">Découvrir nos fonctionnalités</a></div>
+   <span class="fn-kick">FINAREA</span>
+   <h1>La gestion financière de votre entreprise, simplifiée.</h1>
+   <p>FINAREA réunit votre comptabilité, vos factures, votre caisse et votre trésorerie dans une plateforme unique et sécurisée. Chaque collaborateur accède uniquement aux entreprises et aux fonctions qui le concernent.</p>
+   <div class="fn-cta"><button class="fn-btn" data-fa-go="login">Se connecter</button><button class="fn-btn o" data-fa-go="signup">Créer un compte</button></div>
+   <ul class="fn-trust"><li>Données chiffrées par entreprise</li><li>Accès selon les rôles</li><li>SYSCOHADA révisé</li></ul>
   </div>
   <svg class="fn-ill" viewBox="0 0 440 340" role="img" aria-label="Tableau de bord financier">
    <rect x="20" y="20" width="400" height="270" rx="18" fill="#fff" fill-opacity=".1" stroke="#fff" stroke-opacity=".35"/>
@@ -9188,7 +9644,7 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
  <footer class="fn-f" id="fn-assist"><div class="fn-w">
   <div class="fn-fg">
    <div><div class="fn-logo"><span class="fn-lg">FINAREA</span></div><p>Plateforme de gestion intégrée pour la comptabilité, les factures, la caisse et les opérations financières.</p></div>
-   <div><h4>Assistance</h4><ul><li><a href="#" data-info="aide">Centre d’aide</a></li><li><a href="#" data-info="contact">Contacter le support</a></li><li><button class="fn-btn" style="padding:8px 16px;font-size:14px" data-fn-go>Se connecter</button></li></ul></div>
+   <div><h4>Assistance</h4><ul><li><a href="#" data-info="aide">Centre d’aide</a></li><li><a href="#" data-info="contact">Contacter le support</a></li><li><a href="#" data-fa-go="signup">Créer un compte</a></li><li><button class="fn-btn" style="padding:8px 16px;font-size:14px" data-fa-go="login">Se connecter</button></li></ul></div>
    <div><h4>Informations légales</h4><ul><li><a href="#" data-info="cgu">Conditions d’utilisation</a></li><li><a href="#" data-info="conf">Politique de confidentialité</a></li></ul></div>
   </div>
   <div class="fn-cp"><span>© <span id="fn-yr"></span> FINAREA. Tous droits réservés.</span><span>Version 1.0</span></div>
@@ -9212,11 +9668,8 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
  $("#fn-yr").textContent=new Date().getFullYear();
  if(FINAREA_LOGO&&/^(data:image\/(png|jpe?g|webp|svg\+xml);base64,|[\w\/.\-]+\.(png|jpe?g|webp|svg)$)/i.test(FINAREA_LOGO)){
   document.querySelectorAll("#fn .fn-lg").forEach(function(s){var i=new Image();i.src=FINAREA_LOGO;i.alt="FINAREA";s.replaceWith(i)});}
- /* Ouvre le vrai formulaire de connexion déjà présent (renderLogin / renderSetup) */
- document.addEventListener("click",function(e){var b=e.target.closest("[data-fn-go]");if(!b)return;B.classList.add("fn-in");
-  setTimeout(function(){var x=$("#lgLogin")||$("#suNom");if(x)x.focus()},60)});
- /* Après déconnexion, la page d’accueil réapparaît */
- new MutationObserver(function(){if(!B.classList.contains("login")&&B.classList.contains("fn-in"))B.classList.remove("fn-in")}).observe(B,{attributes:true,attributeFilter:["class"]});
+ /* Navigation entre l’accueil et les pages d’accès (connexion, inscription, mot de passe oublié) */
+ document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-fa-go]");if(!b)return;e.preventDefault();if(typeof faGo==="function")faGo(b.getAttribute("data-fa-go"))});
  document.querySelectorAll('#fn a[href^="#"]').forEach(function(a){a.addEventListener("click",function(e){var t=$(a.getAttribute("href"),$("#fn"));if(t){e.preventDefault();t.scrollIntoView({behavior:"smooth"})}})});
 })();
 </script>
@@ -9227,6 +9680,34 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
    Désactivées automatiquement sur écran tactile (magnétique, projecteur)
    et quand le système demande moins d’animations.
    ===================================================================== */
+/* ergonomie : menu par rubriques, recherche rapide, raccourcis, menus d’actions */
+#nav button.grp-t{ font-size:.78em; font-weight:600; opacity:.72; padding:12px 10px 5px; margin-top:2px; gap:6px; border-radius:6px; }
+#nav button.grp-t:hover{ opacity:1; }
+#nav .grp-l{ flex:1; }
+#nav .grp-t .chev{ font-size:1.1em; transition:transform .2s ease; }
+#nav .navg:not(.open) .grp-t .chev{ transform:rotate(-90deg); }
+#nav .navg-b{ padding-bottom:2px; }
+#nav button.nav-search{ margin:0 0 8px; border:1px solid color-mix(in srgb, currentColor 22%, transparent); opacity:.85; font-weight:500; }
+#nav button.nav-search kbd{ margin-left:auto; font:inherit; font-size:.72em; opacity:.75; border:1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius:4px; padding:0 5px; }
+.ux-pal-back{ align-items:flex-start; padding-top:12vh; }
+.ux-pal{ width:min(620px, 94vw); background:var(--card); color:var(--text); border-radius:14px; box-shadow:0 24px 60px rgba(16,24,40,.28); overflow:hidden; border:1px solid var(--border); }
+.ux-pal input{ width:100%; border:0; border-bottom:1px solid var(--border); padding:16px 18px; font-size:1.05em; background:transparent; color:inherit; outline:none; border-radius:0; }
+.ux-l{ max-height:52vh; overflow:auto; padding:6px; }
+.ux-it{ display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; color:inherit; padding:9px 12px; border-radius:8px; cursor:pointer; text-align:left; font:inherit; }
+.ux-it svg{ width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; opacity:.7; }
+.ux-it span{ flex:1; } .ux-it small{ opacity:.6; }
+.ux-it.on, .ux-it:hover{ background:var(--accent-soft, #e6f2ec); color:var(--accent-ink, inherit); }
+.ux-h{ display:flex; gap:16px; padding:8px 14px; border-top:1px solid var(--border); font-size:.78em; opacity:.7; }
+.ux-h kbd, .ux-pal kbd{ font:inherit; border:1px solid var(--border); border-radius:4px; padding:0 4px; margin-right:3px; }
+.ux-quick{ display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:0 0 var(--gap, 16px); }
+.ux-q{ display:flex; align-items:center; gap:10px; padding:12px 14px; background:var(--card); border:1px solid var(--border); border-radius:12px; cursor:pointer; color:inherit; font:inherit; font-weight:600; text-align:left; }
+.ux-q:hover{ border-color:var(--accent); }
+.ux-q svg{ width:20px; height:20px; flex:none; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.ux-more{ font-weight:700; letter-spacing:.05em; min-width:34px; }
+.ux-menu{ position:fixed; z-index:70; min-width:210px; display:flex; flex-direction:column; gap:2px; padding:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 34px rgba(16,24,40,.18); }
+.ux-menu[hidden]{ display:none; }
+.ux-menu .btn{ justify-content:flex-start; width:100%; text-align:left; border:0; }
+@media print{ .ux-quick, .ux-more, .ux-menu{ display:none !important; } }
 @property --fx-a{ syntax:'<percentage>'; inherits:false; initial-value:0%; }
 :root{ --fx-ease:cubic-bezier(.2,.8,.2,1); }
 /* projecteur qui suit le curseur sur les cartes */
