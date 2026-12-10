@@ -1,0 +1,9 @@
+{
+  "name": "finarea",
+  "version": "2.0.0",
+  "private": true,
+  "description": "FINAREA – plateforme de gestion financière (page + API + base PostgreSQL)",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server-node.js" },
+  "dependencies": { "pg": "^8.13.0" }
+}
