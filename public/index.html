@@ -1954,6 +1954,21 @@ function journalFieldLabel(mode){
 /* =====================================================================
    11. ÉCRITURES DES FACTURES
    ===================================================================== */
+/* ---------- facture normalisée électronique (FNE, Côte d'Ivoire) ----------
+   Un n° FNE = NCC du fournisseur + année + numéro d'ordre (préfixe A pour un avoir, P pour une proforma, B pour un bordereau agricole).
+   FINAREA contrôle la forme du numéro ; l'authenticité se vérifie en scannant le QR code de la facture. */
+const FNE_DEBUT = '2025-12-01';                       // depuis cette date, seule une FNE justifie une charge ou une TVA déductible
+const fneOn = co => !!co && (co.pays || 'CI') === 'CI';
+const fneNorm = v => String(v || '').toUpperCase().replace(/[\s\-_.\/]/g, '');
+function fneCheck(num, ncc){
+  const n = fneNorm(num); if (!n) return { ok:false, vide:true };
+  if (/^P/.test(n) && /^P\d{6,8}[A-Z]\d{4,}$/.test(n)) return { ok:false, msg:'Ce numéro FNE commence par « P » : c’est une proforma, pas une facture définitive. Demandez la facture normalisée électronique définitive.' };
+  if (!/^[AB]?\d{6,8}[A-Z]\d{4,}$/.test(n)) return { ok:false, msg:'Le n° FNE saisi n’a pas la forme attendue (NCC du fournisseur + année + numéro d’ordre, sans autre caractère). Vérifiez-le sur la facture ou en scannant son QR code.' };
+  const k = fneNorm(ncc);
+  if (k && /^\d{6,8}[A-Z]$/.test(k) && !n.replace(/^[AB]/, '').startsWith(k)) return { ok:false, msg:`Le n° FNE ne commence pas par le NCC de l’émetteur (${esc(ncc)}) : il a peut-être été émis par une autre entreprise. Vérifiez-le en scannant le QR code de la facture.` };
+  return { ok:true };
+}
+const fneNccOf = (d, co) => TYPES[d.type]?.sens === 'V' ? co.ncc : (d.emetteur?.ncc || d.tiersNcc || tiersById(d.tiersId)?.ncc || '');
 function computeEcritures(d, co){
   const alerts = []; const T = TYPES[d.type] || TYPES.achat;
   const ht = round2(d.ht), tva = round2(d.tva), autres = round2(d.autres), ttc = round2(d.ttc);
@@ -1986,6 +2001,11 @@ function computeEcritures(d, co){
   if (String(d.compte)[0]==='2') alerts.push({s:'warn', m:'Immobilisation : précisez le sous-compte exact (classe 2).'});
   if (T.sens==='A' && tva && !co.assujetti) alerts.push({s:'info', m:'Entreprise non assujettie : la TVA est intégrée au coût.'});
   if (d.lecture?.remarques) alerts.push({s:'info', m:esc(d.lecture.remarques)});
+  if (fneOn(co) && !d.nonComptable && (!d.date || d.date >= FNE_DEBUT)){
+    const f = fneCheck(d.fne, fneNccOf(d, co));
+    if (T.sens==='A' && f.vide) alerts.push({s:'info', m: tva && co.assujetti ? `Aucun n° FNE : sans facture normalisée électronique, la TVA de ${fmt(tva)} n’est pas déductible et la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).` : 'Aucun n° FNE : sans facture normalisée électronique, la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).'});
+    else if (!f.vide && !f.ok) alerts.push({s:'info', m:f.msg});
+  }
 
   const t = d.tiersId ? tiersById(d.tiersId) : null;
   const tAcc = tiersAccountFor(t, role, co);
@@ -2311,7 +2331,7 @@ function buildPrompt(co, text, hasImages){
 • Tableau : une ligne d’article = un élément de "lignes" (référence, désignation, P.U HT, quantité, unité, taxe, remise, montant HT), sur toutes les pages, sans fusionner de lignes ni décaler de colonnes ; colonne vide = vide ; une ligne répétée n’est pas une erreur.
 • Rôle incertain : laisse le champ vide et dis-le dans "remarques". N’invente jamais une raison sociale, un NCC ou un montant ; ne corrige jamais les montants du document.
 
-ÉTAPE 2 – "nature" d’après le titre : "facture", "avoir" (ou note de crédit), "note_debit", "proforma", "devis", "bon_livraison", "bon_commande", "recu" ou "autre".
+ÉTAPE 2 – "nature" d’après le titre : "facture", "avoir" (ou note de crédit), "note_debit", "proforma", "devis", "bon_livraison", "bon_commande", "recu" ou "autre". "fne" = true si la pièce porte le sticker ou le QR code de facture normalisée électronique (FNE) de la DGI ; "fne_numero" = son numéro FNE s’il est écrit, sinon "".
 
 ÉTAPE 3 – Montants de la pièce, en nombres simples (pas d’espace ni séparateur de milliers, point décimal) : HT total, taux et montant de TVA, "autres_taxes" (timbre, taxe spécifique… inclus dans le TTC mais hors TVA), TTC / net à payer. Vérifie que la somme des lignes = HT et que HT + TVA + autres = TTC ; si la pièce elle-même est incohérente ou illisible, dis-le dans "remarques". Si la TVA est absente, tva = 0.
 
@@ -2321,7 +2341,7 @@ Propose aussi le compte SYSCOHADA le plus précis dans les deux cas : "compte_si
 Dates au format AAAA-MM-JJ. "" si une information est absente. "payee" = true seulement si la pièce indique clairement qu’elle est réglée (acquittée, payée, reçu). "confiance" entre 0 et 1 selon la lisibilité.
 
 Réponds uniquement avec un objet JSON de cette forme :
-{"nature":"facture","titre":"FACTURE","numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"",""sens_propose":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","remise":"","montant_ht":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
+{"nature":"facture","titre":"FACTURE","numero":"","fne":false,"fne_numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"",""sens_propose":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","remise":"","montant_ht":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
 ${text ? `\nTexte extrait de la pièce (lignes dans l’ordre de lecture) :\n"""\n${text.slice(0, 24000)}\n"""` : ''}`;
 }
 function heuristicParse(text, co){
@@ -2424,6 +2444,10 @@ function applyExtraction(d, r, co, mode, forced){
   d.nonComptable = ['proforma','devis','bon_livraison','bon_commande'].includes(d.nature);
   if (d.nature === 'recu') { d.nature = 'facture'; r.payee = true; }
   d.numero = str(r.numero) || d.numero;
+  { const nccE = str(r.emetteur?.ncc), cand = str(r.fne_numero) || (r.fne === true ? d.numero : '');
+    if (cand && !fneCheck(cand, nccE).vide && fneCheck(cand, nccE).ok) d.fne = fneNorm(cand);
+    else if (!d.fne && nccE && fneCheck(d.numero, nccE).ok && fneNorm(d.numero).replace(/^[AB]/, '').startsWith(fneNorm(nccE))) d.fne = fneNorm(d.numero);
+    else if (!d.fne && cand) d.fne = cand; }
   d.date = isoDate(r.date) || d.date;
   d.echeance = isoDate(r.echeance) || '';
   d.reglement = str(r.mode_reglement); d.payee = r.payee === true;
@@ -2625,6 +2649,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {r:'gestion', t:'Gestion des factures', i:'list', p:'gestion'},
   {r:'archives', t:'Archives des factures', i:'book', p:'gestion'},
   {r:'compta', t:'Comptabilisation', i:'check', p:'compta'},
+  {r:'fne', t:'Factures normalisées (FNE)', i:'shield', p:'gestion'},
   {g:'Trésorerie'},
   {r:'caisse', t:'Caisse', i:'cash', p:'caisse'},
   {r:'bons_e', t:'Bons d’entrée', i:'in', p:'caisse'},
@@ -2723,7 +2748,7 @@ function render(){
     paie:pgPaie, salaries:pgSalaries, paie_etats:pgPaieEtats, paie_params:pgPaieParams, parametres:pgParametres, utilisateurs:pgUtilisateurs, maintenance:pgMaintenance,
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
-    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse };
+    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne };
   $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? pageTabs() + (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
   if (UI.route === 'factures'){ renderImportStatus(); bindDrop(); }
   $('#dls').innerHTML = datalists();
@@ -2938,6 +2963,7 @@ function cardHtml(d){
         <div class="grid">
           <label class="f"><span>Type de pièce</span><select data-f="type" ${d.emise?'disabled':''}>${Object.entries(TYPES).map(([k,x])=>`<option value="${k}" ${k===d.type?'selected':''}>${x.l}</option>`).join('')}</select></label>
           ${d.emise ? '' : fld('numero','N° de facture',d.numero)}
+          ${fneOn(co) ? fld('fne', TYPES[d.type]?.sens==='V' ? 'N° FNE (certifié par la DGI)' : 'N° FNE (sur la facture)', d.fne||'', 'placeholder="NCC + année + n° d’ordre" autocomplete="off" spellcheck="false"') : ''}
           ${fld('date','Date',d.date,'type="date"')}
           ${d.emise ? '' : fld('tiers', role==='client'?'Client (sur la pièce)':'Fournisseur (sur la pièce)', d.tiers)}
           ${journalFactSelect(d, co)}
@@ -4956,6 +4982,43 @@ function runControls(co){
   });
   add('Paie', 'danger', pa, 'Bulletins, écritures de paie et règlements concordent.');
   return out;
+}
+function fneRows(co){
+  return invoicesOf(co).filter(r=>!isCancelled(r) && r.kind!=='extourne' && TYPES[r.type] && (r.date||'') >= FNE_DEBUT && r.nature!=='proforma')
+    .map(r=>{ const f = fneCheck(r.fne, fneNccOf(r, co)), sens = TYPES[r.type].sens; return { r, f, sens, risque: sens==='A' && !TYPES[r.type].inv && !f.ok && co.assujetti ? round2(r.tva) : 0 }; });
+}
+function pgFne(){
+  const co = company(), sub = UI.sub.fne || 'achats', canSet = can('gestion') || can('compta');
+  if (!fneOn(co)) return pageHead('Factures normalisées (FNE)', esc(co.nom)) + `<section class="card"><p>La facture normalisée électronique concerne les entreprises établies en Côte d’Ivoire. Le pays de ${esc(co.nom)} est réglé sur ${esc(COUNTRIES[co.pays]?.n || co.pays)} (Paramètres).</p></section>`;
+  const rows = fneRows(co), A = rows.filter(x=>x.sens==='A'), V = rows.filter(x=>x.sens==='V');
+  const aSans = A.filter(x=>!x.f.ok), vSans = V.filter(x=>!x.f.ok), risque = round2(aSans.reduce((s,x)=>s + x.risque, 0));
+  const list = sub==='ventes' ? vSans : sub==='toutes' ? rows : aSans;
+  const st = x => x.f.ok ? `<span class="tag good">${esc(fneNorm(x.r.fne))}</span>` : x.f.vide ? '<span class="tag danger">Aucun n° FNE</span>' : `<span class="tag warn" title="${esc(x.f.msg.replace(/<[^>]+>/g,''))}">${esc(x.r.fne)} · à vérifier</span>`;
+  const seg = `<div class="seg" role="tablist" style="margin-bottom:var(--gap)">${[['achats',`Achats sans FNE valable (${aSans.length})`],['ventes',`Ventes sans n° FNE (${vSans.length})`],['toutes','Toutes les factures']].map(([k,l])=>`<button role="tab" data-act="sub" data-k="fne" data-v="${k}" class="${sub===k?'on':''}">${l}</button>`).join('')}</div>`;
+  return pageHead('Factures normalisées électroniques (FNE)', `${esc(co.nom)} · factures datées depuis le ${frDate(FNE_DEBUT)}`) + `
+  <div class="kpis">${kpi('Achats sans FNE valable', String(aSans.length), `sur ${A.length} facture(s) fournisseur`, '', aSans.length?'hot':'main')}${kpi('TVA déductible à risque', fmt(risque, co.devise), co.assujetti ? 'non déductible sans FNE' : 'entreprise non assujettie', '')}${kpi('Ventes sans n° FNE', String(vSans.length), `sur ${V.length} facture(s) client`, '')}</div>
+  <section class="card"><div class="alert">Depuis décembre 2025, seule une <strong>facture normalisée électronique</strong> (FNE) certifiée par la DGI permet de déduire une charge et la TVA. Le n° FNE se compose du NCC du fournisseur, de l’année et d’un numéro d’ordre ; la facture porte aussi un QR code. FINAREA contrôle la forme du numéro ; pour être certain qu’une facture est authentique, scannez son QR code.</div>
+  <p class="muted" style="margin:8px 0 0">Ventes : émettez la FNE sur la plateforme de la DGI (site ou application FNE), puis reportez ici son numéro. La connexion directe de FINAREA à la plateforme demande un agrément préalable de la DGI.</p></section>
+  ${seg}
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>Pièce</th><th>Date</th><th>Type</th><th>Tiers</th><th>N° facture</th><th class="n">TTC</th><th class="n">TVA</th><th>N° FNE</th><th></th></tr></thead><tbody>
+  ${list.length ? list.sort((a,b)=>(b.r.date||'').localeCompare(a.r.date||'')).slice(0, 300).map(x=>`<tr><td>${esc(x.r.piece||'')}</td><td>${frDate(x.r.date)}</td><td>${esc(TYPES[x.r.type].l)}</td><td>${esc(x.r.tiers||'')}</td><td>${esc(x.r.numero||'')}</td><td class="n">${fmt(x.r.ttc)}</td><td class="n">${fmt(x.r.tva)}</td><td>${st(x)}</td><td>${canSet ? `<button class="btn secondary sm" data-act="fne-set" data-id="${x.r.id}">${x.f.vide ? 'Saisir le n° FNE' : 'Modifier'}</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="9" class="muted">${sub==='toutes' ? 'Aucune facture depuis le ' + frDate(FNE_DEBUT) + '.' : 'Rien à signaler.'}</td></tr>`}
+  </tbody></table></div>${list.length > 300 ? '<p class="muted">Seules les 300 factures les plus récentes sont affichées.</p>' : ''}</section>`;
+}
+function fneModal(id){
+  const rec = S.records.find(r=>r.id===id && r.rtype==='inv'); if (!rec) return;
+  const co = companyById(rec.companyId), ncc = fneNccOf(rec, co);
+  modal(`N° FNE — ${esc(TYPES[rec.type].l)} ${esc(rec.numero||'')}`, `<p class="muted" style="margin-top:0">${esc(rec.tiers||'')} · ${frDate(rec.date)} · ${fmt(rec.ttc, co.devise)} TTC · pièce ${esc(rec.piece||'')}</p>
+    <label class="f"><span>N° FNE</span><input id="fneNum" value="${esc(rec.fne||'')}" placeholder="${esc(ncc ? fneNorm(ncc) + ' + année + n° d’ordre' : 'NCC + année + n° d’ordre')}" autocomplete="off" spellcheck="false"></label>
+    <p class="muted">Recopiez le numéro imprimé sur la facture normalisée (ou affiché en scannant son QR code). Ce numéro complète la pièce sans modifier ses écritures ; chaque saisie est tracée dans le journal d’audit.</p>`,
+    [{label:'Annuler'},{label:'Enregistrer', kind:'', run: async w=>{
+      const v = fneNorm(val(w,'fneNum')), f = fneCheck(v, ncc);
+      if (!f.vide && !f.ok && !w.dataset.force){ w.dataset.force = '1'; throw new Error(f.msg.replace(/<[^>]+>/g,'') + ' Cliquez de nouveau sur « Enregistrer » pour confirmer ce numéro.'); }
+      const avant = rec.fne || '';
+      rec.fne = v; rec.fneHist = [...(rec.fneHist||[]), { ts:nowIso(), user:userLabel(), avant, apres:v }].slice(-20);
+      await Store.appendRecord(rec);
+      audit('modification', `N° FNE de la pièce ${rec.piece} : ${avant || '(vide)'} → ${v || '(vide)'}`, {companyId:co.id, piece:rec.piece, refId:rec.id, avant, apres:v});
+      toast(v ? 'N° FNE enregistré.' : 'N° FNE retiré.'); render();
+    }}]);
 }
 function pgControles(){
   const co = company(), res = runControls(co);
@@ -8892,6 +8955,7 @@ document.addEventListener('click', async e=>{
   case 'csv-tiers': exportTiers(); break;
   case 'csv-audit': exportAudit(); break;
   case 'backup-export': exportBackup(); break;
+  case 'fne-set': fneModal(b.dataset.id); break;
   case 'reset-open': resetOpen(); break;
   case 'backup-import': $('#backupInput').click(); break;
   case 'signup': faGo('signup'); break;
@@ -9641,7 +9705,7 @@ const MENU = [
   { t:'Tableau de bord', i:'home', rs:[['dashboard','Tableau de bord']] },
   { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
-  { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation']] },
+  { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation'],['fne','FNE']] },
   { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques']] },
   { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
