@@ -2629,6 +2629,11 @@ function themeOf(co){
   return { principale:p, secondaire: isHex(t.secondaire) ? t.secondaire : mix(p, '#d9a441', .55), boutons: isHex(t.boutons) ? t.boutons : p, menu: isHex(t.menu) ? t.menu : mix(p, '#0b1512', .25), titres: isHex(t.titres) ? t.titres : '' };
 }
 /* charte graphique FINAREA : couleurs du logo (marine, bleu, orange) */
+function useCoColors(){
+  if (S.prefs.charte === 'entreprise') return;
+  S.prefs.charte = 'entreprise';
+  toast('Vos couleurs sont maintenant appliquées à l’interface. Pour revenir aux couleurs du logo, choisissez « Charte FINAREA » en haut de cette page.');
+}
 const BRAND_THEME = { principale:'#12408a', secondaire:'#f28c28', boutons:'#12408a', menu:'#0b2a5b', titres:'' };
 function applyTheme(){
   const r = document.documentElement, co = company(), p = S.prefs, th = p.charte === 'entreprise' ? themeOf(co) : BRAND_THEME;
@@ -3569,7 +3574,7 @@ function psApparence(){
   return `<section class="card">${secHead('Charte graphique','Identité visuelle de toutes les pages du logiciel.')}
     ${segs('charte',[['finarea','Charte FINAREA (couleurs du logo)'],['entreprise','Couleurs de l’entreprise']])}
     <p class="muted" style="margin-bottom:0">${brand ? 'Bleu marine, bleu et orange du logo FINAREA, identiques dans tous les départements et pour toutes les entreprises.' : 'Les couleurs ci-dessous, propres à chaque entreprise, s’appliquent à l’interface.'}</p></section>
-    <section class="card">${secHead('Couleurs de '+esc(co.nom), brand ? 'Utilisées sur les documents (factures, bulletins…) et dans l’interface si vous choisissez « Couleurs de l’entreprise » ci-dessus.' : 'S’appliquent à toute l’interface quand cette entreprise est ouverte.')}
+    <section class="card">${secHead('Couleurs de '+esc(co.nom), brand ? 'Utilisées sur les documents (factures, bulletins…). Dès que vous choisissez une couleur ici, elle s’applique aussi à toute l’interface (menu, tableau de bord, boutons, filtres).' : 'S’appliquent à toute l’interface quand cette entreprise est ouverte.')}
     ${row('Couleur principale','couleur','Indicateurs, sélections, liens')}
     ${row('Couleur secondaire','secondaire','Graphiques et accents')}
     ${row('Couleur des boutons','boutons')}
@@ -9003,8 +9008,8 @@ document.addEventListener('click', async e=>{
   /* paramètres */
   case 'pset': UI.pset = b.dataset.s; render(); break;
   case 'pref': { const k = b.dataset.k; let v = b.dataset.v; if (k==='fs') v = +v; S.prefs[k] = v; Store.saveMeta(); render(); break; }
-  case 'color-preset': { const c = companyById(b.dataset.id); c.couleur = b.dataset.c; Store.saveMeta(); render(); break; }
-  case 'color-auto': { const c = companyById(b.dataset.id); c.theme[b.dataset.k] = ''; Store.saveMeta(); render(); break; }
+  case 'color-preset': { const c = companyById(b.dataset.id); c.couleur = b.dataset.c; useCoColors(); Store.saveMeta(); render(); break; }
+  case 'color-auto': { const c = companyById(b.dataset.id); c.theme[b.dataset.k] = ''; useCoColors(); Store.saveMeta(); render(); break; }
   case 'colors-reset': co.theme = {secondaire:'',boutons:'',menu:'',titres:''}; Store.saveMeta(); audit('parametres','Couleurs rétablies'); render(); break;
   case 'logo-pick': $('#logoInput').click(); break;
   case 'logo-del': confirmModal('Supprimer le logo ?', 'Il ne sera plus affiché dans le menu, le tableau de bord et les documents.', 'Supprimer', ()=>{ delete S.logos[co.id]; Store.saveLogo(co.id); audit('parametres','Logo supprimé'); render(); }); break;
@@ -10025,6 +10030,7 @@ function onField(e){
     const path = el.dataset.bind;
     if (/comptes\.|\.compte$/.test(path) && typeof v === 'string') v = v.replace(/\s/g,'');
     setPath(path, v);
+    if (el.type==='color' && /^cos\.[^.]+\.(couleur|theme\.)/.test(path)) useCoColors();
     if (path==='co.pays' && COUNTRIES[v]){ co.tva = COUNTRIES[v].tva; co.devise = COUNTRIES[v].dev; }
     if (path==='co.activite') co.comptes.produitDefaut = {commerce:'701', services:'706', production:'702'}[v];
     Store.saveMeta(); flashSaved();
