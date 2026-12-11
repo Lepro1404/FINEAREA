@@ -2724,7 +2724,7 @@ function render(){
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
     personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse };
-  $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
+  $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? pageTabs() + (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
   if (UI.route === 'factures'){ renderImportStatus(); bindDrop(); }
   $('#dls').innerHTML = datalists();
   UI.pendingRender = false;
@@ -7938,6 +7938,7 @@ function stockDraftBlock(d, co){
 }
 /* --- pages --- */
 function stockTabs(cur){
+  if (typeof pageTabs === 'function') return '';   // remplacé par les onglets du module (menu regroupé)
   const t = [['stock','Tableau de bord'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']];
   return `<div class="seg" style="margin-bottom:var(--gap)">${t.map(([r,l])=>`<button data-act="go" data-r="${r}" class="${cur===r?'on':''}">${l}</button>`).join('')}</div>`;
 }
@@ -8480,6 +8481,7 @@ function flotteAlertes(co){
   return out.sort((a,b)=>(a.s===b.s?0:a.s==='danger'?-1:1) || a.d.localeCompare(b.d));
 }
 function flotteTabs(cur){
+  if (typeof pageTabs === 'function') return '';   // remplacé par les onglets du module (menu regroupé)
   const t = [['flotte','Tableau de bord'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Opérations'],['flotte_rapports','Rentabilité et rapports']];
   return `<div class="seg" style="margin-bottom:var(--gap)">${t.map(([r,l])=>`<button data-act="go" data-r="${r}" class="${cur===r?'on':''}">${l}</button>`).join('')}</div>`;
 }
@@ -9633,6 +9635,45 @@ document.addEventListener('input', e=>{ if (e.target.id === 'flLogin'){ const u 
    ===================================================================== */
 const NAV_FLAT_MAX = 9;                  // au-delà, les rubriques se replient (seule la rubrique en cours reste ouverte)
 UI.navGrp = UI.navGrp || {};
+/* ---------- menu regroupé : une entrée par module, les pages du module deviennent des onglets ----------
+   Les routes, pages et permissions (NAV) ne changent pas : seul le chemin pour y arriver change. */
+const MENU = [
+  { t:'Tableau de bord', i:'home', rs:[['dashboard','Tableau de bord']] },
+  { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
+  { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
+  { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation']] },
+  { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques']] },
+  { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['controles','Contrôles']] },
+  { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
+  { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
+  { t:'Flotte', i:'truck', rs:[['flotte','Vue d’ensemble'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Carburant, entretien…'],['flotte_rapports','Rentabilité']] },
+  { sep:true },
+  { t:'Rapports', i:'chart', rs:[['rapports','Rapports']] },
+  { t:'Paramètres', i:'gear', rs:[['parametres','Paramètres'],['utilisateurs','Utilisateurs / accès'],['personnel','Personnel'],['mon_dept','Mon département'],['paie_params','Paramètres de paie'],['maintenance','Maintenance'],['plateforme','Plateforme (éditeur)']] }
+];
+UI.menuLast = UI.menuLast || {};
+const menuOf = r => MENU.find(m=>m.rs && m.rs.some(x=>x[0]===r));
+const menuTabs = m => m.rs.filter(([r])=>allowedRoute(r));
+function menuHtml(badge){
+  let html = '', pendingSep = false;
+  MENU.forEach(m=>{
+    if (m.sep){ pendingSep = !!html; return; }
+    const tabs = menuTabs(m); if (!tabs.length) return;
+    const routes = tabs.map(x=>x[0]), active = routes.includes(UI.route);
+    const target = routes.includes(UI.menuLast[m.t]) ? UI.menuLast[m.t] : routes[0];
+    const label = tabs.length === 1 && m.rs.length > 1 ? (NAV.find(n=>n.r===routes[0])?.t || m.t) : m.t;
+    const n = (m.b || routes).reduce((s, r)=>s + (+badge[r] || 0), 0);
+    if (pendingSep){ html += '<div class="fa-msep" role="separator"></div>'; pendingSep = false; }
+    html += `<button data-act="go" data-r="${target}" class="${active?'active':''}" ${active?'aria-current="page"':''}>${icon(m.i)}<span>${esc(label)}</span>${n?`<span class="count">${n}</span>`:''}</button>`;
+  });
+  return html;
+}
+function pageTabs(){
+  const m = menuOf(UI.route); if (!m) return '';
+  UI.menuLast[m.t] = UI.route;
+  const tabs = menuTabs(m); if (tabs.length < 2) return '';
+  return `<nav class="fa-tabs" aria-label="${esc(m.t)}">${tabs.map(([r, l])=>`<button data-act="go" data-r="${r}" class="${UI.route===r?'on':''}" ${UI.route===r?'aria-current="page"':''}>${esc(l)}</button>`).join('')}</nav>`;
+}
 function navGroups(){
   const groups = [{ g:'', items:[] }];
   NAV.forEach(n=>{ if (n.g) groups.push({ g:n.g, items:[] }); else if (can(n.p)) groups[groups.length - 1].items.push(n); });
@@ -9641,7 +9682,8 @@ function navGroups(){
 function navHtml(badge){
   const groups = navGroups(), total = groups.reduce((s, g)=>s + g.items.length, 0), flat = total <= NAV_FLAT_MAX;
   const item = n => `<button data-act="go" data-r="${n.r}" class="${UI.route===n.r?'active':''}" ${UI.route===n.r?'aria-current="page"':''}>${icon(n.i)}<span>${n.t}</span>${badge[n.r]?`<span class="count">${badge[n.r]}</span>`:''}</button>`;
-  const search = total > 5 ? `<button class="nav-search" data-act="ux-palette" aria-keyshortcuts="Control+K">${icon('list').replace('<svg','<svg aria-hidden="true"')}<span>Rechercher…</span><kbd>Ctrl K</kbd></button>` : '';
+  const search = total > 1 ? `<button class="nav-search" data-act="ux-palette" aria-keyshortcuts="Control+K">${icon('list').replace('<svg','<svg aria-hidden="true"')}<span>Rechercher…</span><kbd>Ctrl K</kbd></button>` : '';
+  return search + menuHtml(badge);
   return search + groups.map(gr=>{
     if (!gr.g) return gr.items.map(item).join('');
     if (flat) return `<div class="grp">${esc(gr.g)}</div>${gr.items.map(item).join('')}`;
@@ -10501,6 +10543,15 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   .pagehead::after, .fv-hero::after, .ph-ic, .kpi::before{ display:none !important; }
   .card, .kpi, .seg{ box-shadow:none !important; }
 }
+
+/* menu regroupé et onglets de module */
+.fa-msep{ height:1px; background:color-mix(in srgb, currentColor 14%, transparent); margin:8px 10px; }
+.fa-tabs{ display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; border-bottom:1px solid var(--border); margin:0 0 var(--gap); padding:0 2px; -webkit-overflow-scrolling:touch; }
+.fa-tabs button{ flex:none; background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:9px 12px; font:inherit; font-weight:600; color:var(--muted); cursor:pointer; white-space:nowrap; border-radius:6px 6px 0 0; }
+.fa-tabs button:hover{ background:color-mix(in srgb, var(--accent) 7%, transparent); }
+.fa-tabs button.on{ color:var(--accent); border-bottom-color:var(--accent); }
+.fa-tabs button:focus-visible{ outline:2px solid var(--accent); outline-offset:-2px; }
+@media print{ .fa-tabs{ display:none } }
 </style>
 <script id="fx-js">
 (()=>{
