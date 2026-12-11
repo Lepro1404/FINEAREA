@@ -845,7 +845,8 @@ function can(perm, cid){
   if (perm === 'dept_resp') return !!cid && canCompany(cid) && pzIsResp(companyById(cid), u.id);
   if (perm === 'entreprises') return isAdminG(u);
   if (perm === 'notifications') return !!cid && canCompany(cid);
-  if (perm === 'maintenance') return isAdminG(u);                     // rôle global uniquement : jamais un administrateur d’entreprise
+  if (perm === 'maintenance') return isAdminG(u);
+  if (perm === 'cl_dossiers') return can('clinique_voir', cid) && (cliIsAdmin(cid) || can('clinique_accueil', cid) || can('clinique_medical', cid) || !['clinique_labo','clinique_pharma','clinique_caisse'].some(p=>can(p, cid)));                     // rôle global uniquement : jamais un administrateur d’entreprise
   if (perm === 'paie_params') return can('parametres', cid) && can('paie_voir', cid);
   if (!cid || !canCompany(cid)) return false;
   const mod = PERM_MODULE[perm];
@@ -2613,7 +2614,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {r:'notifications', t:'Notifications', i:'bell', p:'notifications'},
   {g:'Clinique'},
   {r:'clinique', t:'Tableau de bord clinique', i:'chart', p:'clinique_voir'},
-  {r:'cl_patients', t:'Patients', i:'id', p:'clinique_voir'},
+  {r:'cl_patients', t:'Patients', i:'id', p:'cl_dossiers'},
   {r:'cl_consult', t:'Consultations', i:'list', p:'clinique_medical'},
   {r:'cl_labo', t:'Laboratoire', i:'check', p:'clinique_labo'},
   {r:'cl_pharma', t:'Pharmacie', i:'check', p:'clinique_pharma'},
@@ -2776,6 +2777,7 @@ function stats(co){
 function kpi(lbl, val, sub, route, cls=''){ return `<button class="kpi ${cls}" ${route?`data-act="go" data-r="${route}"`:''}><div class="lbl">${lbl}</div><div class="val">${val}</div>${sub?`<div class="sub">${sub}</div>`:''}</button>`; }
 function money(n, co){ return `${fmt(n, co.devise)} <small>${esc(co.devise)}</small>`; }
 function pgDashboard(){
+  if (cliStaffOnly()) return pgClinique();                            // personnel de la clinique : son propre tableau de bord
   const co = company(), st = stats(co), dev = co.devise;
   const pend = S.drafts.filter(d=>d.companyId===co.id).length;
   const logo = logoImg(co);
@@ -5960,9 +5962,14 @@ function cliDups(co, d, selfId){ const n = cliNorm(d.nom+' '+d.prenoms), tel = S
 /* ---- A4 : notifications internes (aucune donnée médicale : type, référence de dossier, service, priorité) ---- */
 const CLI_EV = { patient_attente:'Nouveau patient en attente', prescription:'Nouvelle prescription à traiter', complement:'Complément de prescription', examen:'Nouvel examen demandé', resultat_saisi:'Résultat saisi — à valider', resultat_valide:'Résultat de laboratoire validé', resultat_retire:'Résultat en cours de rectification', ordonnance:'Nouvelle ordonnance', stock_faible:'Stock faible ou rupture', prestation:'Nouvelle prestation à facturer', paiement:'Paiement enregistré', facture_soldee:'Facture soldée', retour_facture:'Retour sur une délivrance déjà facturée — avoir à établir' };
 const CLI_SVC = { accueil:['Accueil','clinique_accueil'], medecin:['Service médical','clinique_medical'], laboratoire:['Laboratoire','clinique_labo'], pharmacie:['Pharmacie','clinique_pharma'], caisse:['Caisse','clinique_caisse'], compta:['Comptabilité','compta'] };
-function cliNotify(service, type, ref, prio='normale'){ const co = company(), n = { id:uid(), companyId:co.id, service, type, ref, prio, ts:nowIso(), lu:null }; S.notifications.push(n); Store.saveNotif(n); }
+function cliNotify(service, type, ref, prio='normale', extra){
+  const co = company(), n = { id:uid(), companyId:co.id, service, type, ref, prio, ts:nowIso(), lu:null, ...(extra || {}) };
+  /* un résultat de laboratoire ne concerne que le médecin prescripteur */
+  if (service === 'medecin' && !n.dest && ['resultat_valide','resultat_retire'].includes(type)){ const o = S.labo.find(x=>x.companyId===co.id && x.numero===String(ref||'').split(' · ')[1]), k = o && S.consultations.find(c=>c.id===o.consultationId); if (k?.medecinId) n.dest = k.medecinId; else if (o?.medecin){ const u = S.users.find(x=>(x.nom||x.login)===o.medecin); if (u) n.dest = u.id; } }
+  S.notifications.push(n); Store.saveNotif(n);
+}
 /* visibilité : un service ne voit que ses notifications ; laboratoire et pharmacie restent réservés à l’administrateur général jusqu’à leur module */
-const cliNotifs = co => S.notifications.filter(n=>n.companyId===co.id && (isAdminG(currentUser()) || (CLI_SVC[n.service]?.[1] && can(CLI_SVC[n.service][1]))));
+const cliNotifs = co => S.notifications.filter(n=>n.companyId===co.id && (isAdminG(currentUser()) || cliIsAdmin(co.id) || (CLI_SVC[n.service]?.[1] && can(CLI_SVC[n.service][1]) && (!n.dest || n.dest === currentUser()?.id))));
 function cliRead(id){
   const co = company(); let c = 0;
   cliNotifs(co).forEach(n=>{ if (!n.lu && (!id || n.id===id)){ n.lu = { ts:nowIso(), user:userLabel() }; Store.saveNotif(n); c++; } });
@@ -5975,23 +5982,207 @@ function cliNotifyRx(k, p, compl){
   if (live('medicaments').length) cliNotify('pharmacie', 'ordonnance', ref);
 }
 function pgCliNotifs(){
-  const co = company(), ns = cliNotifs(co).sort((a,b)=>b.ts.localeCompare(a.ts)).slice(0, 200), nl = ns.filter(n=>!n.lu).length;
-  return pageHead('Notifications', `${nl} non lue(s). Les notifications n’indiquent jamais de diagnostic ni de contenu médical : seulement le type d’événement et la référence du dossier.`, nl ? '<button class="btn ghost" data-act="cl-nreadall">Tout marquer comme lu</button>' : '') + `<section class="card"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Événement</th><th>Dossier</th><th>Service</th><th>Priorité</th><th>Lecture</th><th></th></tr></thead><tbody>
-  ${ns.map(n=>`<tr class="${n.lu?'':'hot'}"><td>${esc(frDateTime(n.ts))}</td><td>${esc(CLI_EV[n.type]||n.type)}</td><td>${esc(n.ref)}</td><td>${esc(CLI_SVC[n.service]?.[0]||n.service)}</td><td><span class="tag ${n.prio==='haute'?'danger':'mute'}">${esc(n.prio)}</span></td><td>${n.lu ? `Lue par ${esc(n.lu.user)}` : '<span class="tag warn">Non lue</span>'}</td><td>${n.lu ? '' : `<button class="btn ghost sm" data-act="cl-nread" data-id="${n.id}">Marquer lue</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucune notification.</td></tr>'}
+  const co = company(), tab = UI.sub.cln === 'hist' ? 'hist' : 'todo', all = cliNotifs(co).sort((a,b)=>b.ts.localeCompare(a.ts));
+  const todo = all.filter(n=>!cliNotifDone(n)), ns = (tab === 'hist' ? all : todo).slice(0, 300), nl = todo.filter(n=>!n.lu).length;
+  const seg = `<div class="seg" style="margin-bottom:var(--gap)"><button data-act="sub" data-k="cln" data-v="todo" class="${tab==='todo'?'on':''}">À traiter (${todo.length})</button><button data-act="sub" data-k="cln" data-v="hist" class="${tab==='hist'?'on':''}">Historique</button></div>`;
+  return pageHead('Notifications cliniques', `Uniquement les notifications destinées à votre service${cliIsAdmin(co.id) ? ' (administrateur : tous les services)' : ''}. Aucune information médicale : type d’événement, dossier, service.`, nl ? '<button class="btn ghost" data-act="cl-nreadall">Tout marquer comme lu</button>' : '') + seg + `<section class="card"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Événement</th><th>Dossier</th><th>Service</th><th>Destinataire</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${ns.map(n=>{ const st = cliNStat(n), d = n.dest ? (S.users.find(u=>u.id===n.dest)||{}).nom || 'Utilisateur désigné' : 'Tout le service'; return `<tr class="${st==='non_lue'?'hot':''}"><td>${esc(frDateTime(n.ts))}</td><td>${esc(CLI_EV[n.type]||n.type)}${n.prio==='haute' ? ' <span class="tag danger">urgent</span>' : ''}</td><td>${esc(n.ref)}</td><td>${esc(CLI_SVC[n.service]?.[0]||n.service)}</td><td>${esc(d)}</td><td><span class="tag ${CLI_NSTAT[st][1]}">${CLI_NSTAT[st][0]}</span>${n.traite ? `<br><small class="muted">par ${esc(n.traite.user)}</small>` : n.lu ? `<br><small class="muted">lue par ${esc(n.lu.user)}</small>` : ''}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-act="cl-nopen" data-id="${n.id}">Ouvrir</button>${st !== 'traitee' ? ` <button class="btn ghost sm" data-act="cl-ntreat" data-id="${n.id}">Traitée</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="7" class="muted">${tab==='hist' ? 'Aucune notification.' : 'Rien à traiter pour votre service.'}</td></tr>`}
   </tbody></table></div></section>`;
 }
 /* ---- A4 : tableau de bord adapté au profil, avec filtre de période ---- */
 const cliFrom = per => { const t = today(); return per==='week' ? addDays(t, -((new Date(t+'T12:00:00').getDay()+6)%7)) : per==='month' ? t.slice(0,8)+'01' : per==='year' ? t.slice(0,4)+'-01-01' : t; };
+/* =====================================================================
+   ESPACES PAR DÉPARTEMENT DE LA CLINIQUE
+   Chaque service (accueil, médecin, laboratoire, pharmacie, caisse) a son
+   propre tableau de bord : indicateurs, listes de travail, notifications et
+   activité de son seul périmètre. Seul l’administrateur général (ou
+   l’administrateur principal de la clinique) dispose de la vue globale.
+   Aucune donnée n’est déplacée : le dossier patient reste unique et central.
+   ===================================================================== */
+const CLI_DEPTS = [
+  ['accueil', 'Accueil',      'clinique_accueil', 'id'],
+  ['medecin', 'Médecin',      'clinique_medical', 'list'],
+  ['labo',    'Laboratoire',  'clinique_labo',    'check'],
+  ['pharma',  'Pharmacie',    'clinique_pharma',  'check'],
+  ['caisse',  'Caisse',       'clinique_caisse',  'pay'],
+  ['compta',  'Comptabilité', 'compta',           'book']
+];
+const CLI_SVC_OF = { accueil:'accueil', medecin:'medecin', labo:'laboratoire', pharma:'pharmacie', caisse:'caisse', compta:'compta' };
+/* grand administrateur : super administrateur ou administrateur principal de l’entreprise */
+function cliIsAdmin(cid){ const u = currentUser(); if (!u) return false; if (u.implicit || isAdminG(u)) return true; const a = accessOf(u, cid || S.currentCompany); return !!a && (a.role === 'admin' || a.role === 'admin_ent'); }
+/* services de terrain du compte connecté (la comptabilité garde son propre tableau de bord général) */
+const cliDeptsOf = () => CLI_DEPTS.filter(([k, , p]) => k !== 'compta' && can(p));
+const CLI_FIN = ['gestion','compta','rapports','caisse','paie_voir','stock_voir','flotte_voir','factures'];
+const cliStaffOnly = () => { const cid = S.currentCompany; return !!cid && moduleOn(cid, 'clinique') && !cliIsAdmin(cid) && can('clinique_voir') && !CLI_FIN.some(p=>can(p)); };
+/* page d’arrivée après connexion : le tableau de bord du département de l’utilisateur */
+function cliHome(){
+  const cid = S.currentCompany; if (!cid || !moduleOn(cid, 'clinique') || cliIsAdmin(cid) || !can('clinique_voir')) return 'dashboard';
+  return (cliDeptsOf().length || cliStaffOnly()) ? 'clinique' : 'dashboard';
+}
+const homeRoute = () => { try{ return cliHome(); }catch(e){ return 'dashboard'; } };
+/* un autre utilisateur possède-t-il un droit dans cette entreprise ? (liste des médecins pour l’orientation) */
+function cliUserHas(userId, perm, co){
+  const a = (co.acces || {})[userId]; if (!a) return false;
+  const has = p => (a.perms && a.perms[p] !== undefined) ? !!a.perms[p] : !!(S.roles[a.role] && S.roles[a.role][p]);
+  return has(perm) || (typeof pzDeptHas === 'function' && pzDeptHas(co, userId, perm));
+}
+const cliDoctors = co => S.users.filter(u=>u.actif && !u.pending && !isAdminG(u) && !['admin','admin_ent'].includes((co.acces||{})[u.id]?.role) && cliUserHas(u.id, 'clinique_medical', co));
+/* ---- statut d’une notification : non lue, lue, traitée (calculé sur les données réelles quand c’est possible) ---- */
+function cliNotifDone(n){
+  if (n.traite) return true;
+  const co = company(), [a, b] = String(n.ref || '').split(' · ');
+  const pat = () => S.patients.find(p=>p.companyId===co.id && p.numero===a);
+  switch (n.type){
+    case 'patient_attente': { const p = pat(); return p ? p.visite?.statut !== 'attente' : null; }
+    case 'examen': { const os = S.labo.filter(o=>o.companyId===co.id && o.consultNumero===b); return os.length ? !os.some(o=>['demande','preleve','en_cours'].includes(o.statut)) : null; }
+    case 'resultat_saisi': { const o = S.labo.find(x=>x.companyId===co.id && x.numero===b); return o ? o.statut !== 'saisi' : null; }
+    case 'ordonnance': { const ds = S.pharma.filter(d=>d.companyId===co.id && d.consultNumero===b); return ds.length ? !ds.some(d=>['a_delivrer','partielle'].includes(d.statut)) : null; }
+    case 'prestation': { const p = pat(); return p ? !cliPrestOf(co).some(c=>c.patientId===p.id && c.statut==='a_facturer') : null; }
+    case 'paiement': case 'facture_soldee': return !!n.lu;          // informations : traitées dès qu’elles sont lues
+    default: return false;
+  }
+}
+const cliNStat = n => cliNotifDone(n) ? 'traitee' : n.lu ? 'lue' : 'non_lue';
+const CLI_NSTAT = { non_lue:['Non lue','warn'], lue:['Lue','mute'], traitee:['Traitée','good'] };
+function cliTreat(id){
+  const co = company(), n = cliNotifs(co).find(x=>x.id===id); if (!n || n.traite) return;
+  n.traite = { ts:nowIso(), user:userLabel() }; if (!n.lu) n.lu = { ts:nowIso(), user:userLabel() };
+  Store.saveNotif(n); audit('clinique', `Notification traitée : ${CLI_EV[n.type] || n.type} (${n.ref})`, {module:'clinique'}); render();
+}
+/* mise en attente : orientation facultative vers un médecin précis (la notification ne va qu’à lui) */
+function cliWaitModal(id){
+  const co = company(), p = S.patients.find(x=>x.id===id && x.companyId===co.id); if (!p) return;
+  const docs = cliDoctors(co);
+  if (docs.length < 2) { cliVisite(id, 'attente', docs[0]?.id || ''); return; }
+  modal(`Mettre ${esc(cliFull(p))} en attente`, `<label class="f"><span>Médecin</span><select id="wt_doc"><option value="">Tout médecin disponible</option>${docs.map(u=>`<option value="${u.id}">${esc(u.nom || u.login)}</option>`).join('')}</select></label>
+    <p class="muted" style="margin:0">La notification n’est envoyée qu’au médecin choisi (ou à tous les médecins si aucun n’est choisi).</p>`,
+    [{label:'Annuler'},{label:'Mettre en attente', kind:'', run: w=>{ cliVisite(id, 'attente', val(w,'wt_doc')); }}]);
+}
+
 function pgClinique(){
-  const co = company(), per = UI.sub.cli || 'day', from = cliFrom(per), ps = cliOf(co), q = ps.filter(p=>p.visite), med = can('clinique_medical');
-  const ks = med ? cliKs(co).filter(k=>k.date >= from) : [], nl = cliNotifs(co).filter(n=>!n.lu).length;
-  const seg = `<div class="seg" style="margin-bottom:var(--gap)">${[['day','Jour'],['week','Semaine'],['month','Mois'],['year','Année']].map(([v,l])=>`<button data-act="sub" data-k="cli" data-v="${v}" class="${per===v?'on':''}">${l}</button>`).join('')}</div>`;
-  const row = p => `<tr><td><strong>${esc(cliFull(p))}</strong><br><small class="muted">${esc(p.numero)}</small></td><td>${cliVTag(p)}</td><td>${esc(frDateTime(p.visite.depuis))}</td><td>${p.visite.statut==='attente' && med ? `<button class="btn sm" data-act="cl-start" data-id="${p.id}">Prendre en charge</button>` : p.visite.statut==='en_cours' && med ? `<button class="btn ghost sm" data-act="cl-start" data-id="${p.id}">Reprendre</button>` : ''} ${can('clinique_accueil') && p.visite.statut==='attente' ? `<button class="btn ghost sm" data-act="cl-unwait" data-id="${p.id}">Retirer</button>` : ''}</td></tr>`;
+  const co = company(), adm = cliIsAdmin(co.id), mine = cliDeptsOf();
+  const tabs = adm ? [['global','Vue globale','chart'], ...CLI_DEPTS.map(([k,l,,i])=>[k,l,i])] : mine.map(([k,l,,i])=>[k,l,i]);
+  let dept = UI.sub.cliDept; if (!tabs.some(t=>t[0]===dept)) dept = tabs[0]?.[0] || 'soins';
+  const per = UI.sub.cli || 'day', from = cliFrom(per);
+  const label = { global:'Supervision de la clinique', soins:'Patients et file d’attente' }[dept] || CLI_DEPTS.find(d=>d[0]===dept)?.[1] || '';
+  const sub = adm ? `${esc(co.nom)} · vue de l’administrateur : tous les services` : `${esc(co.nom)} · votre espace de travail`;
+  const pseg = `<div class="seg">${[['day','Jour'],['week','Semaine'],['month','Mois'],['year','Année']].map(([v,l])=>`<button data-act="sub" data-k="cli" data-v="${v}" class="${per===v?'on':''}">${l}</button>`).join('')}</div>`;
+  const dseg = tabs.length > 1 ? `<div class="seg">${tabs.map(([k,l])=>`<button data-act="sub" data-k="cliDept" data-v="${k}" class="${dept===k?'on':''}">${esc(l)}</button>`).join('')}</div>` : '';
+  const body = ({ global:cliDashGlobal, accueil:cliDashAccueil, medecin:cliDashMedecin, labo:cliDashLabo, pharma:cliDashPharma, caisse:cliDashCaisse, compta:cliDashCompta, soins:cliDashSoins }[dept] || cliDashSoins)(co, from, adm);
+  return pageHead(`${label}`, sub) + `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:var(--gap)">${dseg}<span class="spacer"></span>${pseg}</div>` + body + cliDeptNotifs(co, dept, adm);
+}
+/* notifications du département affiché (à traiter seulement ; l’historique reste dans « Notifications cliniques ») */
+function cliDeptNotifs(co, dept, adm){
+  if (dept === 'global') return '';
+  const svc = CLI_SVC_OF[dept], ns = cliNotifs(co).filter(n=>(!svc || n.service===svc) && !cliNotifDone(n)).sort((a,b)=>b.ts.localeCompare(a.ts)).slice(0, 12);
+  if (!svc) return '';
+  return `<section class="card"><div class="row"><h2 style="margin:0">Notifications à traiter</h2><span class="spacer"></span><button class="btn ghost sm" data-act="go" data-r="cl_notifs">Historique</button></div>
+    <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Événement</th><th>Dossier</th><th>Statut</th><th></th></tr></thead><tbody>
+    ${ns.map(n=>`<tr><td>${esc(frDateTime(n.ts))}</td><td>${esc(CLI_EV[n.type]||n.type)}${n.prio==='haute' ? ' <span class="tag danger">urgent</span>' : ''}</td><td>${esc(n.ref)}</td><td><span class="tag ${CLI_NSTAT[cliNStat(n)][1]}">${CLI_NSTAT[cliNStat(n)][0]}</span></td><td style="white-space:nowrap"><button class="btn ghost sm" data-act="cl-nopen" data-id="${n.id}">Ouvrir</button> <button class="btn ghost sm" data-act="cl-ntreat" data-id="${n.id}">Traitée</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune notification en attente pour ce service.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+const cliQueueRow = (p, med, acc) => `<tr><td><strong>${esc(cliFull(p))}</strong><br><small class="muted">${esc(p.numero)}</small></td><td>${cliVTag(p)}${p.visite.medecinId ? `<br><small class="muted">${esc((S.users.find(u=>u.id===p.visite.medecinId)||{}).nom || 'Médecin désigné')}</small>` : ''}</td><td>${esc(frDateTime(p.visite.depuis))}</td><td style="white-space:nowrap">${p.visite.statut==='attente' && med ? `<button class="btn sm" data-act="cl-start" data-id="${p.id}">Prendre en charge</button>` : p.visite.statut==='en_cours' && med ? `<button class="btn ghost sm" data-act="cl-start" data-id="${p.id}">Reprendre</button>` : ''} ${acc && p.visite.statut==='attente' ? `<button class="btn ghost sm" data-act="cl-unwait" data-id="${p.id}">Retirer</button>` : ''}</td></tr>`;
+const cliQueue = (rows, cols=4, empty='Aucun patient en attente.') => `<div class="tablewrap"><table><thead><tr><th>Patient</th><th>Statut</th><th>Depuis</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="${cols}" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
+const cliOpenLab = () => S.labo.filter(o=>o.companyId===company().id && ['demande','preleve','en_cours','saisi'].includes(o.statut));
+
+/* ---------- ACCUEIL ---------- */
+function cliDashAccueil(co, from){
+  const ps = cliOf(co), q = ps.filter(p=>p.visite), att = q.filter(p=>p.visite.statut==='attente'), enc = q.filter(p=>p.visite.statut==='en_cours');
+  const recent = [...ps].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).slice(0, 8);
+  const fin = can('clinique_caisse') ? cliPrestOf(co).filter(c=>c.statut==='a_facturer') : null;
+  return `<div class="kpis">${kpi('Patients enregistrés', ps.length, '', 'cl_patients')}${kpi('Nouveaux patients', ps.filter(p=>(p.createdAt||'').slice(0,10) >= from).length, 'sur la période')}${kpi('En attente', att.length, 'dossiers transmis aux médecins', '', att.length?'hot':'')}${kpi('En consultation', enc.length, 'pris en charge')}${fin ? kpi('Prestations à facturer', fin.length, money(fin.reduce((s,c)=>s+c.montant,0), co), 'cl_caisse', fin.length?'hot':'') : ''}</div>
+    <section class="card"><div class="row"><h2 style="margin:0">File d’attente</h2><span class="spacer"></span>${can('clinique_accueil') ? '<button class="btn sm" data-act="cl-pnew">Nouveau patient</button>' : ''}</div>${cliQueue(q.sort((a,b)=>a.visite.depuis.localeCompare(b.visite.depuis)).map(p=>cliQueueRow(p, false, can('clinique_accueil'))).join(''))}</section>
+    <section class="card"><h2>Derniers dossiers enregistrés</h2><div class="tablewrap"><table><thead><tr><th>N°</th><th>Patient</th><th>Créé le</th><th>État administratif</th><th></th></tr></thead><tbody>
+    ${recent.map(p=>`<tr><td>${esc(p.numero)}</td><td><strong>${esc(cliFull(p))}</strong></td><td>${esc(frDateTime(p.createdAt))}</td><td>${p.visite ? cliVTag(p) : (p.tel ? '<span class="tag good">Dossier complet</span>' : '<span class="tag warn">Téléphone manquant</span>')}${p.assureur ? ` <span class="tag mute">${esc(p.assureur)}</span>` : ''}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-act="cl-popen" data-id="${p.id}">Ouvrir</button> ${can('clinique_accueil') && !p.visite ? `<button class="btn sm" data-act="cl-wait" data-id="${p.id}">Mettre en attente</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucun patient enregistré.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+/* ---------- MÉDECIN ---------- */
+function cliDashMedecin(co, from, adm){
+  const me = currentUser().id, mineQ = p => adm || !p.visite.medecinId || p.visite.medecinId === me;
+  const q = cliOf(co).filter(p=>p.visite && mineQ(p)), att = q.filter(p=>p.visite.statut==='attente'), enc = q.filter(p=>p.visite.statut==='en_cours');
+  const ks = cliKs(co).filter(k=>k.date >= from && (adm || k.medecinId === me || (!k.medecinId && k.medecin === userLabel())));
+  const myK = new Set(cliKs(co).filter(k=>adm || k.medecinId === me).map(k=>k.id));
+  const labs = S.labo.filter(o=>o.companyId===co.id && myK.has(o.consultationId)), dispo = labs.filter(o=>o.statut==='valide' && (o.validation?.ts||'').slice(0,10) >= from);
+  return `<div class="kpis">${kpi('En attente de consultation', att.length, '', '', att.length?'hot':'')}${kpi('En cours de consultation', enc.length)}${kpi('Consultations terminées', ks.filter(k=>k.statut==='terminee').length, 'sur la période', 'cl_consult')}${kpi('Prescriptions transmises', ks.filter(k=>k.envoyee).length, 'sur la période')}${kpi('Examens demandés en cours', labs.filter(o=>['demande','preleve','en_cours','saisi'].includes(o.statut)).length)}${kpi('Résultats disponibles', dispo.length, 'validés sur la période', '', dispo.length?'main':'')}</div>
+    <section class="card"><h2>Mes patients en attente et en cours</h2>${cliQueue(q.sort((a,b)=>a.visite.depuis.localeCompare(b.visite.depuis)).map(p=>cliQueueRow(p, can('clinique_medical'), false)).join(''))}</section>
+    <section class="card"><h2>Résultats de laboratoire disponibles</h2><div class="tablewrap"><table><thead><tr><th>Validé le</th><th>Patient</th><th>Examen</th><th>Consultation</th><th></th></tr></thead><tbody>
+    ${labs.filter(o=>o.statut==='valide').sort((a,b)=>(b.validation?.ts||'').localeCompare(a.validation?.ts||'')).slice(0, 10).map(o=>{ const p = S.patients.find(x=>x.id===o.patientId); return `<tr><td>${esc(frDateTime(o.validation?.ts))}</td><td><strong>${esc(cliFull(p))}</strong><br><small class="muted">${esc(p?.numero||'')}</small></td><td>${esc(o.examen)}</td><td>${esc(o.consultNumero||'')}</td><td><button class="btn ghost sm" data-act="cl-kopen" data-id="${o.consultationId}">Ouvrir la consultation</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucun résultat disponible.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+/* ---------- LABORATOIRE ---------- */
+function cliDashLabo(co, from){
+  const os = S.labo.filter(o=>o.companyId===co.id), n = s => os.filter(o=>s.includes(o.statut)).length;
+  const work = os.filter(o=>['demande','preleve','en_cours','saisi'].includes(o.statut)).sort((a,b)=>a.demandeTs.localeCompare(b.demandeTs)).slice(0, 15);
+  return `<div class="kpis">${kpi('Examens transmis', n(['demande']), 'en attente de prélèvement', 'cl_labo', n(['demande'])?'hot':'')}${kpi('Prélevés', n(['preleve']), 'en attente d’analyse')}${kpi('En cours d’analyse', n(['en_cours']))}${kpi('Résultats à valider', n(['saisi']), '', 'cl_labo', n(['saisi'])?'hot':'')}${kpi('Examens terminés', os.filter(o=>o.statut==='valide' && (o.validation?.ts||'').slice(0,10) >= from).length, 'sur la période')}</div>
+    <section class="card"><div class="row"><h2 style="margin:0">Liste de travail du laboratoire</h2><span class="spacer"></span><button class="btn ghost sm" data-act="go" data-r="cl_labo">Tous les examens</button></div><div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Demande</th><th>Patient</th><th>Examen</th><th>Prescripteur</th><th>Statut</th><th></th></tr></thead><tbody>
+    ${work.map(o=>{ const p = S.patients.find(x=>x.id===o.patientId); return `<tr><td>${esc(o.numero)}<br><small class="muted">${esc(frDateTime(o.demandeTs))}</small></td><td><strong>${esc(cliFull(p))}</strong><br><small class="muted">${esc(p?.numero||'')}</small></td><td>${esc(o.examen)}</td><td>${esc(o.medecin)}</td><td>${cliLTag(o.statut)}</td><td><button class="btn ghost sm" data-act="cl-lab" data-op="voir" data-id="${o.id}">Ouvrir</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucun examen à traiter.</td></tr>'}
+    </tbody></table></div></section>
+    <section class="card"><h2>Historique récent</h2><div class="tablewrap"><table><thead><tr><th>Validé le</th><th>Demande</th><th>Examen</th><th>Validé par</th></tr></thead><tbody>
+    ${os.filter(o=>o.statut==='valide').sort((a,b)=>(b.validation?.ts||'').localeCompare(a.validation?.ts||'')).slice(0, 8).map(o=>`<tr><td>${esc(frDateTime(o.validation?.ts))}</td><td>${esc(o.numero)}</td><td>${esc(o.examen)}</td><td>${esc(o.validation?.user||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucun examen terminé.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+/* ---------- PHARMACIE ---------- */
+function cliDashPharma(co, from){
+  const ds = S.pharma.filter(d=>d.companyId===co.id && d.type==='ordonnance'), todo = ds.filter(d=>['a_delivrer','partielle'].includes(d.statut));
+  const dl = S.pharma.filter(d=>d.companyId===co.id).flatMap(d=>(d.delivrances||[]).map(x=>({ ...x, doc:d }))), dlP = dl.filter(x=>(x.ts||'').slice(0,10) >= from);
+  const meds = todo.reduce((s,d)=>s + (d.lignes||[]).filter(l=>l.statut!=='delivree' && l.statut!=='annulee').length, 0);
+  const low = (S.articles||[]).filter(a=>a.companyId===co.id).map(a=>[a, stockEtat(a, co)]).filter(([, [, l]])=>l==='Rupture' || l==='Stock faible');
+  return `<div class="kpis">${kpi('Ordonnances à préparer', todo.filter(d=>d.statut==='a_delivrer').length, '', 'cl_pharma', todo.length?'hot':'')}${kpi('Partiellement délivrées', todo.filter(d=>d.statut==='partielle').length)}${kpi('Médicaments à délivrer', meds)}${kpi('Délivrances', dlP.length, 'sur la période')}${kpi('Produits en rupture ou faibles', low.length, '', '', low.length?'hot':'')}</div>
+    <section class="card"><div class="row"><h2 style="margin:0">Prescriptions transmises à la pharmacie</h2><span class="spacer"></span><button class="btn ghost sm" data-act="go" data-r="cl_pharma">Ouvrir la pharmacie</button></div><div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Ordonnance</th><th>Patient</th><th>Prescripteur</th><th>Médicaments</th><th>Statut</th></tr></thead><tbody>
+    ${todo.sort((a,b)=>a.ts.localeCompare(b.ts)).slice(0, 15).map(d=>{ const p = S.patients.find(x=>x.id===d.patientId); return `<tr><td>${esc(d.numero)}<br><small class="muted">${esc(frDateTime(d.ts))}</small></td><td><strong>${esc(cliFull(p))}</strong><br><small class="muted">${esc(p?.numero||'')}</small></td><td>${esc(d.medecin||'')}</td><td>${esc((d.lignes||[]).map(l=>l.texte).join(', '))}</td><td>${cliPTag(d.statut)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucune ordonnance en attente.</td></tr>'}
+    </tbody></table></div></section>
+    <section class="card"><h2>Disponibilité des produits</h2><div class="tablewrap"><table><thead><tr><th>Réf.</th><th>Produit</th><th>État</th></tr></thead><tbody>
+    ${low.slice(0, 10).map(([a, [, l]])=>`<tr><td>${esc(a.ref||'')}</td><td>${esc(a.nom||'')}</td><td><span class="tag ${l==='Rupture'?'danger':'warn'}">${esc(l)}</span></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Aucun produit en rupture ou sous le seuil.</td></tr>'}
+    </tbody></table></div></section>
+    <section class="card"><h2>Dernières délivrances</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>N°</th><th>Document</th><th>Lignes</th><th class="n">Total</th></tr></thead><tbody>
+    ${dl.sort((a,b)=>(b.ts||'').localeCompare(a.ts||'')).slice(0, 8).map(x=>`<tr><td>${esc(frDateTime(x.ts))}</td><td>${esc(x.numero)}</td><td>${esc(x.doc.numero)}</td><td>${(x.lignes||[]).length}</td><td class="n">${fmt(x.total||0)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune délivrance.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+/* ---------- CAISSE (aucune information médicale) ---------- */
+function cliDashCaisse(co, from){
+  const invs = recordsOf(co).filter(r=>r.rtype==='inv' && r.cli && !isCancelled(r)), info = r => payInfo(r, co);
+  const impay = invs.filter(r=>info(r).reste > 0.005), part = impay.filter(r=>info(r).reste < r.ttc - 0.005);
+  const pend = cliPrestOf(co).filter(c=>c.statut==='a_facturer');
+  const pays = recordsOf(co).filter(r=>r.kind==='paiement' && r.dir==='E' && !isCancelled(r) && (r.meta?.cli==='avance' || invs.some(i=>i.id===r.invoiceId))).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  return `<div class="kpis">${cliKpisCaisse(co, from)}${kpi('Factures à encaisser', impay.length, money(impay.reduce((s,r)=>s+info(r).reste,0), co), 'cl_caisse', impay.length?'hot':'')}${kpi('Paiements partiels', part.length)}</div>
+    <section class="card"><div class="row"><h2 style="margin:0">À encaisser</h2><span class="spacer"></span><button class="btn ghost sm" data-act="go" data-r="cl_caisse">Ouvrir la caisse</button></div><div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Facture</th><th>Date</th><th>Patient</th><th class="n">Total</th><th class="n">Reste dû</th></tr></thead><tbody>
+    ${impay.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).slice(0, 12).map(r=>`<tr><td>${esc(r.numero||'')}</td><td>${esc(frDate(r.date))}</td><td>${esc(r.tiers||r.client||'')}</td><td class="n">${fmt(r.ttc)}</td><td class="n"><strong>${fmt(info(r).reste)}</strong>${can('clinique_caisse') ? ` <button class="btn sm" data-act="cl-cx" data-op="pay" data-id="${r.id}">Encaisser</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune facture en attente de paiement.</td></tr>'}
+    </tbody></table></div>${pend.length ? `<p class="muted" style="margin:10px 0 0">${pend.length} prestation(s) à facturer, pour ${money(pend.reduce((s,c)=>s+c.montant,0), co)}.</p>` : ''}</section>
+    <section class="card"><h2>Derniers encaissements</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th class="n">Montant</th></tr></thead><tbody>
+    ${pays.slice(0, 10).map(r=>`<tr><td>${esc(frDate(r.date))}</td><td>${esc(r.numero||'')}</td><td>${esc(r.libelle||r.tiers||'')}</td><td class="n">${fmt(r.montant)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucun encaissement.</td></tr>'}
+    </tbody></table></div></section>`;
+}
+/* ---------- COMPTABILITÉ : recettes de la clinique transmises par la caisse ---------- */
+function cliDashCompta(co, from){
+  if (!can('compta') && !cliIsAdmin(co.id)) return '<section class="card empty">Réservé à la comptabilité.</section>';
+  const invs = recordsOf(co).filter(r=>r.rtype==='inv' && r.cli && !isCancelled(r)), cliInv = new Set(invs.map(r=>r.id));
+  const rec = invs.filter(r=>r.date >= from).reduce((s,r)=>s+r.ttc, 0), cre = invs.reduce((s,r)=>s+payInfo(r, co).reste, 0);
+  const enc = recordsOf(co).filter(r=>r.kind==='paiement' && r.dir==='E' && r.date >= from && !isCancelled(r) && (r.meta?.cli==='avance' || cliInv.has(r.invoiceId))).reduce((s,r)=>s+r.montant, 0);
+  return `<div class="kpis">${kpi('Recettes facturées', money(rec, co), 'sur la période', '', 'main')}${kpi('Encaissements', money(enc, co), 'sur la période')}${kpi('Factures émises', invs.filter(r=>r.date >= from).length, 'sur la période')}${kpi('Créances patients', money(cre, co), '', '', cre?'hot':'')}</div>
+    <section class="card"><h2>États comptables</h2><p class="muted" style="margin-top:0">Les recettes de la clinique sont comptabilisées automatiquement à partir de la caisse. Journal, grand livre, balance et états financiers sont disponibles dans la comptabilité.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${['compta','rapports','gestion'].filter(r=>allowedRoute(r)).map(r=>`<button class="btn secondary sm" data-act="go" data-r="${r}">${esc(NAV.find(n=>n.r===r)?.t || r)}</button>`).join('')}</div></section>`;
+}
+/* ---------- SOINS / CONSULTATION SEULE (sans service attribué) ---------- */
+function cliDashSoins(co){
+  const q = cliOf(co).filter(p=>p.visite);
+  return `<div class="kpis">${kpi('En attente', q.filter(p=>p.visite.statut==='attente').length)}${kpi('En consultation', q.filter(p=>p.visite.statut==='en_cours').length)}</div>
+    <section class="card"><h2>File d’attente</h2>${cliQueue(q.sort((a,b)=>a.visite.depuis.localeCompare(b.visite.depuis)).map(p=>cliQueueRow(p, false, false)).join(''))}</section>`;
+}
+/* ---------- VUE GLOBALE : supervision de tous les services (administrateur seulement) ---------- */
+function cliDashGlobal(co, from){
+  const ps = cliOf(co), q = ps.filter(p=>p.visite), ks = cliKs(co).filter(k=>k.date >= from), os = S.labo.filter(o=>o.companyId===co.id);
+  const ph = S.pharma.filter(d=>d.companyId===co.id && ['a_delivrer','partielle'].includes(d.statut)), pend = cliPrestOf(co).filter(c=>c.statut==='a_facturer');
+  const card = (k, t, i, rows) => `<section class="card" style="margin:0"><div class="row"><h2 style="margin:0">${t}</h2><span class="spacer"></span><button class="btn ghost sm" data-act="sub" data-k="cliDept" data-v="${k}">Ouvrir</button></div><div class="tablewrap" style="margin-top:6px"><table><tbody>${rows.map(([l,v])=>`<tr><td>${l}</td><td class="n"><strong>${v}</strong></td></tr>`).join('')}</tbody></table></div></section>`;
   const byDoc = {}; ks.forEach(k=>{ const d = byDoc[k.medecin] = byDoc[k.medecin] || { n:0, fin:0, rx:0 }; d.n++; if (k.statut==='terminee') d.fin++; if (k.envoyee) d.rx++; });
-  return pageHead('Clinique — tableau de bord', esc(co.nom)) + seg + `<div class="kpis">${kpi('Patients enregistrés', ps.length, '', 'cl_patients')}${kpi('Nouveaux patients', ps.filter(p=>(p.createdAt||'').slice(0,10) >= from).length, 'sur la période')}${kpi('En attente', q.filter(p=>p.visite.statut==='attente').length, '', '', q.some(p=>p.visite.statut==='attente')?'hot':'')}${kpi('En consultation', q.filter(p=>p.visite.statut==='en_cours').length)}
-    ${med ? kpi('Consultations', ks.length, 'sur la période', 'cl_consult') + kpi('Terminées', ks.filter(k=>k.statut==='terminee').length) + kpi('Prescriptions transmises', ks.filter(k=>k.envoyee).length) + kpi('Résultats labo validés', S.labo.filter(o=>o.companyId===co.id && o.statut==='valide' && o.validation.ts.slice(0,10)>=from).length, 'sur la période') + kpi('Résultats en attente', S.labo.filter(o=>o.companyId===co.id && ['demande','preleve','en_cours','saisi'].includes(o.statut)).length) : ''}${can('clinique_pharma') ? kpi('Ordonnances à délivrer', S.pharma.filter(d=>d.companyId===co.id && ['a_delivrer','partielle'].includes(d.statut)).length, '', 'cl_pharma') : ''}${can('clinique_labo') ? kpi('Examens à traiter', S.labo.filter(o=>o.companyId===co.id && ['demande','preleve','en_cours','saisi'].includes(o.statut)).length, '', 'cl_labo') : ''}${kpi('Notifications non lues', nl, '', 'cl_notifs', nl?'hot':'')}${cliKpisCaisse(co, from)}</div>
-    <section class="card"><h2>File d’attente et patients en cours</h2><div class="tablewrap"><table><thead><tr><th>Patient</th><th>Statut</th><th>Depuis</th><th></th></tr></thead><tbody>${q.sort((a,b)=>a.visite.depuis.localeCompare(b.visite.depuis)).map(row).join('') || '<tr><td colspan="4" class="muted">Aucun patient en attente.</td></tr>'}</tbody></table></div></section>
-    ${med ? `<section class="card"><h2>Activité des médecins</h2><div class="tablewrap"><table><thead><tr><th>Médecin</th><th>Consultations</th><th>Terminées</th><th>Prescriptions transmises</th></tr></thead><tbody>${Object.entries(byDoc).map(([m,d])=>`<tr><td>${esc(m)}</td><td>${d.n}</td><td>${d.fin}</td><td>${d.rx}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune consultation sur la période.</td></tr>'}</tbody></table></div></section>` : ''}`;
+  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--gap);margin-bottom:var(--gap)">
+    ${card('accueil', 'Accueil', 'id', [['Patients enregistrés', ps.length], ['Nouveaux sur la période', ps.filter(p=>(p.createdAt||'').slice(0,10) >= from).length], ['En attente', q.filter(p=>p.visite.statut==='attente').length]])}
+    ${card('medecin', 'Médecins', 'list', [['En consultation', q.filter(p=>p.visite.statut==='en_cours').length], ['Consultations sur la période', ks.length], ['Terminées', ks.filter(k=>k.statut==='terminee').length]])}
+    ${card('labo', 'Laboratoire', 'check', [['À prélever', os.filter(o=>o.statut==='demande').length], ['En analyse', os.filter(o=>['preleve','en_cours'].includes(o.statut)).length], ['Résultats à valider', os.filter(o=>o.statut==='saisi').length]])}
+    ${card('pharma', 'Pharmacie', 'check', [['Ordonnances en attente', ph.length], ['Partiellement délivrées', ph.filter(d=>d.statut==='partielle').length]])}
+    ${card('caisse', 'Caisse', 'pay', [['Prestations à facturer', pend.length], ['Montant à facturer', money(pend.reduce((s,c)=>s+c.montant,0), co)]])}
+  </div>
+  <section class="card"><h2>File d’attente et patients en cours</h2>${cliQueue(q.sort((a,b)=>a.visite.depuis.localeCompare(b.visite.depuis)).map(p=>cliQueueRow(p, can('clinique_medical'), can('clinique_accueil'))).join(''))}</section>
+  <section class="card"><h2>Activité des médecins</h2><div class="tablewrap"><table><thead><tr><th>Médecin</th><th>Consultations</th><th>Terminées</th><th>Prescriptions transmises</th></tr></thead><tbody>${Object.entries(byDoc).map(([m,d])=>`<tr><td>${esc(m)}</td><td>${d.n}</td><td>${d.fin}</td><td>${d.rx}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune consultation sur la période.</td></tr>'}</tbody></table></div></section>`;
 }
 function pgCliPatients(){
   const co = company();
@@ -6019,10 +6210,10 @@ function cliPatientModal(ex){
       render();
     }}])], {wide:true});
 }
-function cliVisite(id, statut){
+function cliVisite(id, statut, medecinId){
   const p = S.patients.find(x=>x.id===id && x.companyId===company().id); if (!p) return;
-  p.visite = statut ? { statut, depuis:nowIso(), par:userLabel() } : null; Store.savePatient(p);
-  if (statut === 'attente') cliNotify('medecin', 'patient_attente', p.numero);
+  p.visite = statut ? { statut, depuis:nowIso(), par:userLabel(), ...(medecinId ? { medecinId } : {}) } : null; Store.savePatient(p);
+  if (statut === 'attente') cliNotify('medecin', 'patient_attente', p.numero, 'normale', { patientId:p.id, ...(medecinId ? { dest:medecinId } : {}) });
   audit('clinique', `${statut ? 'Patient mis en attente' : 'Patient retiré de la file'} : ${p.numero}`, {module:'clinique'}); render();
 }
 function cliStartConsult(pid){
@@ -6687,7 +6878,7 @@ const BELL = { key:null, seen:new Set(), open:false, timers:{} };
 function bellItems(co){
   const med = isAdminG(currentUser()) || can('clinique_medical') || can('clinique_labo');
   const alerts = alertListFor(co, currentUser(), { resolved:false }).map(a=>alertAsItem(co, a, currentUser()));
-  return [...alerts, ...cliNotifs(co).map(n=>{
+  return [...alerts, ...cliNotifs(co).filter(n=>!cliNotifDone(n)).map(n=>{
     const m = BELL_META[n.type] || { ic:'🔔', cat:'info', t:CLI_EV[n.type]||n.type, r:'cl_notifs' };
     let cat = m.cat; if (n.prio==='haute' && cat!=='urg') cat = n.type==='stock_faible' ? 'urg' : cat;
     const svc = CLI_SVC[n.service]?.[0] || '';
@@ -6738,7 +6929,8 @@ function bellToggle(force){
   const items = bellItems(co); p.innerHTML = bellPanelHtml(items, items.filter(i=>!i.n.lu).length);
 }
 function bellGo(id){
-  const co = company(), it = bellItems(co).find(i=>i.n.id===id); if (!it) return;
+  const co = company(); let it = bellItems(co).find(i=>i.n.id===id);
+  if (!it){ const n = cliNotifs(co).find(x=>x.id===id); if (!n) return; it = { n, m:BELL_META[n.type] || { r:'cl_notifs' } }; }
   if (it.src==='alert'){ bellToggle(false); bellUnpop(id); alertRead(co, it.key, currentUser()); const a = co.alertes[it.key]; if (a && alertOpen(co, a)) render(); else bellSync(co); return; }
   const n = it.n, m = it.m;
   bellToggle(false); bellUnpop(id); if (!n.lu) cliRead(id);
@@ -8551,7 +8743,7 @@ document.addEventListener('click', async e=>{
   case 'arch-dl': archDownload(b.dataset.id); break;
   case 'arch-print': archPrint(b.dataset.id); break;
   case 'jblob-open': { const j = JMETA.get(b.dataset.jid); if (!j) break; try{ const bytes = await jblobBytes(j); await saveFile(j.name || 'piece', new Blob([bytes], { type:j.type || 'application/octet-stream' }), j.type); }catch(e){ toast('Pièce justificative illisible ou indisponible.', true); } break; }
-  case 'co-choose': { const id = b.dataset.id; if (!canCompany(id)) { accessDenied(id, 'sélection'); toast('Accès refusé à cette entreprise.', true); break; } S.currentCompany = id; saveSession(); UI.filters = {}; UI.paieId = null; UI.route = firstRoute() || 'dashboard'; render(); break; }
+  case 'co-choose': { const id = b.dataset.id; if (!canCompany(id)) { accessDenied(id, 'sélection'); toast('Accès refusé à cette entreprise.', true); break; } S.currentCompany = id; saveSession(); UI.filters = {}; UI.paieId = null; UI.route = (h => allowedRoute(h) ? h : (firstRoute() || 'dashboard'))(homeRoute()); render(); break; }
   case 'recovery': modal('Rétablir l’accès avec la clé de secours', `<p class="muted">La clé de secours vous a été remise à l’activation du cloisonnement. Elle permet de redéfinir le mot de passe d’un administrateur général sans perdre les données.</p>
     <label class="f"><span>Clé de secours</span><input id="rcCode" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters"></label>
     <div class="grid"><label class="f"><span>Identifiant de l’administrateur général</span><input id="rcLogin" autocapitalize="off"></label><label class="f"><span>Nouveau mot de passe</span><input id="rcPwd" type="password" autocomplete="new-password"><small class="muted">${PWD_HINT}</small></label><label class="f"><span>Confirmer</span><input id="rcPwd2" type="password" autocomplete="new-password"></label></div>`,
@@ -8753,7 +8945,9 @@ document.addEventListener('click', async e=>{
   /* flotte */
   case 'cl-pnew': if (can('clinique_accueil')) cliPatientModal(null); break;
   case 'cl-popen': { const p = S.patients.find(x=>x.id===b.dataset.id && x.companyId===co.id); if (p) cliPatientModal(p); break; }
-  case 'cl-wait': if (can('clinique_accueil')) cliVisite(b.dataset.id, 'attente'); break;
+  case 'cl-wait': if (can('clinique_accueil')) cliWaitModal(b.dataset.id); break;
+  case 'cl-ntreat': cliTreat(b.dataset.id); break;
+  case 'cl-nopen': bellGo(b.dataset.id); break;
   case 'cl-unwait': if (can('clinique_accueil')) cliVisite(b.dataset.id, null); break;
   case 'cl-cx': cliCxAct(b.dataset.op, b.dataset.id); break;
   case 'cl-ph': cliPhAct(b.dataset.op, b.dataset.id); break;
@@ -9053,7 +9247,7 @@ async function pzFirstLoginSave(){
     pzBumpEpoch(u, true);                     // les sessions ouvertes ailleurs avec l’accès provisoire sont fermées
     Store.saveMeta(); await Promise.all(Object.values(Store.chains));
     for (const co of S.companies) audit('utilisateur', `Première connexion finalisée : ${pzShowLogin(old)} → ${login} ; mot de passe personnel défini`, { companyId:co.id, module:'utilisateurs', avant:pzShowLogin(old), apres:login });
-    await decodeAll(); sessSync(); UI.route = 'dashboard'; render();
+    await decodeAll(); sessSync(); UI.route = homeRoute(); render();
     toast('Vos accès sont personnalisés. Utilisez désormais ce nouvel identifiant et ce mot de passe.');
   }catch(e){ fail(e.message || String(e)); }
 }
@@ -9636,7 +9830,7 @@ async function doLogin(cred){
     await srvEscrowSync(u, pwd);
     Store.saveMeta();
     audit('connexion', `Connexion de ${u.nom||u.login}`, { companyId:'', module:'securite' }); pzAuditLogin(u);
-    IDLE.last = Date.now(); SESS.u = null; SESS.rem = rem; saveSession(); UI.route = 'dashboard'; render();
+    IDLE.last = Date.now(); SESS.u = null; SESS.rem = rem; saveSession(); UI.route = homeRoute(); render();
     if (code) setTimeout(()=>showRecoveryCode(code, true), 60);
     setTimeout(()=>backupReminder(), 2500);
     if (!code && isAdminG(u) && (UI.keyAlerts||[]).length) toast('Alerte de sécurité : une clé suspecte a été bloquée. Voir Utilisateurs → Sécurité.', true);
