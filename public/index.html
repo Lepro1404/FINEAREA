@@ -2264,6 +2264,36 @@ function fileKind(f){
   if (n.endsWith('.docx')) return 'docx';
   return 'autre';
 }
+let PDF_TABLE = [];   // désignations lues dans la colonne « Désignation » du PDF en cours de lecture
+const TABLE_END = /^(?:total|sous[\s\-]?total|r[ée]sum[ée]|cat[ée]gorie|arr[êe]t[ée]e?\b|montant\s+(?:total|h\.?t|t\.?t\.?c|net)|net\s+[àa]\s+payer|base\s+imposable)/i;
+function desColumn(lines, J){
+  const isNum = t => /^[\d\s .,%()\-]+$/.test(t) && /\d/.test(t);
+  const hi = lines.findIndex(l=>l.segs.length >= 3 && l.segs.some(sg=>/^d[ée]signation\b/i.test(sg.t.trim())));
+  if (hi < 0) return [];
+  const H = lines[hi].segs, k = H.findIndex(sg=>/^d[ée]signation\b/i.test(sg.t.trim())), des = H[k], prev = H[k-1], next = H[k+1];
+  const left = prev ? (prev.x2 + des.x) / 2 : -1, right = next ? next.x - 1 : Infinity;
+  const refCol = prev && /r[ée]f|code|article/i.test(prev.t) ? prev : null;
+  const kindOf = t => /qt[ée]|quantit/i.test(t) ? 'q' : /p\.?\s*u\b|prix/i.test(t) ? 'pu' : /montant|total/i.test(t) ? 'm' : '';
+  const numCols = H.map(h=>({ h, k:kindOf(h.t) })).filter(c=>c.k);
+  const colOf = sg => { let best = null, bo = 0; numCols.forEach(c=>{ const o = Math.min(sg.x2, c.h.x2) - Math.max(sg.x, c.h.x); if (o > bo){ bo = o; best = c; } }); return best && best.k; };
+  const rows = [];
+  for (const l of lines.slice(hi + 1)){
+    const txt = J(l.segs);
+    if (l.segs.some(sg=>TABLE_END.test(sg.t.trim()))) break;
+    if (l.segs.length >= 3 && l.segs.some(sg=>/^d[ée]signation\b/i.test(sg.t.trim()))) continue;      // en-tête répété
+    if (/^page\s*\d+/i.test(txt) || /^\d+\s*\/\s*\d+$/.test(txt)) continue;
+    const inD = l.segs.filter(sg=>sg.x >= left && sg.x < right), out = l.segs.filter(sg=>!(sg.x >= left && sg.x < right));
+    const d = inD.map(sg=>sg.t.trim()).join(' ').replace(/\s+/g, ' ').trim();
+    if (out.some(sg=>isNum(sg.t.trim()))){
+      const ref = refCol ? out.filter(sg=>sg.x < des.x && !isNum(sg.t.trim())).map(sg=>sg.t.trim()).join(' ') : '';
+      const nums = {}; out.forEach(sg=>{ const t = sg.t.trim(); if (!isNum(t)) return; const k = colOf(sg); if (k && nums[k] == null) nums[k] = parseAmount(t); });
+      rows.push({ d, ref, nums });
+    } else if (d && rows.length && !out.length) rows[rows.length - 1].d = (rows[rows.length - 1].d + ' ' + d).trim();   // désignation sur plusieurs lignes
+    else if (rows.length && !d && !out.length) continue;
+    else if (rows.length) break;                                                                               // fin du tableau
+  }
+  return rows.filter(r=>r.d);
+}
 function layoutPage(raw, firstPage){
   const items = raw.slice().sort((a,b)=> (b.y-a.y) || (a.x-b.x));
   const lines = []; let cur = null;
@@ -2271,6 +2301,7 @@ function layoutPage(raw, firstPage){
   lines.forEach(l=>{ l.parts.sort((a,b)=>a.x-b.x); l.segs = []; let s = null;
     l.parts.forEach(p=>{ if (s && p.x - s.x2 <= 7){ s.t += (p.x - s.x2 > 1 ? ' ' : '') + p.s; s.x2 = p.x + p.w; } else { s = {x:p.x, x2:p.x+p.w, t:p.s}; l.segs.push(s); } }); });
   const J = segs => segs.map(s=>s.t).join('   ');
+  try{ PDF_TABLE.push(...desColumn(lines, J)); }catch(e){}
   const maxX = Math.max(1, ...items.map(i=>i.x+i.w));
   const hEnd = lines.findIndex(l=>l.segs.length>=3 && /d[ée]signation/i.test(J(l.segs)));
   const head = hEnd > -1 ? lines.slice(0, hEnd) : lines.slice(0, Math.ceil(lines.length*0.4));
@@ -2291,7 +2322,7 @@ async function readPdf(file, wantImages){
   if (!lib) throw new Error('Lecteur PDF indisponible.');
   lib.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
   const pdf = await lib.getDocument({ data:new Uint8Array(await file.arrayBuffer()), isEvalSupported:false, disableFontFace:true }).promise;
-  let text = ''; const images = []; let first = null;
+  let text = ''; const images = []; let first = null; PDF_TABLE = [];
   const n = Math.min(pdf.numPages, 5);
   for (let p=1; p<=n; p++){
     const page = await pdf.getPage(p);
@@ -2308,7 +2339,7 @@ async function readPdf(file, wantImages){
       if (blob){ if (p===1) first = blob; if (wantImages && p<=2) images.push(blob); }
     }
   }
-  return { text:text.trim(), images, preview:first, pages:pdf.numPages };
+  return { text:text.trim(), images, preview:first, pages:pdf.numPages, designations:PDF_TABLE.slice() };
 }
 async function readExcel(file){
   await loadScript(CDN.xlsx);
@@ -2404,7 +2435,7 @@ function heuristicParse(text, co){
   const isHead = l => /d[ée]signation/i.test(l) && /(p\.?\s*u|prix|qt[ée]|quantit|montant)/i.test(l);
   const hi = lines.findIndex(isHead); r.lignes = [];
   if (hi > -1){
-    const ei = lines.findIndex((l,i)=>i>hi && /^total\s*h\.?t/i.test(l));
+    const ei = lines.findIndex((l,i)=>i>hi && TABLE_END.test(l));
     for (const l of lines.slice(hi+1, ei > -1 ? ei : hi+80)){
       if (isHead(l) || /^page\s*\d+/i.test(l) || /^\d+\s*\/\s*\d+$/.test(l)) continue;
       const parts = l.split(/\s{3,}/).map(s=>s.trim()).filter(Boolean);
@@ -2427,7 +2458,7 @@ function heuristicParse(text, co){
   else if (/ch[eè]que/i.test(mp)) r.mode_reglement = 'Chèque';
   else if (/virement/i.test(mp)) r.mode_reglement = 'Virement';
   const di = lines.findIndex(l=>/d[ée]signation|libell[ée]|description/i.test(l));
-  r.designation = r.objet || (di > -1 ? lines.slice(di+1, di+3).join(' ').slice(0,140) : '');
+  r.designation = r.lignes.map(l=>l.designation).filter(Boolean).join(' ; ') || field(lines, /^d[ée]signation\s*:\s*(.*)$/i) || r.objet || '';
   return r;
 }
 const NATURES = { facture:'Facture', avoir:'Avoir', note_debit:'Note de débit', proforma:'Facture proforma', devis:'Devis', bon_livraison:'Bon de livraison', bon_commande:'Bon de commande', recu:'Reçu', autre:'Document' };
@@ -2453,7 +2484,9 @@ function applyExtraction(d, r, co, mode, forced){
   d.reglement = str(r.mode_reglement); d.payee = r.payee === true;
   d.devise = str(r.devise).toUpperCase().replace(/F?CFA|FRANCS? CFA/,co.devise) || co.devise;
   d.lignes = (Array.isArray(r.lignes) ? r.lignes : []).slice(0,80).map(l=>({ d:str(l.designation), ref:str(l.reference), u:str(l.unite), tx:str(l.taxe), rm:str(l.remise), q:parseAmount(l.quantite), pu:parseAmount(l.prix_unitaire), m:parseAmount(l.montant_ht) })).filter(l=>l.d || l.m);
-  d.designation = str(r.designation) || d.lignes.map(l=>l.d).filter(Boolean).slice(0,3).join(', ');
+  { const col = [...new Set((Array.isArray(r.designations_colonne) && r.designations_colonne.length ? r.designations_colonne : d.lignes.map(l=>l.d)).map(x=>str(x)).filter(Boolean))];
+    let des = col.join(' ; '); if (des.length > 300) des = des.slice(0, 297).replace(/\s+\S*$/, '') + '…';
+    d.designation = des || str(r.designation); }
   let ht = parseAmount(r.ht), tva = parseAmount(r.tva), autres = parseAmount(r.autres_taxes), ttc = parseAmount(r.ttc);
   if (!ttc && ht) ttc = ht + tva + autres;
   if (!ht && ttc) ht = ttc - tva - autres;
@@ -2518,10 +2551,10 @@ async function readInvoice(id, forced){
     if (!d.justificatif) uploadJustif(file, d.companyId).then(j=>{ if (j){ d.justificatif = j; Store.saveDraft(d); } });
     const kind = fileKind(file);
     const st = await aiStatus();
-    let text = '', images = [];
+    let text = '', images = [], colDes = [];
     if (kind === 'pdf'){
       const r = await readPdf(file, st.on && st.images);
-      text = r.text; images = r.images; d.pages = r.pages;
+      text = r.text; images = r.images; d.pages = r.pages; colDes = r.designations || [];
       if (r.preview) setPreview(d.id, r.preview);
       if (text.length < 40 && !images.length) throw new Error(st.on ? 'PDF scanné : la lecture d’image n’est pas disponible ici. Complétez les champs.' : 'PDF scanné : lecture impossible sans l’assistant IA. Complétez les champs.');
     } else if (kind === 'image'){
@@ -2549,6 +2582,11 @@ async function readInvoice(id, forced){
         result = heuristicParse(text, co); mode = 'texte';
       }
     } else { result = heuristicParse(text, co); mode = 'texte'; }
+    if (result && colDes.length){
+      if (Array.isArray(result.lignes) && result.lignes.length === colDes.length) result.lignes.forEach((l, i)=>{ const c = colDes[i]; l.designation = c.d; if (c.ref && !l.reference) l.reference = c.ref;
+        const n = c.nums || {}; if (n.q > 0 && n.pu > 0 && n.m > 0 && Math.abs(n.q * n.pu - n.m) <= Math.max(1, n.m * 0.02)){ l.quantite = n.q; l.prix_unitaire = n.pu; l.montant_ht = n.m; } });
+      result.designations_colonne = colDes.map(x=>x.d);
+    }
     applyExtraction(d, result || {}, co, mode, forced || d.forced);
     d.status = 'brouillon';
     audit('import', `Lecture de ${d.fileName} : ${TYPES[d.type].l} ${d.numero||''} ${d.tiers||''}`, {companyId:co.id, refId:d.id});
