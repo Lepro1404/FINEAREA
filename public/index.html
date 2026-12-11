@@ -677,7 +677,7 @@ const UI = { route:'dashboard', sub:{}, pset:'entreprise', filters:{}, open:{}, 
 const FILES = new Map();
 const SESSION_ID = uid();
 
-function defaultPrefs(){ return { theme:'auto', fs:14, density:'normal', header:'accent', readTier:'auto' }; }
+function defaultPrefs(){ return { theme:'auto', fs:14, density:'normal', header:'accent', readTier:'auto', charte:'finarea' }; }
 function newCompany(nom, pays='CI', from=null){
   const c = COUNTRIES[pays] || COUNTRIES.CI, y = new Date().getFullYear();
   const co = {
@@ -2565,8 +2565,10 @@ function themeOf(co){
   const p = isHex(co?.couleur) ? co.couleur : PALETTE[0], t = co?.theme || {};
   return { principale:p, secondaire: isHex(t.secondaire) ? t.secondaire : mix(p, '#d9a441', .55), boutons: isHex(t.boutons) ? t.boutons : p, menu: isHex(t.menu) ? t.menu : mix(p, '#0b1512', .25), titres: isHex(t.titres) ? t.titres : '' };
 }
+/* charte graphique FINAREA : couleurs du logo (marine, bleu, orange) */
+const BRAND_THEME = { principale:'#12408a', secondaire:'#f28c28', boutons:'#12408a', menu:'#0b2a5b', titres:'' };
 function applyTheme(){
-  const r = document.documentElement, co = company(), p = S.prefs, th = themeOf(co);
+  const r = document.documentElement, co = company(), p = S.prefs, th = p.charte === 'entreprise' ? themeOf(co) : BRAND_THEME;
   const set = (k,v) => r.style.setProperty(k, v);
   set('--accent', th.principale); set('--on-accent', onColor(th.principale));
   set('--accent2', th.secondaire);
@@ -2726,7 +2728,7 @@ function render(){
   $('#dls').innerHTML = datalists();
   UI.pendingRender = false;
 }
-const pageHead = (title, sub, actions='') => `<div class="pagehead"><div style="flex:1;min-width:220px"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="row">${actions}</div></div>`;
+const pageHead = (title, sub, actions='') => `<div class="pagehead">${(n => n && IC[n.i] ? `<span class="ph-ic" aria-hidden="true">${icon(n.i)}</span>` : '')(NAV.find(x=>x.r===UI.route))}<div style="flex:1;min-width:220px"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="row">${actions}</div></div>`;
 function datalists(){
   const co = company();
   return `<datalist id="dl-regl">${REGL_OPTIONS.map(o=>`<option value="${o}">`).join('')}</datalist>
@@ -2777,7 +2779,7 @@ function pgDashboard(){
   const co = company(), st = stats(co), dev = co.devise;
   const pend = S.drafts.filter(d=>d.companyId===co.id).length;
   const logo = logoImg(co);
-  const head = `<div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+  const head = `<div class="card fv-hero" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
     ${logo?`<div style="width:72px;height:72px;display:flex;align-items:center;justify-content:center;background:#fff;border-radius:12px;border:1px solid var(--border)">${logo.replace('<img','<img style="max-width:88%;max-height:88%"')}</div>`:''}
     <div style="flex:1;min-width:200px"><h1 style="margin:0;font-size:1.45em;color:var(--title,inherit)">${esc(co.nom)}</h1><div class="muted">Tableau de bord de l’exercice ${frDate(co.exDebut)} – ${frDate(co.exFin)}</div></div>
     ${pend?`<button class="btn" data-act="go" data-r="factures" data-sub="valider">${pend} pièce(s) à valider</button>`:''}</div>`;
@@ -3497,7 +3499,11 @@ function psAuto(){
 function psApparence(){
   const p = S.prefs, co = company(), segs = (k, opts) => `<div class="seg" role="group">${opts.map(([v,l])=>`<button data-act="pref" data-k="${k}" data-v="${v}" class="${String(p[k])===String(v)?'on':''}">${l}</button>`).join('')}</div>`;
   const row = (label, key, help) => `<div class="row" style="padding:9px 0;border-bottom:1px solid var(--border)"><div style="min-width:190px"><strong>${label}</strong>${help?`<br><small class="muted">${help}</small>`:''}</div>${colorPicker(co, key)}</div>`;
-  return `<section class="card">${secHead('Couleurs de '+esc(co.nom),'S’appliquent à toute l’interface quand cette entreprise est ouverte.')}
+  const brand = p.charte !== 'entreprise';
+  return `<section class="card">${secHead('Charte graphique','Identité visuelle de toutes les pages du logiciel.')}
+    ${segs('charte',[['finarea','Charte FINAREA (couleurs du logo)'],['entreprise','Couleurs de l’entreprise']])}
+    <p class="muted" style="margin-bottom:0">${brand ? 'Bleu marine, bleu et orange du logo FINAREA, identiques dans tous les départements et pour toutes les entreprises.' : 'Les couleurs ci-dessous, propres à chaque entreprise, s’appliquent à l’interface.'}</p></section>
+    <section class="card">${secHead('Couleurs de '+esc(co.nom), brand ? 'Utilisées sur les documents (factures, bulletins…) et dans l’interface si vous choisissez « Couleurs de l’entreprise » ci-dessus.' : 'S’appliquent à toute l’interface quand cette entreprise est ouverte.')}
     ${row('Couleur principale','couleur','Indicateurs, sélections, liens')}
     ${row('Couleur secondaire','secondaire','Graphiques et accents')}
     ${row('Couleur des boutons','boutons')}
@@ -10094,6 +10100,213 @@ body.fx-scrolled #fn .fn-h{ box-shadow:0 6px 22px rgba(11,42,91,.10); }
 .fx-tabs.fx-stuck{ box-shadow:0 10px 24px rgba(16,24,40,.13); }
 @media print{ .fx-rv{ opacity:1 !important; translate:none !important; } .fx-spot{ background-image:none !important; } .fx-tabs{ position:static; box-shadow:none; } }
 @media (prefers-reduced-motion:reduce){ .fx-rv{ opacity:1 !important; translate:none !important; } }
+</style>
+<style id="fv-css">
+/* =====================================================================
+   CHARTE GRAPHIQUE FINAREA – couche visuelle commune à tout le logiciel
+   ---------------------------------------------------------------------
+   Toutes les couleurs dérivent de quelques variables centrales :
+     --accent  (bleu du logo #12408a)      --menu (marine du logo #0b2a5b)
+     --accent2 (orange du logo #f28c28)    --btn  (boutons)
+   fixées par applyTheme() : charte FINAREA par défaut, ou couleurs de
+   l’entreprise (Paramètres → Couleurs et affichage).
+   Modifier une variable ici suffit à changer l’ensemble des modules.
+   Couche purement visuelle : aucun comportement n’est modifié.
+   ===================================================================== */
+:root{
+  --fv-r:14px;                                   /* arrondi des blocs */
+  --fv-r-sm:9px;                                 /* arrondi des champs et boutons */
+  --fv-sh:0 1px 2px rgba(11,42,91,.05), 0 10px 28px -16px rgba(11,42,91,.22);
+  --fv-sh-hover:0 2px 4px rgba(11,42,91,.06), 0 18px 36px -18px rgba(11,42,91,.32);
+  --fv-ink:var(--accent-ink);                    /* texte de marque (titres, en-têtes) */
+  --fv-head:color-mix(in srgb, var(--accent) 7%, var(--card));      /* en-têtes de tableaux */
+  --fv-hover:color-mix(in srgb, var(--accent) 6%, transparent);     /* survol des lignes */
+  --fv-zebra:color-mix(in srgb, var(--accent) 2.5%, transparent);   /* lignes alternées */
+  --fv-hero:linear-gradient(120deg, var(--menu, var(--accent)) 0%, var(--accent) 100%);
+  --fv-glow:color-mix(in srgb, var(--accent2, #f28c28) 30%, transparent);
+}
+/* fonds légèrement teintés aux couleurs de la charte (mode clair) */
+:root[data-theme="light"]{
+  --bg:color-mix(in srgb, var(--accent) 6%, #f3f5f9);
+  --card2:color-mix(in srgb, var(--accent) 4%, #fafbfd);
+  --border:color-mix(in srgb, var(--accent) 14%, #e3e7ee);
+  --muted:#5d6a82;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:color-mix(in srgb, var(--accent) 6%, #f3f5f9);
+    --card2:color-mix(in srgb, var(--accent) 4%, #fafbfd);
+    --border:color-mix(in srgb, var(--accent) 14%, #e3e7ee);
+    --muted:#5d6a82;
+  }
+}
+/* mode sombre : teinte marine au lieu du gris neutre */
+:root[data-theme="dark"]{
+  --bg:color-mix(in srgb, var(--accent) 12%, #0c1016);
+  --card:color-mix(in srgb, var(--accent) 9%, #141922);
+  --card2:color-mix(in srgb, var(--accent) 12%, #19202a);
+  --border:color-mix(in srgb, var(--accent) 22%, #262e3b);
+  --fv-sh:0 1px 2px rgba(0,0,0,.3), 0 12px 30px -18px rgba(0,0,0,.6);
+  --fv-sh-hover:0 2px 4px rgba(0,0,0,.35), 0 18px 36px -18px rgba(0,0,0,.7);
+  --fv-head:color-mix(in srgb, var(--accent) 16%, var(--card));
+  --fv-hover:color-mix(in srgb, var(--accent) 12%, transparent);
+  --fv-zebra:color-mix(in srgb, #fff 2%, transparent);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:color-mix(in srgb, var(--accent) 12%, #0c1016);
+    --card:color-mix(in srgb, var(--accent) 9%, #141922);
+    --card2:color-mix(in srgb, var(--accent) 12%, #19202a);
+    --border:color-mix(in srgb, var(--accent) 22%, #262e3b);
+    --fv-sh:0 1px 2px rgba(0,0,0,.3), 0 12px 30px -18px rgba(0,0,0,.6);
+    --fv-sh-hover:0 2px 4px rgba(0,0,0,.35), 0 18px 36px -18px rgba(0,0,0,.7);
+    --fv-head:color-mix(in srgb, var(--accent) 16%, var(--card));
+    --fv-hover:color-mix(in srgb, var(--accent) 12%, transparent);
+    --fv-zebra:color-mix(in srgb, #fff 2%, transparent);
+  }
+}
+
+/* ---------- fond des espaces de travail ---------- */
+body:not(.login){
+  background:
+    radial-gradient(1100px 520px at 88% -12%, color-mix(in srgb, var(--accent2, #f28c28) 10%, transparent), transparent 62%),
+    radial-gradient(900px 640px at -8% 8%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 58%),
+    var(--bg);
+  background-attachment:fixed;
+}
+.topbar{ border-bottom-color:color-mix(in srgb, var(--accent) 16%, var(--border)); }
+@media (min-width:901px){ .topbar .tt{ color:var(--fv-ink); } }
+/* téléphone : la barre du haut garde la couleur du menu, même après défilement (texte et bouton « Menu » lisibles) */
+@media (max-width:900px){
+  :root:not([data-header="light"]) body.fx-scrolled .topbar{ background:color-mix(in srgb, var(--menu, var(--accent)) 92%, transparent); color:var(--on-menu, #fff); }
+}
+
+/* ---------- menu latéral : repère orange sur la rubrique active ---------- */
+#nav button.active{ box-shadow:inset 3px 0 0 var(--accent2, #f28c28); }
+.side-co .logo{ box-shadow:0 2px 10px rgba(0,0,0,.18); }
+
+/* ---------- en-tête de page : même identité que l’écran d’accueil ---------- */
+.pagehead, .fv-hero{
+  position:relative; overflow:hidden; isolation:isolate;
+  align-items:center; gap:16px;
+  margin:4px 0 16px; padding:20px 24px;
+  border-radius:16px; border:0;
+  background:radial-gradient(520px 200px at 100% 0%, var(--fv-glow), transparent 62%), var(--fv-hero);
+  color:var(--on-menu, #fff);
+  box-shadow:0 14px 34px -18px color-mix(in srgb, var(--menu, var(--accent)) 70%, transparent);
+}
+.pagehead::after, .fv-hero::after{ content:""; position:absolute; left:24px; bottom:0; width:72px; height:3px; border-radius:3px 3px 0 0; background:var(--accent2, #f28c28); z-index:-1; }
+.pagehead h1, .fv-hero h1{ color:inherit !important; font-size:1.5em; letter-spacing:-.015em; }
+.pagehead p, .fv-hero .muted{ color:inherit !important; opacity:.8; }
+.ph-ic{ flex:none; width:48px; height:48px; border-radius:13px; display:flex; align-items:center; justify-content:center; background:color-mix(in srgb, currentColor 14%, transparent); border:1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.ph-ic svg{ width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+/* boutons posés sur l’en-tête : action principale en orange, les autres translucides */
+.pagehead .btn:not(.secondary):not(.ghost):not(.danger):not(.warnb), .fv-hero .btn:not(.secondary):not(.ghost):not(.danger):not(.warnb){ background:var(--accent2, #f28c28); color:#fff; border-color:transparent; box-shadow:0 6px 16px -8px rgba(0,0,0,.45); }
+.pagehead .btn.secondary, .fv-hero .btn.secondary{ background:color-mix(in srgb, currentColor 12%, transparent); color:inherit; border-color:color-mix(in srgb, currentColor 32%, transparent); box-shadow:none; }
+.pagehead .btn.secondary:hover, .fv-hero .btn.secondary:hover{ background:color-mix(in srgb, currentColor 20%, transparent); color:inherit; }
+.pagehead .btn.ghost, .fv-hero .btn.ghost{ color:inherit; }
+.pagehead .btn.ghost:hover, .fv-hero .btn.ghost:hover{ background:color-mix(in srgb, currentColor 14%, transparent); }
+.pagehead input, .pagehead select{ background:var(--card); color:var(--text); }
+.pagehead .muted, .pagehead small{ color:inherit; opacity:.8; }
+.fv-hero{ display:flex; }
+.fv-hero > div:first-child[style*="background:#fff"]{ border:0 !important; box-shadow:0 6px 18px -8px rgba(0,0,0,.4); }
+
+/* ---------- cartes et blocs d’information ---------- */
+.card{ border-radius:var(--fv-r); border-color:var(--border); box-shadow:var(--fv-sh); }
+.card > h2, .card > .row > h2{ display:flex; align-items:center; gap:10px; color:var(--title, var(--fv-ink)); letter-spacing:-.005em; }
+.card > h2::before, .card > .row > h2::before, .dash-h::before{ content:""; flex:none; width:4px; height:1.05em; border-radius:3px; background:linear-gradient(180deg, var(--accent2, #f28c28), color-mix(in srgb, var(--accent2, #f28c28) 45%, var(--accent))); }
+.dash-h{ display:flex; align-items:center; gap:10px; color:var(--title, var(--fv-ink)); font-weight:700; letter-spacing:-.005em; }
+.card > .lead{ color:var(--muted); }
+.card.empty, .empty{ color:var(--muted); }
+.card.empty{ border-style:dashed; background:color-mix(in srgb, var(--accent) 3%, var(--card)); box-shadow:none; }
+.invcard, .snav, .pp-card, .synccf, .ux-menu{ box-shadow:var(--fv-sh); }
+.invcard{ border-radius:var(--fv-r); }
+.snav{ border-radius:var(--fv-r); }
+.snav button{ border-radius:8px; position:relative; }
+.snav button:hover{ background:var(--fv-hover); }
+.snav button.active{ box-shadow:inset 3px 0 0 var(--accent2, #f28c28); }
+fieldset.rzone{ border-radius:12px; }
+.ic-foot{ border-radius:0 0 var(--fv-r) var(--fv-r); }
+
+/* ---------- indicateurs (cartes statistiques) ---------- */
+.kpis{ gap:14px; }
+.kpi{ position:relative; overflow:hidden; border-radius:var(--fv-r); box-shadow:var(--fv-sh); padding:16px 18px 15px; transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+.kpi::before{ content:""; position:absolute; inset:0 0 auto 0; height:3px; background:linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--accent2, #f28c28))); opacity:.9; }
+.kpi:hover{ transform:translateY(-2px); box-shadow:var(--fv-sh-hover); border-color:color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.kpi .lbl{ font-weight:600; letter-spacing:.005em; }
+.kpi .val{ color:var(--fv-ink); }
+.kpi.main{ background:radial-gradient(260px 120px at 100% 0%, var(--fv-glow), transparent 65%), var(--fv-hero); color:var(--on-menu, #fff); border-color:transparent; }
+.kpi.main::before{ background:var(--accent2, #f28c28); }
+.kpi.main .val{ color:inherit; }
+.kpi.hot::before{ background:var(--danger); }
+.ux-q{ border-radius:var(--fv-r); box-shadow:var(--fv-sh); transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+.ux-q:hover{ transform:translateY(-2px); box-shadow:var(--fv-sh-hover); border-color:color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.ux-q svg{ box-sizing:content-box; padding:7px; border-radius:10px; background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.netbox{ background:radial-gradient(260px 100px at 100% 0%, var(--fv-glow), transparent 65%), var(--fv-hero); color:var(--on-menu, #fff); }
+
+/* ---------- tableaux ---------- */
+table{ border-collapse:separate; border-spacing:0; }
+thead th{ background:var(--fv-head); color:var(--fv-ink); font-size:.78em; font-weight:700; text-transform:uppercase; letter-spacing:.045em; padding:10px 10px; border-bottom:1px solid color-mix(in srgb, var(--accent) 22%, var(--border)); }
+thead th:first-child{ border-top-left-radius:9px; } thead th:last-child{ border-top-right-radius:9px; }
+th, td{ padding-left:10px; padding-right:10px; }
+td{ border-bottom-color:color-mix(in srgb, var(--border) 75%, transparent); }
+tbody tr:nth-child(even) > td{ background:var(--fv-zebra); }
+tbody tr{ transition:background-color .15s ease; }
+tbody tr:hover > td{ background:var(--fv-hover); }
+tfoot td{ background:var(--fv-head); color:var(--fv-ink); border-top:2px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
+tfoot tr:last-child td:first-child{ border-bottom-left-radius:9px; } tfoot tr:last-child td:last-child{ border-bottom-right-radius:9px; }
+.tablewrap{ border-radius:10px; }
+
+/* ---------- onglets (sélecteurs segmentés) ---------- */
+.seg{ gap:2px; padding:3px; border-radius:11px; background:var(--card); border:1px solid var(--border); box-shadow:var(--fv-sh); overflow:visible; }
+.seg button{ border:0 !important; border-radius:8px; background:transparent; color:var(--muted); font-weight:600; padding:7px 13px; transition:background-color .15s ease, color .15s ease; }
+.seg button:hover{ background:var(--fv-hover); color:var(--fv-ink); }
+.seg button.on{ background:var(--accent); color:var(--on-accent); box-shadow:0 4px 12px -6px color-mix(in srgb, var(--accent) 80%, transparent); }
+.fx-tabs{ border-radius:11px; }
+.steps span.cur{ background:var(--accent); }
+
+/* ---------- formulaires ---------- */
+label.f > span{ color:color-mix(in srgb, var(--text) 72%, var(--accent)); font-weight:600; }
+input:not([type=checkbox]):not([type=radio]):not([type=color]), select, textarea{ border-radius:var(--fv-r-sm); background:var(--card); border-color:color-mix(in srgb, var(--accent) 10%, var(--border)); transition:border-color .15s ease, box-shadow .15s ease; }
+input:not([type=checkbox]):not([type=radio]):not([type=color]):hover, select:hover, textarea:hover{ border-color:color-mix(in srgb, var(--accent) 30%, var(--border)); }
+input:not([type=checkbox]):not([type=radio]):not([type=color]):focus, select:focus, textarea:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+td input:not([type=checkbox]):not([type=radio]), td select{ border-radius:7px; }
+
+/* ---------- boutons ---------- */
+.btn{ border-radius:var(--fv-r-sm); transition:background-color .15s ease, box-shadow .2s ease, border-color .15s ease, color .15s ease, filter .15s ease; }
+.btn:not(.secondary):not(.ghost):not(.warnb):not(.danger){ box-shadow:0 1px 2px rgba(11,42,91,.12), 0 6px 14px -10px color-mix(in srgb, var(--btn, var(--accent)) 90%, transparent); }
+.btn:not(.secondary):not(.ghost):not(.warnb):not(.danger):not(:disabled):hover{ filter:brightness(1.08) saturate(1.05); box-shadow:0 2px 4px rgba(11,42,91,.12), 0 10px 20px -10px color-mix(in srgb, var(--btn, var(--accent)) 95%, transparent); }
+.btn.secondary{ background:var(--card); }
+.btn.secondary:not(:disabled):hover{ border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); color:var(--fv-ink); background:color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.btn.ghost:not(:disabled):hover{ background:var(--accent-soft); }
+.btn.danger{ background:var(--danger); color:#fff; box-shadow:0 1px 2px rgba(0,0,0,.12); }          /* actions sensibles : couleurs conservées */
+.btn.danger:not(:disabled):hover{ filter:brightness(1.08); }
+
+/* ---------- étiquettes et alertes ---------- */
+.tag{ letter-spacing:.01em; }
+.alert{ border-radius:10px; border-left:3px solid color-mix(in srgb, currentColor 55%, transparent); padding:8px 12px; }
+#fnInfo .alert{ border-left:0; }
+
+/* ---------- fenêtres ---------- */
+.modal-back{ background:color-mix(in srgb, var(--menu, #0b2a5b) 42%, rgba(0,0,0,.2)); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
+.modal{ border-radius:16px; border-top:4px solid var(--accent2, #f28c28); box-shadow:0 30px 80px -24px rgba(11,42,91,.5); }
+.modal h3{ color:var(--fv-ink); }
+.comenu, .ux-pal, #bellPanel{ border-radius:14px; }
+.toast{ background:var(--menu, #0b2a5b); color:var(--on-menu, #fff); border-radius:10px; }
+.toast.err{ background:var(--danger); color:#fff; }
+
+/* ---------- divers ---------- */
+.drop{ border-radius:var(--fv-r); }
+.chain .ch.inv{ border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); }
+footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
+@media (prefers-reduced-motion:reduce){ .kpi, .ux-q, .btn, tbody tr{ transition:none; } .kpi:hover, .ux-q:hover{ transform:none; } }
+@media (max-width:700px){ .pagehead, .fv-hero{ padding:16px 16px 18px; border-radius:14px; } .ph-ic{ width:40px; height:40px; } .pagehead h1, .fv-hero h1{ font-size:1.3em; } }
+@media print{
+  body:not(.login){ background:#fff !important; }
+  .pagehead, .fv-hero, .kpi.main, .netbox{ background:none !important; color:#000 !important; box-shadow:none !important; }
+  .pagehead::after, .fv-hero::after, .ph-ic, .kpi::before{ display:none !important; }
+  .card, .kpi, .seg{ box-shadow:none !important; }
+}
 </style>
 <script id="fx-js">
 (()=>{
