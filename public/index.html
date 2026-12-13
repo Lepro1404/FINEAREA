@@ -1601,7 +1601,7 @@ function subscribeLive(){
       }
       finishLoad();
     }
-    saveLocal(); scheduleRender();
+    saveLocal(); scheduleRender(); cliSoundCheck();
   }, 120); };
   Store.unsubs.push(Store.root.onSnapshot(s=>{ if (!s.exists || s.metadata.hasPendingWrites || Sync.pend.has('m') || Sync.own.has(s.data()._rev)) return; RAW.meta = clone(s.data()); applyMeta(RAW.meta); liveDirty.add('meta'); refresh(); }, ()=>{}));
   COLLS.concat(BUCKETS.filter(b=>b!=='audit')).forEach(name=>{
@@ -6094,11 +6094,33 @@ function cliDups(co, d, selfId){ const n = cliNorm(d.nom+' '+d.prenoms), tel = S
 /* ---- A4 : notifications internes (aucune donnée médicale : type, référence de dossier, service, priorité) ---- */
 const CLI_EV = { patient_attente:'Nouveau patient en attente', prescription:'Nouvelle prescription à traiter', complement:'Complément de prescription', examen:'Nouvel examen demandé', resultat_saisi:'Résultat saisi — à valider', resultat_valide:'Résultat de laboratoire validé', resultat_retire:'Résultat en cours de rectification', ordonnance:'Nouvelle ordonnance', stock_faible:'Stock faible ou rupture', prestation:'Nouvelle prestation à facturer', paiement:'Paiement enregistré', facture_soldee:'Facture soldée', retour_facture:'Retour sur une délivrance déjà facturée — avoir à établir' };
 const CLI_SVC = { accueil:['Accueil','clinique_accueil'], medecin:['Service médical','clinique_medical'], laboratoire:['Laboratoire','clinique_labo'], pharmacie:['Pharmacie','clinique_pharma'], caisse:['Caisse','clinique_caisse'], compta:['Comptabilité','compta'] };
+/* ---- son à l’arrivée d’un patient en attente ----
+   Quand un autre poste (l’accueil) met un patient en attente, le médecin concerné entend un court carillon.
+   Seules les notifications « Nouveau patient en attente » visibles par ce compte déclenchent le son,
+   jamais celles créées sur ce poste. Le navigateur n’autorise le son qu’après un premier clic sur la page. */
+const CliSound = { seen:null, key:'', ctx:null, local:new Set() };
+function cliAudio(){ try{ const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; CliSound.ctx = CliSound.ctx || new AC(); if (CliSound.ctx.state === 'suspended') CliSound.ctx.resume(); return CliSound.ctx; }catch(e){ return null; } }
+document.addEventListener('pointerdown', ()=>{ if (!CliSound.ctx || CliSound.ctx.state === 'suspended') cliAudio(); }, { passive:true });
+function cliBeep(){
+  const ctx = cliAudio(); if (!ctx) return;
+  try{ [[880, 0], [660, 0.22], [880, 0.6], [660, 0.82]].forEach(([f, t])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = ctx.currentTime + t;
+    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.35, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.35);
+    o.connect(g); g.connect(ctx.destination); o.start(s); o.stop(s + 0.4); }); }catch(e){}
+}
+function cliSoundCheck(){
+  try{
+    const u = currentUser(), co = u && company(); if (!u || !co) { CliSound.seen = null; return; }
+    const key = u.id + '|' + co.id, ns = cliNotifs(co).filter(n=>n.service==='medecin' && n.type==='patient_attente' && !n.lu && !cliNotifDone(n));
+    if (!CliSound.seen || CliSound.key !== key){ CliSound.key = key; CliSound.seen = new Set(ns.map(n=>n.id)); return; }   // première lecture : pas de son pour l’existant
+    const fresh = ns.filter(n=>!CliSound.seen.has(n.id) && !CliSound.local.has(n.id)); ns.forEach(n=>CliSound.seen.add(n.id));
+    if (fresh.length && can('clinique_medical')) cliBeep();
+  }catch(e){}
+}
 function cliNotify(service, type, ref, prio='normale', extra){
   const co = company(), n = { id:uid(), companyId:co.id, service, type, ref, prio, ts:nowIso(), lu:null, ...(extra || {}) };
   /* un résultat de laboratoire ne concerne que le médecin prescripteur */
   if (service === 'medecin' && !n.dest && ['resultat_valide','resultat_retire'].includes(type)){ const o = S.labo.find(x=>x.companyId===co.id && x.numero===String(ref||'').split(' · ')[1]), k = o && S.consultations.find(c=>c.id===o.consultationId); if (k?.medecinId) n.dest = k.medecinId; else if (o?.medecin){ const u = S.users.find(x=>(x.nom||x.login)===o.medecin); if (u) n.dest = u.id; } }
-  S.notifications.push(n); Store.saveNotif(n);
+  CliSound.local.add(n.id); S.notifications.push(n); Store.saveNotif(n);
 }
 /* visibilité : un service ne voit que ses notifications ; laboratoire et pharmacie restent réservés à l’administrateur général jusqu’à leur module */
 const cliNotifs = co => S.notifications.filter(n=>n.companyId===co.id && (isAdminG(currentUser()) || cliIsAdmin(co.id) || (CLI_SVC[n.service]?.[1] && can(CLI_SVC[n.service][1]) && (!n.dest || n.dest === currentUser()?.id))));
