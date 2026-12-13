@@ -2000,6 +2000,22 @@ function fneCheck(num, ncc){
   return { ok:true };
 }
 const fneNccOf = (d, co) => TYPES[d.type]?.sens === 'V' ? co.ncc : (d.emetteur?.ncc || d.tiersNcc || tiersById(d.tiersId)?.ncc || '');
+/* TVA à plusieurs taux (FNE : TVA 18 %, TVAB 9 %, TVAC / TVAD 0 %) */
+function tvaRateOf(code){
+  const c = String(code||'').toUpperCase().replace(/\s/g,''); if (!c) return null;
+  const m = c.match(/(\d+(?:[.,]\d+)?)%/); if (m) return parseFloat(m[1].replace(',', '.'));
+  if (/^TVAB/.test(c)) return 9; if (/^TVA[CD]|^EXO|^EXON/.test(c)) return 0; if (/^TVAA?$|^TVA18/.test(c)) return 18;
+  if (/^\d+(?:[.,]\d+)?$/.test(c)) return parseFloat(c.replace(',', '.'));
+  return null;
+}
+function tvaDetailOf(d){
+  if (Array.isArray(d.tvaDetail) && d.tvaDetail.length) return d.tvaDetail;
+  const ls = (d.lignes||[]).filter(l=>+l.m); if (!ls.length) return null;
+  const rate = l => (l.tt !== null && l.tt !== undefined && l.tt !== '') ? +l.tt : tvaRateOf(l.tx);
+  if (!ls.some(l=>rate(l) !== null)) return null;
+  const g = {}; ls.forEach(l=>{ const r = rate(l) ?? (+d.tauxTva || 0); const x = g[r] || (g[r] = { code:'', taux:r, base:0, tva:0 }); x.base = round2(x.base + (+l.m)); });
+  return Object.values(g).map(x=>({ ...x, tva:round2(x.base * x.taux / 100) })).sort((a,b)=>b.taux - a.taux);
+}
 function computeEcritures(d, co){
   const alerts = []; const T = TYPES[d.type] || TYPES.achat;
   const ht = round2(d.ht), tva = round2(d.tva), autres = round2(d.autres), ttc = round2(d.ttc);
@@ -2038,6 +2054,9 @@ function computeEcritures(d, co){
     if (T.sens==='A' && f.vide) alerts.push({s:'info', m: tva && co.assujetti ? `Aucun n° FNE : sans facture normalisée électronique, la TVA de ${fmt(tva)} n’est pas déductible et la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).` : 'Aucun n° FNE : sans facture normalisée électronique, la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).'});
     else if (!f.vide && !f.ok) alerts.push({s:'info', m:f.msg});
   }
+  { const det = tvaDetailOf(d);
+    if (det && det.length > 1) alerts.push({s:'info', m:'Plusieurs taux de TVA : ' + det.map(x=>`${x.taux ? x.taux + ' %' : 'exonéré'} sur ${fmt(x.base)}`).join(', ') + '.'});
+    if (det && !d.emise && (+d.tva || det.some(x=>x.tva))){ const st = round2(det.reduce((a,x)=>a + x.tva, 0)); if (Math.abs(st - (+d.tva||0)) > Math.max(2, Math.abs(+d.tva||0) * .005)) alerts.push({s:'warn', m:`TVA par taux (${fmt(st)}) différente de la TVA totale lue (${fmt(+d.tva||0)}) : contrôlez la pièce.`}); } }
 
   const t = d.tiersId ? tiersById(d.tiersId) : null;
   const tAcc = tiersAccountFor(t, role, co);
@@ -2396,7 +2415,7 @@ function buildPrompt(co, text, hasImages){
 
 ÉTAPE 2 – "nature" d’après le titre : "facture", "avoir" (ou note de crédit), "note_debit", "proforma", "devis", "bon_livraison", "bon_commande", "recu" ou "autre". "fne" = true si la pièce porte le sticker ou le QR code de facture normalisée électronique (FNE) de la DGI ; "fne_numero" = son numéro FNE s’il est écrit, sinon "".
 
-ÉTAPE 3 – Montants de la pièce, en nombres simples (pas d’espace ni séparateur de milliers, point décimal) : HT total, taux et montant de TVA, "autres_taxes" (timbre, taxe spécifique… inclus dans le TTC mais hors TVA), TTC / net à payer. Vérifie que la somme des lignes = HT et que HT + TVA + autres = TTC ; si la pièce elle-même est incohérente ou illisible, dis-le dans "remarques". Si la TVA est absente, tva = 0.
+ÉTAPE 3 – Montants de la pièce, en nombres simples (pas d’espace ni séparateur de milliers, point décimal) : HT total, taux et montant de TVA, "autres_taxes" (timbre, taxe spécifique… inclus dans le TTC mais hors TVA), TTC / net à payer. Vérifie que la somme des lignes = HT et que HT + TVA + autres = TTC ; si la pièce elle-même est incohérente ou illisible, dis-le dans "remarques". Si la TVA est absente, tva = 0. Une facture normalisée (FNE) peut appliquer plusieurs taux selon les articles (code TVA = 18 %, TVAB = 9 %, TVAC ou TVAD = 0 %, exonéré) : donne le code dans "taxe" et le taux dans "taux_tva" de chaque ligne, et remplis "taxes" avec une entrée par taux (code, taux, base HT, montant de TVA) d’après le résumé de la facture ; "tva" = total de toutes les TVA ; "taux_tva" global = le taux unique, ou 0 s’il y en a plusieurs.
 
 ÉTAPE 4 – Aide au classement (sans modifier ce qui est écrit) : l’utilisateur tient la comptabilité de « ${co.nom} »${co.sigle?` (sigle ${co.sigle})`:''}${co.alias?`, aussi appelée ${co.alias}`:''}${co.ncc?`, NCC ${co.ncc}`:''}${co.rccm?`, RCCM ${co.rccm}`:''}. "sens_propose" = "vente" si cette entreprise est l’émetteur, "achat" si elle est le destinataire, "" si elle n’apparaît pas clairement.
 Propose aussi le compte SYSCOHADA le plus précis dans les deux cas : "compte_si_achat" (classe 6, ou classe 2 pour une immobilisation) et "compte_si_vente" (classe 7). Comptes habituels : ${comptes}.
@@ -2404,7 +2423,7 @@ Propose aussi le compte SYSCOHADA le plus précis dans les deux cas : "compte_si
 Dates au format AAAA-MM-JJ. "" si une information est absente. "payee" = true seulement si la pièce indique clairement qu’elle est réglée (acquittée, payée, reçu). "confiance" entre 0 et 1 selon la lisibilité.
 
 Réponds uniquement avec un objet JSON de cette forme :
-{"nature":"facture","titre":"FACTURE","numero":"","fne":false,"fne_numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"",""sens_propose":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","remise":"","montant_ht":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
+{"nature":"facture","titre":"FACTURE","numero":"","fne":false,"fne_numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"","sens_propose":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","taux_tva":0,"remise":"","montant_ht":0}],"taxes":[{"code":"","taux":0,"base":0,"montant":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
 ${text ? `\nTexte extrait de la pièce (lignes dans l’ordre de lecture) :\n"""\n${text.slice(0, 24000)}\n"""` : ''}`;
 }
 function heuristicParse(text, co){
@@ -2515,7 +2534,7 @@ function applyExtraction(d, r, co, mode, forced){
   d.echeance = isoDate(r.echeance) || '';
   d.reglement = str(r.mode_reglement); d.payee = r.payee === true;
   d.devise = str(r.devise).toUpperCase().replace(/F?CFA|FRANCS? CFA/,co.devise) || co.devise;
-  d.lignes = (Array.isArray(r.lignes) ? r.lignes : []).slice(0,80).map(l=>({ d:str(l.designation), ref:str(l.reference), u:str(l.unite), tx:str(l.taxe), rm:str(l.remise), q:parseAmount(l.quantite), pu:parseAmount(l.prix_unitaire), m:parseAmount(l.montant_ht) })).filter(l=>l.d || l.m);
+  d.lignes = (Array.isArray(r.lignes) ? r.lignes : []).slice(0,80).map(l=>({ d:str(l.designation), ref:str(l.reference), u:str(l.unite), tx:str(l.taxe), tt:parseAmount(l.taux_tva) || tvaRateOf(l.taxe), rm:str(l.remise), q:parseAmount(l.quantite), pu:parseAmount(l.prix_unitaire), m:parseAmount(l.montant_ht) })).filter(l=>l.d || l.m);
   { const col = [...new Set((Array.isArray(r.designations_colonne) && r.designations_colonne.length ? r.designations_colonne : d.lignes.map(l=>l.d)).map(x=>str(x)).filter(Boolean))];
     let des = col.join(' ; '); if (des.length > 300) des = des.slice(0, 297).replace(/\s+\S*$/, '') + '…';
     d.designation = des || str(r.designation); }
@@ -2523,6 +2542,9 @@ function applyExtraction(d, r, co, mode, forced){
   if (!ttc && ht) ttc = ht + tva + autres;
   if (!ht && ttc) ht = ttc - tva - autres;
   Object.assign(d, { ht:round2(ht), tva:round2(tva), autres:round2(autres), ttc:round2(ttc), tauxTva:parseAmount(r.taux_tva) });
+  { const tx = (Array.isArray(r.taxes) ? r.taxes : []).map(x=>({ code:str(x.code).toUpperCase(), taux:parseAmount(x.taux) || tvaRateOf(x.code) || 0, base:round2(parseAmount(x.base)), tva:round2(parseAmount(x.montant)) })).filter(x=>x.base || x.tva);
+    d.tvaDetail = tx.length ? tx : null;
+    const det = tvaDetailOf(d); if (det && det.length > 1) d.tauxTva = 0; else if (det && det.length === 1 && !d.tauxTva) d.tauxTva = det[0].taux || 0; }
   d.compteIaA = str(r.compte_si_achat).replace(/\s/g,''); d.compteIaV = str(r.compte_si_vente).replace(/\s/g,'');
   d.compteIaLibelleA = str(r.libelle_si_achat); d.compteIaLibelleV = str(r.libelle_si_vente);
   const sl = d.lignes.reduce((s,l)=>s+l.m,0), fm = n => Math.round(n).toLocaleString('fr-FR');
@@ -4151,6 +4173,19 @@ function lettrage(co){
   });
   return map;
 }
+function tvaParTaux(co, from, to){
+  const g = { V:{}, A:{} };
+  invoicesOf(co).filter(i=>!isCancelled(i) && (!from || i.date >= from) && (!to || i.date <= to)).forEach(i=>{
+    const T = TYPES[i.type]; if (!T) return; const s = T.inv ? -1 : 1;
+    const det = tvaDetailOf(i) || [{ taux:+i.tauxTva || (i.ht ? Math.round((+i.tva||0) / i.ht * 1000) / 10 : 0), base:+i.ht||0, tva:+i.tva||0 }];
+    det.forEach(x=>{ const k = String(+x.taux || 0); const y = g[T.sens][k] || (g[T.sens][k] = { base:0, tva:0, n:0 }); y.base += s * (+x.base||0); y.tva += s * (+x.tva||0); y.n++; });
+  });
+  const tbl = (t, m) => { const ks = Object.keys(m).sort((a,b)=>b-a); const tb = ks.reduce((a,k)=>a + m[k].base, 0), tt = ks.reduce((a,k)=>a + m[k].tva, 0);
+    return `<h3>${t}</h3><div class="tablewrap"><table><thead><tr><th>Taux</th><th class="n">Base HT</th><th class="n">TVA</th><th class="n">Pièces</th></tr></thead><tbody>
+      ${ks.map(k=>`<tr><td>${+k ? k + ' %' : 'Exonéré ou 0 %'}</td><td class="n">${fmt(round2(m[k].base))}</td><td class="n">${fmt(round2(m[k].tva))}</td><td class="n">${m[k].n}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune facture.</td></tr>'}
+      ${ks.length > 1 ? `<tr><td><strong>Total</strong></td><td class="n"><strong>${fmt(round2(tb))}</strong></td><td class="n"><strong>${fmt(round2(tt))}</strong></td><td></td></tr>` : ''}</tbody></table></div>`; };
+  return `<section class="card"><h2>Base et TVA par taux</h2><p class="lead">D’après les factures validées de la période (avoirs déduits). Utile pour remplir la déclaration : 18 %, 9 % et opérations à 0 % ou exonérées.</p>${tbl('Ventes', g.V)}${tbl('Achats', g.A)}</section>`;
+}
 function pgRapports(){
   const co = company(), sub = UI.sub.rapports || 'etats';
   const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
@@ -4193,7 +4228,7 @@ function pgRapports(){
     const m = {}; lines.forEach(({r,l})=>{ if (r.kind === 'an') return; const k = (r.date||'').slice(0,7); const x = m[k] || (m[k] = {c:0,d:0}); if (coll.includes(l.compte)) x.c += l.credit - l.debit; if (ded.includes(l.compte)) x.d += l.debit - l.credit; });
     body = period + `<section class="card"><h2>TVA par mois</h2><p class="lead">TVA facturée moins TVA récupérable, d’après les écritures validées. À rapprocher de votre déclaration.</p><div class="tablewrap"><table><thead><tr><th>Mois</th><th class="n">TVA facturée</th><th class="n">TVA récupérable</th><th class="n">TVA due</th><th class="n">Crédit de TVA</th></tr></thead><tbody>
       ${Object.keys(m).sort().map(k=>{ const x = m[k], due = x.c - x.d; return `<tr><td>${k.split('-').reverse().join('/')}</td><td class="n">${fmt(x.c)}</td><td class="n">${fmt(x.d)}</td><td class="n">${due>0?fmt(due):''}</td><td class="n">${due<0?fmt(-due):''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucune TVA.</td></tr>'}
-      </tbody></table></div></section>`;
+      </tbody></table></div></section>` + tvaParTaux(co, f.from, f.to);
   } else {
     body = `<section class="card"><h2>Exports</h2><p class="lead">Fichiers CSV lisibles directement dans Excel.</p><div class="row">
       <button class="btn secondary" data-act="csv-journal">Journal des écritures</button><button class="btn secondary" data-act="csv-caisse">Registre de caisse</button>
