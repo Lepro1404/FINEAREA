@@ -380,6 +380,76 @@ label.busy{ opacity:.6; pointer-events:none; }
   .itv-photos{ grid-template-columns:repeat(3, 1fr); }
   .itv-week{ grid-template-columns:1fr; }
 }
+
+/* ---------- messagerie interne ---------- */
+.msg-wrap{ display:grid; grid-template-columns:minmax(260px,330px) minmax(0,1fr); gap:var(--gap,14px); height:calc(100vh - 150px); height:calc(100dvh - 150px); min-height:420px; }
+.msg-wrap .card{ margin:0; padding:0; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.msg-side-h{ display:flex; align-items:center; gap:8px; padding:14px 14px 8px; }
+.msg-side-h h1{ flex:1; margin:0; font-size:1.25em; }
+#msgQ{ margin:0 14px 8px; width:calc(100% - 28px); }
+.msg-list, .msg-pick{ overflow-y:auto; flex:1; min-height:0; padding:0 6px 10px; }
+.msg-pick{ max-height:60vh; padding:0; margin-top:8px; }
+.msg-sec{ font-size:.78em; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted,#667); padding:10px 8px 4px; }
+.msg-it{ display:flex; gap:10px; align-items:center; width:100%; text-align:left; background:transparent; border:0; border-radius:10px; padding:8px; cursor:pointer; color:inherit; font:inherit; }
+.msg-it:hover{ background:color-mix(in srgb, currentColor 7%, transparent); }
+.msg-it.on{ background:color-mix(in srgb, var(--accent,#1f4e8c) 14%, transparent); }
+.msg-it[hidden]{ display:none; }
+.msg-it-b{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.msg-it-t, .msg-it-s{ display:flex; gap:6px; align-items:baseline; min-width:0; }
+.msg-it-t strong{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.msg-it-t small{ color:var(--muted,#667); font-size:.78em; flex:none; }
+.msg-it-s span:first-child{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted,#667); font-size:.88em; }
+.msg-it.un .msg-it-s span:first-child{ color:inherit; font-weight:600; }
+.msg-it .count{ flex:none; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:#dc2626; color:#fff; font-size:.75em; font-weight:700; line-height:20px; text-align:center; }
+.msg-av{ flex:none; width:38px; height:38px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:color-mix(in srgb, var(--accent,#1f4e8c) 18%, transparent); font-weight:700; font-size:.85em; }
+.msg-av.grp{ background:color-mix(in srgb, #f28c28 22%, transparent); }
+.msg-av svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; }
+.msg-pad{ padding:10px; }
+.msg-h{ display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--border); }
+.msg-h-t{ flex:1; min-width:0; display:flex; flex-direction:column; }
+.msg-h-t strong, .msg-h-t small{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.msg-h-t small{ color:var(--muted,#667); }
+.msg-back{ display:none; }
+.msg-thread{ flex:1; min-height:0; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:4px; background:color-mix(in srgb, currentColor 3%, transparent); }
+.msg-day{ text-align:center; margin:10px 0 4px; font-size:.8em; color:var(--muted,#667); }
+.msg-day span{ background:var(--card,#fff); padding:3px 10px; border-radius:10px; }
+.msg-b{ display:flex; flex-direction:column; max-width:78%; }
+.msg-b.me{ align-self:flex-end; align-items:flex-end; }
+.msg-b.them{ align-self:flex-start; }
+.msg-who{ font-size:.78em; font-weight:600; color:var(--muted,#667); margin:6px 0 2px 8px; }
+.msg-bb{ padding:7px 11px 5px; border-radius:14px; background:var(--card,#fff); box-shadow:0 1px 2px rgba(0,0,0,.08); overflow-wrap:anywhere; max-width:100%; }
+.msg-b.me .msg-bb{ background:color-mix(in srgb, var(--accent,#1f4e8c) 16%, var(--card,#fff)); }
+.msg-tx{ white-space:normal; line-height:1.4; }
+.msg-meta{ font-size:.72em; color:var(--muted,#667); text-align:right; margin-top:2px; }
+.msg-lu{ color:#0f7b4a; font-weight:600; }
+.msg-img{ display:block; padding:0; border:0; background:none; cursor:zoom-in; margin:2px 0 4px; }
+.msg-img img{ display:block; max-width:min(260px,60vw); max-height:260px; min-width:80px; min-height:60px; border-radius:10px; object-fit:cover; background:color-mix(in srgb, currentColor 8%, transparent); }
+.msg-img.bad img{ min-height:30px; }
+.msg-pdf{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:transparent; color:inherit; font:inherit; cursor:pointer; margin:2px 0 4px; max-width:260px; text-align:left; }
+.msg-pdf span{ font-weight:600; overflow-wrap:anywhere; }
+.msg-pdf small{ color:var(--muted,#667); }
+.msg-comp{ border-top:1px solid var(--border); padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px)); }
+.msg-row{ display:flex; gap:8px; align-items:flex-end; }
+.msg-row textarea{ flex:1; min-width:0; resize:none; min-height:40px; max-height:160px; line-height:1.35; padding:9px 11px; }
+.msg-clip{ flex:none; cursor:pointer; font-size:1.15em; padding:0 10px; height:40px; display:inline-flex; align-items:center; }
+.msg-row .btn{ flex:none; height:40px; }
+.msg-att{ display:flex; align-items:center; gap:6px; margin-bottom:6px; font-size:.9em; }
+.msg-att span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.msg-empty{ margin:auto; text-align:center; padding:24px; max-width:420px; }
+.msg-empty svg{ width:46px; height:46px; fill:none; stroke:currentColor; stroke-width:1.5; opacity:.5; }
+.toast.msg-toast{ pointer-events:auto; padding:0; }
+.msg-toast button{ display:flex; flex-direction:column; gap:2px; text-align:left; background:none; border:0; color:inherit; font:inherit; padding:10px 14px; cursor:pointer; }
+.msg-toast span{ opacity:.8; font-size:.88em; }
+.tb-msg[hidden]{ display:none; }
+@media (max-width:760px){
+  .msg-wrap{ grid-template-columns:minmax(0,1fr); height:calc(100vh - 118px); height:calc(100dvh - 118px); min-height:360px; }
+  .msg-wrap.has-conv .msg-side{ display:none; }
+  .msg-wrap:not(.has-conv) .msg-main{ display:none; }
+  .msg-back{ display:inline-flex; }
+  .msg-b{ max-width:88%; }
+  .msg-h{ padding:8px 10px; gap:8px; }
+  .msg-h .msg-av{ display:none; }
+}
 </style>
 </head>
 <body>
@@ -391,7 +461,7 @@ label.busy{ opacity:.6; pointer-events:none; }
   </aside>
   <div class="navback" data-act="nav-close"></div>
   <div class="content">
-    <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><span class="tb-user" id="topUser"></span></div>
+    <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell tb-msg" id="msgBtn" type="button" data-act="go" data-r="messagerie" aria-label="Messagerie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="tb-badge" id="msgBadge" hidden></span></button><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><span class="tb-user" id="topUser"></span></div>
     <main id="main"><div class="empty">Chargement de vos données…</div></main>
     <footer>Écritures établies selon le SYSCOHADA révisé. Toute écriture validée est scellée : elle ne se corrige que par une écriture d’annulation (extourne).</footer>
   </div>
@@ -495,8 +565,10 @@ label.busy{ opacity:.6; pointer-events:none; }
     S.polling = true;
     try{
       const since = S.base === null ? S.seq : S.base;
-      const j = await api('GET', `/api/changes?since=${since}`);
+      const mco = window.FNMSG && window.FNMSG.co;
+      const j = await api('GET', `/api/changes?since=${since}${mco ? '&mco=' + enc(mco) : ''}`);
       S.base = j.seq;
+      if (mco && typeof j.msg === 'number' && typeof window.FNMSG.onTick === 'function'){ try{ window.FNMSG.onTick(mco, j.msg); }catch(e){} }
       const paths = new Set(j.paths || []), parents = new Set(j.parents || []);
       for (const l of [...S.listeners]){
         if (j.reset || (l.kind === 'doc' ? paths.has(l.path) : parents.has(l.path))){ try{ await l.run(); }catch(e){ l.onErr && l.onErr(e); } }
@@ -513,6 +585,21 @@ label.busy{ opacity:.6; pointer-events:none; }
     batchImport: async (writes, onlyIfEmpty) => { for (let i = 0; i < writes.length; i += 400) await api('POST', '/api/batch', { writes:writes.slice(i, i + 400), onlyIfEmpty: onlyIfEmpty && i === 0 }); } };
   const USER = { id: async () => null, isOwner: async () => false };
   const ASSETS = { upload: async file => api('POST', '/api/assets', file, true), delete: async id => api('DELETE', '/api/assets/' + enc(id)) };
+  /* messagerie interne : routes /api/msg/… (contrôle d’accès fait par le serveur) */
+  window.FNMSG = { co:null, onTick:null,
+    state: co => api('GET', `/api/msg/state?co=${enc(co)}`),
+    list: (co, conv, before) => api('GET', `/api/msg/list?co=${enc(co)}&conv=${enc(conv)}${before ? '&before=' + before : ''}`),
+    poll: (co, since) => api('GET', `/api/msg/poll?co=${enc(co)}&since=${since || 0}`),
+    send: b => api('POST', '/api/msg/send', b),
+    read: b => api('POST', '/api/msg/read', b),
+    groups: b => api('POST', '/api/msg/groups', b),
+    upload: (co, conv, type, encd, blob) => api('POST', `/api/msg/file?co=${enc(co)}&conv=${enc(conv)}&type=${enc(type)}&enc=${encd ? 1 : 0}`, blob, true),
+    file: async (co, id) => {
+      let r; try{ r = await fetch(`/api/msg/file?co=${enc(co)}&id=${enc(id)}`, { cache:'no-store', credentials:'same-origin' }); }catch(e){ throw ERR('unavailable', 'Serveur FINAREA injoignable : vérifiez la connexion.'); }
+      if (!r.ok){ let j = null; try{ j = await r.json(); }catch(e){} throw ERR('not_found', (j && j.error && j.error.message) || 'Pièce jointe introuvable.'); }
+      return new Uint8Array(await r.arrayBuffer());
+    },
+    kick: () => { if (S.listeners.size) schedule(60); } };
   window.finBridge = { __finareaServer:true, use: async name => {
     const s = await probe;
     if (name === 'db' || name === 'user' || name === 'assets'){
@@ -911,6 +998,7 @@ function can(perm, cid){
   if (perm === 'dept_resp') return !!cid && canCompany(cid) && pzIsResp(companyById(cid), u.id);
   if (perm === 'entreprises') return isAdminG(u);
   if (perm === 'notifications') return !!cid && canCompany(cid);
+  if (perm === 'messagerie') return !u.mustSetup && msgOn(cid);                // personnel de l’entreprise, pas le compte de l’éditeur
   if (perm === 'maintenance') return isAdminG(u);
   if (perm === 'cl_dossiers') return can('clinique_voir', cid) && (cliIsAdmin(cid) || can('clinique_accueil', cid) || can('clinique_medical', cid) || !['clinique_labo','clinique_pharma','clinique_caisse'].some(p=>can(p, cid)));                     // rôle global uniquement : jamais un administrateur d’entreprise
   if (perm === 'paie_params') return can('parametres', cid) && can('paie_voir', cid);
@@ -2751,6 +2839,7 @@ function applyTheme(){
    ===================================================================== */
 const IC = {
   bell:'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 19a2 2 0 0 0 4 0',
+  chat:'M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z',
   home:'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   upload:'M12 16V4M7 9l5-5 5 5M4 20h16',
   list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
@@ -2776,6 +2865,7 @@ const lockTag = () => `<span class="lock">${icon('lock')}Validé · verrouillé<
 const NAV = [   // espaces de travail : opérations courantes d’abord, rapports et paramètres à part
   {r:'dashboard', t:'Tableau de bord', i:'home', p:'dashboard'},
   {r:'notifications', t:'Notifications', i:'bell', p:'notifications'},
+  {r:'messagerie', t:'Messagerie', i:'chat', p:'messagerie'},
   {g:'Clinique'},
   {r:'clinique', t:'Tableau de bord clinique', i:'chart', p:'clinique_voir'},
   {r:'cl_patients', t:'Patients', i:'id', p:'cl_dossiers'},
@@ -2857,7 +2947,7 @@ function renderShell(){
   const late = invoicesOf(co).filter(i=>payInfo(i, co).statut==='retard').length;
   try{ alertScan(co); }catch(e){}
   const nfUnread = (()=>{ try{ const u = currentUser(); return alertListFor(co, u, { resolved:false }).filter(a=>!alertSeenBy(a, u)).length + cliNotifs(co).filter(n=>!n.lu).length; }catch(e){ return 0; } })();
-  const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length, ...itvBadge(co) };
+  const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length, ...itvBadge(co), messagerie:MSG.co === co.id ? msgUnreadTotal() : 0 };
   $('#nav').innerHTML = navHtml(badge);
   const chain = verifyChain(co);
   $('#sideFoot').innerHTML = `
@@ -2867,7 +2957,7 @@ function renderShell(){
     <div>${chain.ok ? `${chain.count} pièce(s) scellée(s), intégrité vérifiée` : '<strong>Alerte d’intégrité</strong>'}</div>
  ${S.securite.loginActif && u && !u.implicit ? '<button class="coswitch" data-act="pz-me" style="margin-top:6px;justify-content:flex-start;gap:8px">👤 Mon compte</button>' : ''}<button class="coswitch" data-info="aide" style="margin-top:6px;justify-content:flex-start;gap:8px">❓ Aide et support</button>
     ${S.securite.loginActif ? `<button class="coswitch" data-act="logout" style="margin-top:6px;justify-content:flex-start;gap:8px">${icon('logout').replace('<svg','<svg style="width:18px;height:18px;flex:none"')} Se déconnecter</button><button class="coswitch" data-act="logout-all" style="justify-content:flex-start;gap:8px;font-size:.85em">Déconnecter tous mes appareils</button>` : ''}`;
-  $('#topTitle').textContent = co.nom; bellSync(co);
+  $('#topTitle').textContent = co.nom; bellSync(co); msgSyncCo();
   if (UI.session && Vault.priv && SESS.k !== Vault.priv){ SESS.k = Vault.priv; sessSync(); }
   $('#app').classList.toggle('navopen', !!UI.navOpen);
 }
@@ -2901,9 +2991,10 @@ function render(){
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
     itv:pgItv, itv_mes:pgItvMes, itv_demandes:pgItvDemandes, itv_planning:pgItvPlanning, itv_commandes:pgItvCommandes, itv_livraisons:pgItvLivraisons, itv_contrats:pgItvContrats, itv_equip:pgItvEquip, itv_fiche:pgItvFiche,
-    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne };
+    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne, messagerie:pgMessagerie };
   $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? pageTabs() + (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
   if (UI.route === 'factures'){ renderImportStatus(); bindDrop(); }
+  if (UI.route === 'messagerie') setTimeout(()=>msgAfterRender(true), 0);
   $('#dls').innerHTML = datalists();
   UI.pendingRender = false;
 }
@@ -11613,6 +11704,7 @@ document.addEventListener('change', async e=>{
 const MENU = [
   { t:'Tableau de bord', i:'home', rs:[['dashboard','Tableau de bord']] },
   { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
+  { t:'Messagerie', i:'chat', b:['messagerie'], rs:[['messagerie','Messagerie']] },
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
   { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation'],['fne','FNE']] },
   { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques'],['rappro','Rapprochement bancaire']] },
@@ -12023,6 +12115,460 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape'){ const m = $('.modal-back'); if (m && !m.querySelector('#bonBody')) { m.remove(); if (UI.pendingRender) render(); } $('.comenu')?.remove(); if (UI.navOpen){ UI.navOpen = false; renderShell(); } }
 });
 window.addEventListener('pagehide', ()=>{ clearTimeout(Store.localTimer); saveLocal(); });
+
+/* =====================================================================
+   30 bis. MESSAGERIE INTERNE
+   Messages privés entre collègues d’une même entreprise et conversations
+   de groupe par département. Le serveur décide de qui lit quoi (routes
+   /api/msg/…) ; ici on affiche, on chiffre et on prévient.
+   • Texte et pièces jointes chiffrés avec la clé de l’entreprise quand le
+     cloisonnement chiffré est actif : la base ne garde que des données
+     illisibles, même pour l’éditeur de la plateforme.
+   • Les départements (fiche entreprise chiffrée) sont recopiés côté serveur
+     par l’administrateur de l’entreprise : identifiants des membres seulement.
+   • Son, badge et notification du navigateur à l’arrivée d’un message.
+   ===================================================================== */
+const MSG = { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0,
+  loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false,
+  rosterAt:0, rosterBusy:false, asked:false, q:'', got:new Set() };
+const MSG_TEXT_MAX = 4000, MSG_PDF_MAX = 3 * 1024 * 1024;
+function msgOn(cid){
+  const u = currentUser();
+  return !!(cid && window.FNMSG && Store.mode === 'db' && u && !u.implicit && !isAdminG(u) && accessOf(u, cid) && canCompany(cid));
+}
+function msgReset(){
+  MSG.urls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch(e){} });
+  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set() });
+}
+/* appelée à chaque affichage : choisit l’entreprise suivie par la synchronisation */
+function msgSyncCo(){
+  if (!window.FNMSG) return;
+  const cid = S.currentCompany, u = currentUser(), on = msgOn(cid);
+  window.FNMSG.co = on ? cid : null;
+  window.FNMSG.onTick = msgTick;
+  if (!on){ if (MSG.co) msgReset(); msgBadges(); return; }
+  if (MSG.co !== cid || MSG.user !== u.id){ msgReset(); MSG.co = cid; MSG.user = u.id; msgLoad(); }
+  msgBadges();
+}
+const msgDm = (a, b) => 'u:' + [a, b].sort().join('|');
+const msgPeer = conv => { if (!conv || !conv.startsWith('u:')) return null; const [a, b] = conv.slice(2).split('|'); return a === MSG.me ? b : a; };
+const msgDeptOf = conv => conv && conv.startsWith('d:') ? conv.slice(2) : null;
+const msgPerson = id => MSG.people.find(p=>p.id===id);
+function msgName(id){ if (id === MSG.me) return 'Vous'; const p = msgPerson(id); return p ? p.nom : 'Ancien collègue'; }
+function msgDeptName(id){ const d = ((company() || {}).departements || []).find(x=>x.id===id); return d ? d.nom : 'Département'; }
+function msgPersonSub(id){
+  const p = msgPerson(id), co = company(); if (!p) return 'Ne fait plus partie de l’entreprise';
+  const ds = co ? pzUserDepts(co, id).map(d=>d.nom) : [];
+  return [ROLE_NAMES[(co?.acces?.[id] || {}).role] || ROLE_NAMES[p.role] || '', ds.join(', ')].filter(Boolean).join(' · ');
+}
+function msgTitle(conv){ const d = msgDeptOf(conv); return d ? msgDeptName(d) : msgName(msgPeer(conv)); }
+const msgGroup = conv => MSG.groups.find(g=>'d:' + g.id === conv);
+/* une conversation « me concerne » (badge, son, notification) : privée, ou département dont je suis membre */
+const msgMine = conv => conv.startsWith('u:') || !!msgGroup(conv)?.member;
+function msgUnreadTotal(){ let n = 0; MSG.convs.forEach(c=>{ if (msgMine(c.conv)) n += c.unread || 0; }); return n; }
+
+/* ---------- chiffrement ---------- */
+async function msgSeal(obj){
+  const cid = MSG.co;
+  if (Vault.keys[cid]) return { body: await Vault.seal(cid, obj), enc:true };
+  if (Vault.on) throw new Error('La clé de chiffrement de cette entreprise n’est pas disponible pour votre compte.');
+  return { body: JSON.stringify(obj), enc:false };
+}
+async function msgOpen(m){
+  if (MSG.dec.has(m.id)) return MSG.dec.get(m.id);
+  let o = null;
+  try{ o = m.enc ? await Vault.open(MSG.co, m.body) : JSON.parse(m.body); }catch(e){ o = null; }
+  const v = o && typeof o === 'object' ? { t: typeof o.t === 'string' ? o.t : '', f: o.f && typeof o.f === 'object' ? { name:String(o.f.name || 'fichier'), type:String(o.f.type || ''), size:+o.f.size || 0 } : null } : { t:null, f:null, bad:true };
+  MSG.dec.set(m.id, v); return v;
+}
+async function msgFileUrl(m){
+  const f = m.file; if (!f) return null;
+  if (MSG.urls.has(f.id)) return MSG.urls.get(f.id);
+  const d = await msgOpen(m);
+  let bytes = await window.FNMSG.file(MSG.co, f.id);
+  if (m.enc){ const k = Vault.keys[MSG.co]; if (!k) throw new Error('Clé de l’entreprise indisponible.'); bytes = await Vault.aesDec(k, Vault.b64(bytes)); }
+  const url = URL.createObjectURL(new Blob([bytes], { type:(d.f && d.f.type) || f.type || 'application/octet-stream' }));
+  MSG.urls.set(f.id, url); return url;
+}
+
+/* ---------- chargement et synchronisation ---------- */
+async function msgLoad(){
+  const cid = MSG.co, uid0 = MSG.user;
+  const p = MSG.loading = (async ()=>{
+    try{
+      const j = await window.FNMSG.state(cid);
+      if (MSG.co !== cid || MSG.user !== uid0) return;
+      MSG.me = j.me; MSG.admin = !!j.admin; MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
+      MSG.convs = new Map((j.convs || []).map(c=>[c.conv, c])); MSG.convs.forEach(c=>MSG.got.add(c.last.id));
+      MSG.reads = new Map(); (j.reads || []).forEach(r=>msgSetRead(r));
+      MSG.max = Math.max(MSG.max, +j.max || 0);
+      await Promise.all([...MSG.convs.values()].map(c=>msgOpen(c.last)));
+      MSG.loaded = true; MSG.err = '';
+      msgRosterCheck();
+    }catch(e){ if (MSG.co === cid) { MSG.err = e.message || 'Messagerie indisponible.'; MSG.loaded = true; } }
+    finally{ if (MSG.loading === p) MSG.loading = null; }
+    msgBadges(); msgRefresh(true);
+  })();
+  return p;
+}
+function msgSetRead(r){ let m = MSG.reads.get(r.conv); if (!m) MSG.reads.set(r.conv, m = new Map()); m.set(r.user, Math.max(m.get(r.user) || 0, +r.last || 0)); }
+function msgTick(cid, max){
+  if (cid !== MSG.co || !MSG.loaded || MSG.loading) return;
+  msgRosterCheck();
+  if (max > MSG.max) msgPoll();
+}
+async function msgPoll(){
+  if (MSG.polling) return; MSG.polling = true;
+  const cid = MSG.co;
+  try{
+    for (let i = 0; i < 10; i++){
+      const j = await window.FNMSG.poll(cid, MSG.max); if (MSG.co !== cid) return;
+      const fresh = [];
+      for (const m of j.messages || []){
+        if (!MSG.convs.has(m.conv) && m.conv.startsWith('d:') && !msgGroup(m.conv)){ await msgLoad(); return; }   // département ajouté entre-temps
+        await msgOpen(m); if (msgAdd(m) && m.sender !== MSG.me) fresh.push(m);
+      }
+      (j.reads || []).forEach(r=>{ msgSetRead(r); if (r.user === MSG.me){ const c = MSG.convs.get(r.conv); if (c && r.last >= (c.last?.id || 0)) c.unread = 0; } });
+      MSG.max = Math.max(MSG.max, +j.max || 0, ...(j.messages || []).map(m=>m.id), ...(j.reads || []).map(r=>r.seq));
+      if (fresh.length) msgAlert(fresh);
+      if (!j.more) break;
+    }
+  }catch(e){}
+  finally{ MSG.polling = false; }
+  msgBadges(); msgRefresh(); msgMarkRead();
+}
+function msgAdd(m){
+  const t0 = MSG.thread; if (t0 && t0.conv === m.conv && !t0.list.some(x=>x.id === m.id)){ t0.list.push(m); t0.list.sort((a, b)=>a.id - b.id); }
+  if (MSG.got.has(m.id)) return false; MSG.got.add(m.id);
+  const c = MSG.convs.get(m.conv) || { conv:m.conv, unread:0 };
+  if (!c.last || m.id >= c.last.id) c.last = m;
+  if (m.sender !== MSG.me && !(MSG.open === m.conv && msgVisible())) c.unread = (c.unread || 0) + 1;
+  if (m.sender === MSG.me) c.unread = 0;
+  MSG.convs.set(m.conv, c);
+  return true;
+}
+const msgVisible = () => UI.route === 'messagerie' && !document.hidden && (!document.hasFocus || document.hasFocus());
+/* son, notification du navigateur et petit message à l’écran */
+function msgAlert(list){
+  const mine = list.filter(m=>msgMine(m.conv) && !(m.conv === MSG.open && msgVisible()));
+  if (!mine.length) return;
+  msgBeep();
+  const last = mine[mine.length - 1], who = msgName(last.sender), where = msgDeptOf(last.conv) ? ` (${msgDeptName(msgDeptOf(last.conv))})` : '';
+  try{
+    if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || (document.hasFocus && !document.hasFocus()))){
+      const n = new Notification(`Message de ${who}${where}`, { body: mine.length > 1 ? `${mine.length} nouveaux messages · Finarea` : 'Finarea · Messagerie', tag:'fnmsg-' + last.conv });
+      n.onclick = ()=>{ try{ window.focus(); n.close(); }catch(e){} msgGo(last.conv); };
+    }
+  }catch(e){}
+  if (UI.route !== 'messagerie' && !document.hidden){
+    const t = document.createElement('div'); t.className = 'toast msg-toast';
+    t.innerHTML = `<button type="button" data-act="msg-go" data-conv="${esc(last.conv)}"><strong>Message de ${esc(who)}${esc(where)}</strong><span>Ouvrir la messagerie</span></button>`;
+    $('#toasts').appendChild(t); setTimeout(()=>t.remove(), 7000);
+  }
+}
+function msgBeep(){
+  const ctx = cliAudio(); if (!ctx) return;
+  try{ [[988, 0], [1319, 0.13]].forEach(([f, t])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = ctx.currentTime + t;
+    o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.25, s + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.28);
+    o.connect(g); g.connect(ctx.destination); o.start(s); o.stop(s + 0.3); }); }catch(e){}
+}
+function msgAskNotif(){
+  try{
+    if (MSG.asked || !('Notification' in window) || Notification.permission !== 'default' || !MSG.loaded || MSG.err) return;
+    MSG.asked = true; const r = Notification.requestPermission(); if (r && r.catch) r.catch(()=>{});
+  }catch(e){}
+}
+document.addEventListener('pointerdown', ()=>{ if (MSG.co) msgAskNotif(); }, { passive:true });
+function msgBadges(){
+  const n = MSG.co ? msgUnreadTotal() : 0, btn = document.getElementById('msgBtn'), bd = document.getElementById('msgBadge');
+  if (btn){ btn.hidden = !MSG.co || document.body.classList.contains('login'); btn.setAttribute('aria-label', n ? `Messagerie : ${n} message${n>1?'s':''} non lu${n>1?'s':''}` : 'Messagerie'); }
+  if (bd){ bd.hidden = !n; bd.textContent = n > 99 ? '99+' : n; }
+  const nav = $('#nav [data-r="messagerie"]');
+  if (nav){ let c = nav.querySelector('.count'); if (n && !c){ c = document.createElement('span'); c.className = 'count'; nav.appendChild(c); } if (c){ if (n) c.textContent = n; else c.remove(); } }
+}
+/* départements → serveur (administrateur de l’entreprise uniquement, dès qu’ils changent) */
+function msgRosterLocal(){
+  const co = company(); if (!co) return [];
+  const ok = new Set([MSG.me, ...MSG.people.map(p=>p.id)]);
+  return pzDepts(co).filter(d=>/^[A-Za-z0-9_.:@-]{1,120}$/.test(String(d.id || '')))
+    .map(d=>({ id:d.id, members:[...new Set([...Object.keys(d.membres || {}), d.responsableId].filter(x=>x && ok.has(x)))].sort() }))
+    .sort((a, b)=>a.id < b.id ? -1 : 1);
+}
+async function msgRosterCheck(){
+  if (!MSG.admin || !MSG.roster || MSG.rosterBusy || Date.now() - MSG.rosterAt < 3000) return;
+  const local = msgRosterLocal(), norm2 = r => JSON.stringify([...r].map(g=>({ id:g.id, members:[...g.members].sort() })).sort((a, b)=>a.id < b.id ? -1 : 1));
+  if (norm2(local) === norm2(MSG.roster)) return;
+  MSG.rosterBusy = true; MSG.rosterAt = Date.now();
+  try{ const j = await window.FNMSG.groups({ co:MSG.co, groups:local }); MSG.roster = j.roster; await msgLoad(); }
+  catch(e){ MSG.rosterAt = Date.now() + 60000; }
+  finally{ MSG.rosterBusy = false; }
+}
+async function msgMarkRead(){
+  const conv = MSG.open, t = MSG.thread; if (!conv || !t || t.conv !== conv || !msgVisible() || !t.list.length) return;
+  const last = t.list[t.list.length - 1].id, c = MSG.convs.get(conv);
+  const mine = (MSG.reads.get(conv) || new Map()).get(MSG.me) || 0;
+  if (c) c.unread = 0;
+  if (last > mine && !t.list.every(m=>m.sender === MSG.me && m.id > mine)){
+    msgSetRead({ conv, user:MSG.me, last }); msgBadges();
+    try{ await window.FNMSG.read({ co:MSG.co, conv, last }); }catch(e){}
+  } else msgBadges();
+}
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) { msgMarkRead(); if (MSG.co) window.FNMSG?.kick(); } });
+window.addEventListener('focus', ()=>msgMarkRead());
+
+/* ---------- ouverture d’une conversation ---------- */
+function msgGo(conv){ UI.route = 'messagerie'; UI.navOpen = false; render(); msgOpenConv(conv); }
+async function msgOpenConv(conv){
+  MSG.open = conv; MSG.attach = null;
+  if (!MSG.thread || MSG.thread.conv !== conv) MSG.thread = { conv, list:[], more:false, loading:true };
+  msgRefresh(true);
+  try{
+    const j = await window.FNMSG.list(MSG.co, conv);
+    if (MSG.open !== conv) return;
+    await Promise.all((j.messages || []).map(msgOpen));
+    const keep = (MSG.thread.list || []).filter(m=>!(j.messages || []).some(x=>x.id === m.id) && m.id > ((j.messages || [])[0]?.id || 0));
+    MSG.thread = { conv, list:[...(j.messages || []), ...keep].sort((a, b)=>a.id - b.id), more:!!j.more, loading:false };
+    (j.reads || []).forEach(msgSetRead);
+  }catch(e){ MSG.thread = { conv, list:[], more:false, loading:false, err:e.message }; }
+  msgRefresh(true); msgMarkRead();
+  setTimeout(()=>$('#msgText')?.focus({ preventScroll:true }), 30);
+}
+async function msgOlder(){
+  const t = MSG.thread; if (!t || !t.list.length || t.loadingOld) return; t.loadingOld = true;
+  const box = $('#msgThread'), h = box ? box.scrollHeight - box.scrollTop : 0;
+  try{ const j = await window.FNMSG.list(MSG.co, t.conv, t.list[0].id); await Promise.all((j.messages || []).map(msgOpen)); t.list = [...(j.messages || []), ...t.list]; t.more = !!j.more; }
+  catch(e){ toast(e.message, true); }
+  t.loadingOld = false; msgRefresh(); const b2 = $('#msgThread'); if (b2) b2.scrollTop = b2.scrollHeight - h;
+}
+
+/* ---------- envoi ---------- */
+async function msgPrepFile(file){
+  if (!file) return null;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')){
+    if (file.size > MSG_PDF_MAX) throw new Error('PDF trop lourd : 3 Mo au plus.');
+    return { file, name:file.name || 'document.pdf', type:'application/pdf' };
+  }
+  if (!/^image\//.test(file.type || '')) throw new Error('Vous pouvez joindre une photo ou un PDF.');
+  const f = await itvCompress(file, '');                                   // photo réduite (1 600 px, JPEG) sur l’appareil
+  if (f.size > MSG_PDF_MAX) throw new Error('Photo trop lourde même après réduction.');
+  return { file:f, name:(file.name || 'photo').replace(/\.[^.]+$/, '') + (f.type === 'image/jpeg' ? '.jpg' : ''), type:f.type || 'image/jpeg' };
+}
+async function msgSend(){
+  if (MSG.sending) return;
+  const conv = MSG.open, ta = $('#msgText'); if (!conv || !ta) return;
+  const text = ta.value.replace(/\s+$/, ''), a = MSG.attach;
+  if (!text.trim() && !a) return;
+  if (text.length > MSG_TEXT_MAX) { toast(`Message trop long : ${MSG_TEXT_MAX} caractères au plus.`, true); return; }
+  MSG.sending = true; msgComposerState();
+  try{
+    let fileId = null, meta = null;
+    if (a){
+      let bytes = new Uint8Array(await a.file.arrayBuffer());
+      const k = Vault.keys[MSG.co];
+      if (k) bytes = Vault.unb64(await Vault.aesEnc(k, bytes)); else if (Vault.on) throw new Error('Clé de l’entreprise indisponible.');
+      const up = await window.FNMSG.upload(MSG.co, conv, a.type, !!k, new Blob([bytes], { type:'application/octet-stream' }));
+      fileId = up.id; meta = { name:a.name, type:a.type, size:a.file.size };
+    }
+    const sealed = await msgSeal({ t:text, f:meta });
+    const j = await window.FNMSG.send({ co:MSG.co, conv, body:sealed.body, enc:sealed.enc, file:fileId });
+    MSG.dec.set(j.message.id, { t:text, f:meta });
+    if (a && fileId){ MSG.urls.set(fileId, URL.createObjectURL(a.file)); }
+    msgAdd(j.message); msgSetRead({ conv, user:MSG.me, last:j.message.id });
+    ta.value = ''; delete MSG.drafts[conv]; MSG.attach = null; msgAutoGrow(ta);
+  }catch(e){ toast(e.message || 'Message non envoyé.', true); }
+  finally{ MSG.sending = false; }
+  msgRefresh(true); msgComposerState(); $('#msgText')?.focus({ preventScroll:true });
+}
+
+/* ---------- affichage ---------- */
+const msgTime = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
+function msgWhen(iso){
+  const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 86400000);
+  if (d.toDateString() === t.toDateString()) return msgTime(iso);
+  if (d.toDateString() === y.toDateString()) return 'Hier';
+  return d.toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit' });
+}
+function msgDay(iso){
+  const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 86400000);
+  if (d.toDateString() === t.toDateString()) return 'Aujourd’hui';
+  if (d.toDateString() === y.toDateString()) return 'Hier';
+  return d.toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
+}
+const msgSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+function msgPreview(m){
+  if (!m) return '';
+  const d = MSG.dec.get(m.id); if (!d || d.bad) return 'Message illisible';
+  const who = m.sender === MSG.me ? 'Vous : ' : (msgDeptOf(m.conv) ? msgName(m.sender).split(' ')[0] + ' : ' : '');
+  const txt = (d.t || '').replace(/\s+/g, ' ').trim();
+  return who + (txt || (d.f ? (d.f.type === 'application/pdf' ? '📄 PDF' : '📷 Photo') : ''));
+}
+function msgListHtml(){
+  const q = norm(MSG.q || ''), co = company();
+  const item = (conv, title, sub, c) => { const act = MSG.open === conv, un = c?.unread || 0;
+    return `<button type="button" class="msg-it${act ? ' on' : ''}${un ? ' un' : ''}" data-act="msg-open" data-conv="${esc(conv)}" ${act ? 'aria-current="true"' : ''}>
+      <span class="msg-av${conv.startsWith('d:') ? ' grp' : ''}" aria-hidden="true">${conv.startsWith('d:') ? icon('users') : esc(initials(title))}</span>
+      <span class="msg-it-b"><span class="msg-it-t"><strong>${esc(title)}</strong>${c?.last ? `<small>${esc(msgWhen(c.last.at))}</small>` : ''}</span>
+      <span class="msg-it-s"><span>${esc(c?.last ? msgPreview(c.last) : sub)}</span>${un ? `<span class="count" aria-label="${un} non lu${un>1?'s':''}">${un}</span>` : ''}</span></span></button>`; };
+  const groups = MSG.groups.map(g=>({ conv:'d:' + g.id, title:msgDeptName(g.id), g })).filter(x=>!q || norm(x.title).includes(q))
+    .sort((a, b)=>(b.g.member - a.g.member) || a.title.localeCompare(b.title, 'fr'));
+  const dms = [...MSG.convs.values()].filter(c=>c.conv.startsWith('u:') && c.last).map(c=>({ conv:c.conv, title:msgTitle(c.conv), c }))
+    .filter(x=>!q || norm(x.title).includes(q)).sort((a, b)=>b.c.last.id - a.c.last.id);
+  const others = q ? MSG.people.filter(p=>norm(p.nom + ' ' + p.login).includes(q) && !MSG.convs.get(msgDm(MSG.me, p.id))?.last) : [];
+  let h = '';
+  if (groups.length) h += `<div class="msg-sec">Départements</div>` + groups.map(x=>item(x.conv, x.title, x.g.member ? `${x.g.members.length} membre${x.g.members.length>1?'s':''}` : 'Vous n’êtes pas membre : visible car administrateur', MSG.convs.get(x.conv))).join('');
+  if (dms.length || others.length) h += `<div class="msg-sec">Messages privés</div>` + dms.map(x=>item(x.conv, x.title, '', x.c)).join('') + others.map(p=>item(msgDm(MSG.me, p.id), p.nom, msgPersonSub(p.id), null)).join('');
+  if (!h) h = q ? '<p class="muted msg-pad">Aucun résultat.</p>' : `<p class="muted msg-pad">Aucune conversation pour le moment. Touchez « Nouveau message » pour écrire à un collègue.${!MSG.groups.length && co ? (MSG.admin ? ' Les groupes apparaissent dès que vous créez des départements dans Personnel.' : '') : ''}</p>`;
+  return h;
+}
+function msgBubble(m, prev, reads){
+  const d = MSG.dec.get(m.id) || { bad:true }, mine = m.sender === MSG.me, grp = !!msgDeptOf(m.conv);
+  const head = grp && !mine && (!prev || prev.sender !== m.sender || msgDay(prev.at) !== msgDay(m.at)) ? `<div class="msg-who">${esc(msgName(m.sender))}</div>` : '';
+  let file = '';
+  if (d.f && m.file){
+    file = d.f.type === 'application/pdf'
+      ? `<button type="button" class="msg-pdf" data-act="msg-file" data-id="${m.id}">📄 <span>${esc(d.f.name)}</span><small>${esc(msgSize(d.f.size || m.file.size || 0))} · Ouvrir</small></button>`
+      : `<button type="button" class="msg-img" data-act="msg-file" data-id="${m.id}" aria-label="Agrandir la photo"><img alt="${esc(d.f.name)}" data-msgimg="${m.id}"></button>`;
+  }
+  let state = '';
+  if (mine){
+    if (grp){ const g = msgGroup(m.conv), others = (g?.members || []).filter(x=>x !== MSG.me), n = others.filter(x=>(reads.get(x) || 0) >= m.id).length;
+      state = others.length ? (n === others.length ? ' · Lu par tous' : n ? ` · Lu par ${n} sur ${others.length}` : ' · Envoyé') : ' · Envoyé'; }
+    else state = (reads.get(msgPeer(m.conv)) || 0) >= m.id ? ' · <span class="msg-lu">Lu</span>' : ' · Envoyé';
+  }
+  const text = d.bad ? '<em class="muted">Message illisible (clé de l’entreprise indisponible sur cet appareil)</em>' : esc(d.t || '').replace(/\n/g, '<br>');
+  return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}">${head}<div class="msg-bb">${file}${text ? `<div class="msg-tx">${text}</div>` : ''}<div class="msg-meta">${esc(msgTime(m.at))}${state}</div></div></div>`;
+}
+function msgThreadHtml(){
+  const t = MSG.thread; if (!t) return '';
+  if (t.loading && !t.list.length) return '<p class="muted msg-pad"><span class="spin" aria-hidden="true"></span> Chargement…</p>';
+  if (t.err) return `<div class="alert danger">${esc(t.err)}</div>`;
+  const reads = MSG.reads.get(t.conv) || new Map();
+  let h = t.more ? `<div class="msg-day"><button type="button" class="btn ghost sm" data-act="msg-older">${t.loadingOld ? 'Chargement…' : 'Messages plus anciens'}</button></div>` : '';
+  if (!t.list.length) h += `<p class="muted msg-pad" style="text-align:center">Aucun message. Écrivez le premier ci-dessous.</p>`;
+  let prev = null;
+  t.list.forEach(m=>{ if (!prev || msgDay(prev.at) !== msgDay(m.at)) h += `<div class="msg-day"><span>${esc(msgDay(m.at))}</span></div>`; h += msgBubble(m, prev, reads); prev = m; });
+  return h;
+}
+function msgHeadHtml(){
+  const conv = MSG.open; if (!conv) return '';
+  const d = msgDeptOf(conv), g = d && msgGroup(conv), peer = msgPeer(conv);
+  const sub = d ? (g ? `${g.members.length} membre${g.members.length>1?'s':''} : ${g.members.slice(0, 6).map(x=>msgName(x)).join(', ')}${g.members.length > 6 ? '…' : ''}` : '') : msgPersonSub(peer);
+  const c = MSG.convs.get(conv);
+  return `<button type="button" class="btn ghost sm msg-back" data-act="msg-back" aria-label="Retour aux conversations">← Retour</button>
+    <span class="msg-av${d ? ' grp' : ''}" aria-hidden="true">${d ? icon('users') : esc(initials(msgTitle(conv)))}</span>
+    <div class="msg-h-t"><strong>${esc(msgTitle(conv))}</strong><small>${esc(sub)}</small></div>
+    ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}`;
+}
+function msgComposerHtml(){
+  const conv = MSG.open; if (!conv) return '';
+  const peer = msgPeer(conv), closed = peer && !msgPerson(peer);
+  if (closed) return `<div class="msg-comp"><p class="muted" style="margin:0">Cette personne ne fait plus partie de l’entreprise : vous ne pouvez plus lui écrire.</p></div>`;
+  const a = MSG.attach;
+  return `<form class="msg-comp" id="msgForm" autocomplete="off">
+    ${a ? `<div class="msg-att">${a.type === 'application/pdf' ? '📄' : '📷'} <span>${esc(a.name)}</span> <small>${esc(msgSize(a.file.size))}</small><button type="button" class="btn ghost sm" data-act="msg-unattach" aria-label="Retirer la pièce jointe">✕</button></div>` : ''}
+    <div class="msg-row"><label class="btn ghost msg-clip" title="Joindre une photo ou un PDF" aria-label="Joindre une photo ou un PDF">📎<input type="file" id="msgFile" class="sr" accept="image/*,application/pdf"></label>
+    <textarea id="msgText" rows="1" maxlength="${MSG_TEXT_MAX}" placeholder="Votre message…" aria-label="Votre message">${esc(MSG.drafts[conv] || '')}</textarea>
+    <button type="submit" class="btn" id="msgSendBtn">Envoyer</button></div></form>`;
+}
+function pgMessagerie(){
+  const co = company();
+  if (!MSG.loaded) { if (!MSG.loading && MSG.co) msgLoad(); return pageHead('Messagerie', esc(co.nom)) + '<div class="card empty"><span class="spin" aria-hidden="true"></span> Chargement de la messagerie…</div>'; }
+  if (MSG.err) return pageHead('Messagerie', esc(co.nom)) + `<div class="card"><div class="alert danger">${esc(MSG.err)}</div><button class="btn secondary" data-act="msg-retry">Réessayer</button></div>`;
+  return `<div class="msg-wrap${MSG.open ? ' has-conv' : ''}" id="msgWrap">
+    <aside class="msg-side card" aria-label="Conversations">
+      <div class="msg-side-h"><h1>Messagerie</h1><button type="button" class="btn sm" data-act="msg-new">Nouveau message</button></div>
+      <input type="search" id="msgQ" placeholder="Rechercher un collègue ou un département" aria-label="Rechercher" value="${esc(MSG.q)}">
+      <div class="msg-list" id="msgList">${msgListHtml()}</div>
+    </aside>
+    <section class="msg-main card" aria-label="Conversation">
+      ${MSG.open ? `<header class="msg-h" id="msgHead">${msgHeadHtml()}</header><div class="msg-thread" id="msgThread" aria-live="polite">${msgThreadHtml()}</div><div id="msgCompBox">${msgComposerHtml()}</div>`
+        : `<div class="msg-empty">${icon('chat')}<p><strong>Choisissez une conversation</strong><br>ou écrivez à un collègue avec « Nouveau message ».</p><p class="muted" style="font-size:.88em">Seuls les participants lisent une conversation privée, et seuls les membres d’un département lisent son groupe${MSG.admin ? ' (ainsi que les administrateurs de l’entreprise)' : ''}.</p></div>`}
+    </section></div>`;
+}
+/* mise à jour sur place, sans toucher au message en cours de saisie */
+function msgRefresh(scrollEnd){
+  if (UI.route !== 'messagerie' || !$('#msgWrap')){ return; }
+  if (!MSG.loaded || MSG.err || !!$('#msgWrap').classList.contains('has-conv') !== !!MSG.open || (MSG.open && !$('#msgThread'))){ scheduleRender(); setTimeout(()=>msgAfterRender(scrollEnd !== false), 0); return; }
+  const l = $('#msgList'); if (l) l.innerHTML = msgListHtml();
+  if (!MSG.open) return;
+  const hd = $('#msgHead'); if (hd) hd.innerHTML = msgHeadHtml();
+  const box = $('#msgThread'); if (box){ const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.innerHTML = msgThreadHtml(); if (scrollEnd || atEnd) box.scrollTop = box.scrollHeight; }
+  const cb = $('#msgCompBox'); if (cb && !$('#msgForm') !== !msgComposerHtml().includes('msgForm')) cb.innerHTML = msgComposerHtml();
+  const att = $('#msgForm'); if (att){ const has = !!att.querySelector('.msg-att'); if (has !== !!MSG.attach){ const keep = $('#msgText')?.value; cb.innerHTML = msgComposerHtml(); if (keep !== undefined) $('#msgText').value = keep; } }
+  msgHydrate();
+}
+function msgAfterRender(scrollEnd){
+  if (UI.route !== 'messagerie') return;
+  const box = $('#msgThread'); if (box && scrollEnd) box.scrollTop = box.scrollHeight;
+  const ta = $('#msgText'); if (ta) msgAutoGrow(ta);
+  msgHydrate(); msgComposerState();
+}
+async function msgHydrate(){
+  for (const img of $$('img[data-msgimg]')){
+    if (img.src) continue;
+    const m = MSG.thread?.list.find(x=>x.id === +img.dataset.msgimg); if (!m) continue;
+    try{ const u = await msgFileUrl(m); if (u) { img.src = u; img.onload = ()=>{ const b = $('#msgThread'); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; }; } }
+    catch(e){ img.alt = 'Photo indisponible'; img.closest('.msg-img')?.classList.add('bad'); }
+  }
+}
+function msgAutoGrow(ta){ ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; }
+function msgComposerState(){ const b = $('#msgSendBtn'); if (b){ b.disabled = MSG.sending; b.textContent = MSG.sending ? 'Envoi…' : 'Envoyer'; } }
+function msgNewModal(){
+  const co = company(), ppl = [...MSG.people].sort((a, b)=>a.nom.localeCompare(b.nom, 'fr'));
+  const row = p => `<button type="button" class="msg-it" data-pick="${esc(msgDm(MSG.me, p.id))}" data-q="${esc(norm(p.nom + ' ' + p.login + ' ' + msgPersonSub(p.id)))}"><span class="msg-av" aria-hidden="true">${esc(initials(p.nom))}</span><span class="msg-it-b"><strong>${esc(p.nom)}</strong><span class="msg-it-s"><span>${esc(msgPersonSub(p.id))}</span></span></span></button>`;
+  const grow = g => `<button type="button" class="msg-it" data-pick="d:${esc(g.id)}" data-q="${esc(norm(msgDeptName(g.id)))}"><span class="msg-av grp" aria-hidden="true">${icon('users')}</span><span class="msg-it-b"><strong>${esc(msgDeptName(g.id))}</strong><span class="msg-it-s"><span>Tout le département · ${g.members.length} membre${g.members.length>1?'s':''}</span></span></span></button>`;
+  const w = modal('Nouveau message', `<input type="search" id="msgPickQ" placeholder="Nom, fonction ou département" aria-label="Rechercher un destinataire">
+    <div class="msg-pick">${MSG.groups.length ? `<div class="msg-sec">Départements</div>${MSG.groups.map(grow).join('')}` : ''}
+    <div class="msg-sec">Collègues</div>${ppl.map(row).join('') || '<p class="muted">Aucun autre compte dans cette entreprise pour le moment.</p>'}</div>`, [{ label:'Fermer' }]);
+  const q = w.querySelector('#msgPickQ');
+  q.addEventListener('input', ()=>{ const s = norm(q.value); w.querySelectorAll('[data-pick]').forEach(b=>{ b.hidden = !!s && !b.dataset.q.includes(s); }); });
+  w.addEventListener('click', e=>{ const b = e.target.closest('[data-pick]'); if (!b) return; w.remove(); msgOpenConv(b.dataset.pick); });
+}
+async function msgShowFile(id){
+  const m = MSG.thread?.list.find(x=>x.id === +id); if (!m) return;
+  const d = await msgOpen(m);
+  try{
+    const url = await msgFileUrl(m);
+    if (d.f?.type === 'application/pdf'){ const a = document.createElement('a'); a.href = url; a.download = d.f.name || 'document.pdf'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); return; }
+    modal(esc(d.f?.name || 'Photo'), `<img src="${url}" alt="${esc(d.f?.name || 'Photo')}" style="width:100%;max-height:72vh;object-fit:contain;border-radius:8px"><p class="muted">${esc(msgName(m.sender))} · ${esc(frDateTime(m.at))}</p>`,
+      [{ label:'Enregistrer', run:()=>{ const a = document.createElement('a'); a.href = url; a.download = d.f?.name || 'photo.jpg'; document.body.appendChild(a); a.click(); a.remove(); return false; } }, { label:'Fermer', kind:'' }]);
+  }catch(e){ toast(e.message || 'Pièce jointe indisponible.', true); }
+}
+document.addEventListener('click', async e=>{
+  const b = e.target.closest('[data-act^="msg-"]'); if (!b) return;
+  const act = b.dataset.act;
+  try{ switch (act){
+    case 'msg-go': b.closest('.toast')?.remove(); msgGo(b.dataset.conv); break;
+    case 'msg-open': msgOpenConv(b.dataset.conv); break;
+    case 'msg-back': MSG.open = null; MSG.thread = null; render(); break;
+    case 'msg-new': msgNewModal(); break;
+    case 'msg-older': msgOlder(); break;
+    case 'msg-file': msgShowFile(b.dataset.id); break;
+    case 'msg-unattach': MSG.attach = null; msgRefresh(); break;
+    case 'msg-retry': MSG.loaded = false; MSG.err = ''; render(); break;
+    case 'msg-unread': {
+      const conv = MSG.open; if (!conv) break;
+      await window.FNMSG.read({ co:MSG.co, conv, unread:true });
+      MSG.open = null; MSG.thread = null; await msgLoad(); render(); toast('Conversation marquée comme non lue.'); break;
+    }
+  } }catch(err){ toast(err.message || String(err), true); }
+});
+document.addEventListener('submit', e=>{ if (e.target.id === 'msgForm'){ e.preventDefault(); msgSend(); } });
+document.addEventListener('keydown', e=>{
+  if (e.target.id !== 'msgText' || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  if (window.matchMedia && matchMedia('(pointer:coarse)').matches) return;   // téléphone : Entrée = retour à la ligne, bouton Envoyer
+  e.preventDefault(); msgSend();
+});
+document.addEventListener('input', e=>{
+  if (e.target.id === 'msgText'){ if (MSG.open) MSG.drafts[MSG.open] = e.target.value; msgAutoGrow(e.target); }
+  if (e.target.id === 'msgQ'){ MSG.q = e.target.value; const l = $('#msgList'); if (l) l.innerHTML = msgListHtml(); }
+});
+document.addEventListener('change', async e=>{
+  if (e.target.id !== 'msgFile') return;
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try{ MSG.attach = await msgPrepFile(f); msgRefresh(); }catch(err){ toast(err.message, true); }
+});
 
 /* =====================================================================
    31. DÉMARRAGE
