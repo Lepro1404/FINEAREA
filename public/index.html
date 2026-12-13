@@ -3337,14 +3337,224 @@ function pgTiers(role){
 /* =====================================================================
    24. RAPPORTS
    ===================================================================== */
+/* =====================================================================
+   ÉTATS FINANCIERS SYSCOHADA RÉVISÉ (système normal) – AUDCIF art. 8, 25 et 26
+   Bilan, compte de résultat, tableau des flux de trésorerie et notes, calculés
+   seuls à partir des écritures validées. Les à-nouveaux (journal AN) servent
+   d’ouverture : les écritures antérieures au dernier à-nouveau ne sont pas recomptées.
+   ===================================================================== */
+const isAN = r => r.kind === 'an';
+function efBase(co, to){                                     // date du dernier à-nouveau au plus tard à « to »
+  let b = ''; recordsOf(co).forEach(r=>{ if (isAN(r) && r.date <= to && r.date > b) b = r.date; }); return b;
+}
+function efData(co, from, to){
+  const base = efBase(co, to), lines = allLines(co).filter(({r})=>r.date <= to && (!base || r.date >= base));
+  const close = {}, open = {}, mvD = {}, mvC = {}, res = {}, ant = {};
+  const add = (o, c, v) => { o[c] = (o[c] || 0) + v; };
+  lines.forEach(({r, l})=>{
+    const c = String(l.compte).trim(), cl = c[0], v = (+l.debit||0) - (+l.credit||0);
+    if (cl === '9') return;
+    const before = r.date < from || (isAN(r) && r.date <= from);
+    if ('678'.includes(cl)){ if (before) add(ant, c, v); else add(res, c, v); return; }
+    add(close, c, v); if (before) add(open, c, v);
+    else { add(mvD, c, +l.debit||0); add(mvC, c, +l.credit||0); }
+  });
+  const ap = Object.values(ant).reduce((a,v)=>a+v, 0);       // résultats antérieurs non encore repris en à-nouveaux
+  if (Math.abs(ap) > .004){ add(close, '12', ap); add(open, '12', ap); }
+  return { base, from, to, close, open, mvD, mvC, res, antRes:-ap };
+}
+const pre = (c, list) => list.some(p => c.startsWith(p));
+const sumIf = (o, f) => Object.entries(o).reduce((a, [c, v]) => a + (f(c) ? v : 0), 0);
+/* --- bilan --- */
+function efBilan(d){
+  const B = d.close, A = {}, P = {};
+  const a = (k, v) => { A[k] = (A[k] || 0) + v; }, p = (k, v) => { P[k] = (P[k] || 0) + v; };
+  const AM = {}, am = (k, v) => { AM[k] = (AM[k] || 0) + v; };            // amortissements et dépréciations (montant positif)
+  const brutKey = c => pre(c,['211']) ? 'AE' : pre(c,['212','213','214']) ? 'AF' : pre(c,['215','216']) ? 'AG' : pre(c,['21']) ? 'AH'
+    : pre(c,['22']) ? 'AJ' : pre(c,['231','232','233','237']) ? 'AK' : pre(c,['23']) ? 'AL' : pre(c,['245']) ? 'AN' : pre(c,['24']) ? 'AM'
+    : pre(c,['25']) ? 'AP' : pre(c,['26']) ? 'AR' : pre(c,['27']) ? 'AS' : '';
+  const amKey = c => { const x = c.slice(2); const g = '2' + x; return brutKey(g.length >= 3 ? g : g + '0') || (c[1]==='8' ? 'AH' : 'AS'); };
+  for (const [c, v] of Object.entries(B)){
+    if (Math.abs(v) < .005) continue;
+    const cl = c[0];
+    if (cl === '1'){ const k = pre(c,['109']) ? 'CB' : pre(c,['105']) ? 'CD' : pre(c,['106']) ? 'CE' : pre(c,['10']) ? 'CA' : pre(c,['111','112','113']) ? 'CF' : pre(c,['11']) ? 'CG'
+        : pre(c,['12']) ? 'CH' : pre(c,['13']) ? 'CJ' : pre(c,['14']) ? 'CL' : pre(c,['15']) ? 'CM' : pre(c,['17']) ? 'DB' : pre(c,['19']) ? 'DC' : 'DA'; p(k, -v); }
+    else if (cl === '2'){ if (pre(c,['28','29'])) am(amKey(c), -v); else a(brutKey(c) || 'AH', v); }
+    else if (cl === '3'){ if (pre(c,['39'])) am('BB', -v); else a('BB', v); }
+    else if (cl === '4'){
+      if (pre(c,['478'])) a('BU', v); else if (pre(c,['479'])) p('DV', -v);
+      else if (pre(c,['499'])) p('DN', -v);
+      else if (pre(c,['490'])) am('BH', -v); else if (pre(c,['491'])) am('BI', -v); else if (pre(c,['498'])) am('BA', -v); else if (pre(c,['49'])) am('BJ', -v);
+      else if (pre(c,['48'])) v > 0 ? a('BA', v) : p('DH', -v);
+      else if (pre(c,['40'])) v > 0 ? a('BH', v) : p('DJ', -v);
+      else if (pre(c,['41'])) v > 0 ? a('BI', v) : p('DI', -v);
+      else if (pre(c,['42','43','44'])) v > 0 ? a('BJ', v) : p('DK', -v);
+      else v > 0 ? a('BJ', v) : p('DM', -v);
+    }
+    else if (cl === '5'){
+      if (pre(c,['590'])) am('BQ', -v); else if (pre(c,['591'])) am('BR', -v); else if (pre(c,['59'])) am('BS', -v);
+      else if (pre(c,['50'])) a('BQ', v); else if (pre(c,['51'])) a('BR', v);
+      else if (pre(c,['564','565'])) v > 0 ? a('BS', v) : p('DQ', -v);
+      else v > 0 ? a('BS', v) : p('DR', -v);
+    }
+  }
+  const resultat = -Object.values(d.res).reduce((x,v)=>x+v, 0);
+  p('CJ', resultat);
+  const row = (ref, lib, lvl, keys) => { const k = keys || [ref]; const br = k.reduce((x,y)=>x+(A[y]||0),0), amo = k.reduce((x,y)=>x+(AM[y]||0),0); return { ref, lib, lvl, brut:br, amort:amo, net:br-amo }; };
+  const tot = (ref, lib, rows) => ({ ref, lib, lvl:'t', brut:rows.reduce((x,r)=>x+r.brut,0), amort:rows.reduce((x,r)=>x+r.amort,0), net:rows.reduce((x,r)=>x+r.net,0) });
+  const inc = ['AE','AF','AG','AH'].map((k,i)=>row(k, ['Frais de développement et de prospection','Brevets, licences, logiciels et droits similaires','Fonds commercial et droit au bail','Autres immobilisations incorporelles'][i], 2));
+  const corp = ['AJ','AK','AL','AM','AN'].map((k,i)=>row(k, ['Terrains','Bâtiments','Aménagements, agencements et installations','Matériel, mobilier et actifs biologiques','Matériel de transport'][i], 2));
+  const fin = [row('AR','Titres de participation',2), row('AS','Autres immobilisations financières',2)];
+  const AD = tot('AD','Immobilisations incorporelles', inc), AI = tot('AI','Immobilisations corporelles', corp), AP = row('AP','Avances et acomptes versés sur immobilisations',1), AQ = tot('AQ','Immobilisations financières', fin);
+  const AZ = tot('AZ','TOTAL ACTIF IMMOBILISÉ', [AD, AI, AP, AQ]);
+  const BA = row('BA','Actif circulant HAO',1), BB = row('BB','Stocks et encours',1);
+  const cre = [row('BH','Fournisseurs, avances versées',2), row('BI','Clients',2), row('BJ','Autres créances',2)];
+  const BG = tot('BG','Créances et emplois assimilés', cre), BK = tot('BK','TOTAL ACTIF CIRCULANT', [BA, BB, BG]);
+  const tre = [row('BQ','Titres de placement',1), row('BR','Valeurs à encaisser',1), row('BS','Banques, chèques postaux, caisse et assimilés',1)];
+  const BT = tot('BT','TOTAL TRÉSORERIE-ACTIF', tre), BU = row('BU','Écart de conversion-Actif',1);
+  const BZ = tot('BZ','TOTAL GÉNÉRAL', [AZ, BK, BT, BU]);
+  const actif = [AD, ...inc, AI, ...corp, AP, AQ, ...fin, AZ, BA, BB, BG, ...cre, BK, ...tre, BT, BU, BZ];
+  const pr = (ref, lib, lvl) => ({ ref, lib, lvl, net:P[ref]||0 }), pt = (ref, lib, rows) => ({ ref, lib, lvl:'t', net:rows.reduce((x,r)=>x+r.net,0) });
+  const cp = [pr('CA','Capital',1), pr('CB','Apporteurs capital non appelé (−)',1), pr('CD','Primes liées au capital social',1), pr('CE','Écarts de réévaluation',1), pr('CF','Réserves indisponibles',1), pr('CG','Réserves libres',1), pr('CH','Report à nouveau (+ ou −)',1), pr('CJ','Résultat net de l’exercice (bénéfice + ou perte −)',1), pr('CL','Subventions d’investissement',1), pr('CM','Provisions réglementées',1)];
+  const CP = pt('CP','TOTAL CAPITAUX PROPRES ET RESSOURCES ASSIMILÉES', cp);
+  const df = [pr('DA','Emprunts et dettes financières diverses',1), pr('DB','Dettes de location-acquisition',1), pr('DC','Provisions pour risques et charges',1)];
+  const DD = pt('DD','TOTAL DETTES FINANCIÈRES ET RESSOURCES ASSIMILÉES', df), DF = pt('DF','TOTAL RESSOURCES STABLES', [CP, DD]);
+  const pc = [pr('DH','Dettes circulantes HAO',1), pr('DI','Clients, avances reçues',1), pr('DJ','Fournisseurs d’exploitation',1), pr('DK','Dettes fiscales et sociales',1), pr('DM','Autres dettes',1), pr('DN','Provisions pour risques à court terme',1)];
+  const DP = pt('DP','TOTAL PASSIF CIRCULANT', pc);
+  const tp = [pr('DQ','Banques, crédits d’escompte',1), pr('DR','Banques, établissements financiers et crédits de trésorerie',1)];
+  const DT = pt('DT','TOTAL TRÉSORERIE-PASSIF', tp), DV = pr('DV','Écart de conversion-Passif',1);
+  const DZ = pt('DZ','TOTAL GÉNÉRAL', [DF, DP, DT, DV]);
+  return { actif, passif:[...cp, CP, ...df, DD, DF, ...pc, DP, ...tp, DT, DV, DZ], totA:BZ.net, totP:DZ.net, resultat };
+}
+/* --- compte de résultat --- */
+function efResultat(d){
+  const R = d.res, ch = f => sumIf(R, f), pr = f => -sumIf(R, f);
+  const v = {
+    TA: pr(c=>pre(c,['701'])), RA: ch(c=>pre(c,['601'])), RB: ch(c=>pre(c,['6031']) || c==='603'),
+    TB: pr(c=>pre(c,['702','703','704'])), TC: pr(c=>pre(c,['705','706'])), TD: pr(c=>pre(c,['70']) && !pre(c,['701','702','703','704','705','706'])),
+    TE: pr(c=>pre(c,['73'])), TF: pr(c=>pre(c,['72'])), TG: pr(c=>pre(c,['71'])), TH: pr(c=>pre(c,['74','75'])), TI: pr(c=>pre(c,['78']) && !pre(c,['787'])),
+    RC: ch(c=>pre(c,['602'])), RD: ch(c=>pre(c,['6032'])), RE: ch(c=>pre(c,['60']) && !pre(c,['601','602','603'])), RF: ch(c=>pre(c,['603']) && c!=='603' && !pre(c,['6031','6032'])),
+    RG: ch(c=>pre(c,['61'])), RH: ch(c=>pre(c,['62','63'])), RI: ch(c=>pre(c,['64'])), RJ: ch(c=>pre(c,['65'])), RK: ch(c=>pre(c,['66'])),
+    TJ: pr(c=>pre(c,['79']) && !pre(c,['797'])), RL: ch(c=>(pre(c,['68','69']) && !pre(c,['687','697']))),
+    TK: pr(c=>pre(c,['77','76'])), TL: pr(c=>pre(c,['797'])), TM: pr(c=>pre(c,['787'])), RM: ch(c=>pre(c,['67'])), RN: ch(c=>pre(c,['687','697'])),
+    TN: pr(c=>pre(c,['82'])), TO: pr(c=>pre(c,['84','86','88'])), RO: ch(c=>pre(c,['81'])), RP: ch(c=>pre(c,['83','85'])), RQ: ch(c=>pre(c,['87'])), RS: ch(c=>pre(c,['89']))
+  };
+  v.XA = v.TA - v.RA - v.RB; v.XB = v.TA + v.TB + v.TC + v.TD;
+  v.XC = v.XB + v.TE + v.TF + v.TG + v.TH + v.TI - v.RA - v.RB - v.RC - v.RD - v.RE - v.RF - v.RG - v.RH - v.RI - v.RJ;
+  v.XD = v.XC - v.RK; v.XE = v.XD + v.TJ - v.RL; v.XF = v.TK + v.TL + v.TM - v.RM - v.RN; v.XG = v.XE + v.XF;
+  v.XH = v.TN + v.TO - v.RO - v.RP; v.XI = v.XG + v.XH - v.RQ - v.RS;
+  const L = [['TA','Ventes de marchandises','+'],['RA','Achats de marchandises','−'],['RB','Variation de stocks de marchandises','−/+'],['XA','MARGE COMMERCIALE','t'],
+    ['TB','Ventes de produits fabriqués','+'],['TC','Travaux, services vendus','+'],['TD','Produits accessoires','+'],['XB','CHIFFRE D’AFFAIRES','t'],
+    ['TE','Production stockée (ou déstockage)','−/+'],['TF','Production immobilisée','+'],['TG','Subventions d’exploitation','+'],['TH','Autres produits','+'],['TI','Transferts de charges d’exploitation','+'],
+    ['RC','Achats de matières premières et fournitures liées','−'],['RD','Variation de stocks de matières premières et fournitures liées','−/+'],['RE','Autres achats','−'],['RF','Variation de stocks d’autres approvisionnements','−/+'],
+    ['RG','Transports','−'],['RH','Services extérieurs','−'],['RI','Impôts et taxes','−'],['RJ','Autres charges','−'],['XC','VALEUR AJOUTÉE','t'],
+    ['RK','Charges de personnel','−'],['XD','EXCÉDENT BRUT D’EXPLOITATION','t'],['TJ','Reprises d’amortissements, provisions et dépréciations','+'],['RL','Dotations aux amortissements, aux provisions et dépréciations','−'],['XE','RÉSULTAT D’EXPLOITATION','t'],
+    ['TK','Revenus financiers et assimilés','+'],['TL','Reprises de provisions et dépréciations financières','+'],['TM','Transferts de charges financières','+'],['RM','Frais financiers et charges assimilées','−'],['RN','Dotations aux provisions et aux dépréciations financières','−'],['XF','RÉSULTAT FINANCIER','t'],
+    ['XG','RÉSULTAT DES ACTIVITÉS ORDINAIRES','t'],['TN','Produits des cessions d’immobilisations','+'],['TO','Autres produits HAO','+'],['RO','Valeurs comptables des cessions d’immobilisations','−'],['RP','Autres charges HAO','−'],['XH','RÉSULTAT HORS ACTIVITÉS ORDINAIRES','t'],
+    ['RQ','Participation des travailleurs','−'],['RS','Impôts sur le résultat','−'],['XI','RÉSULTAT NET','t']];
+  return { rows:L.map(([ref, lib, s])=>({ ref, lib, s, lvl:s==='t'?'t':1, net:v[ref] })), v };
+}
+/* --- tableau des flux de trésorerie (méthode indirecte) --- */
+function efFlux(d, rs){
+  const { open, close, mvD, mvC } = d, all = new Set([...Object.keys(open), ...Object.keys(close), ...Object.keys(mvD), ...Object.keys(mvC)]);
+  const delta = f => [...all].reduce((x,c)=>x + (f(c) ? (close[c]||0) - (open[c]||0) : 0), 0);
+  const md = f => sumIf(mvD, f), mc = f => sumIf(mvC, f);
+  const treso = c => c[0]==='5';
+  const ZA = [...all].reduce((x,c)=>x + (treso(c) ? open[c]||0 : 0), 0), ZHreel = [...all].reduce((x,c)=>x + (treso(c) ? close[c]||0 : 0), 0);
+  const R = rs.v.XI, res = d.res;
+  const FA = R + mc(c=>pre(c,['15','19','28','29'])) - md(c=>pre(c,['15','19','29'])) - md(c=>pre(c,['14'])) + sumIf(res, c=>pre(c,['81'])) + sumIf(res, c=>pre(c,['82']));
+  const hao = c => pre(c,['481','482','484','485','488','498']), wcEx = c => hao(c) || pre(c,['465','499']);
+  const FB = -delta(hao), FC = -delta(c=>c[0]==='3');
+  const FD = -delta(c=>c[0]==='4' && !wcEx(c) && (close[c]||0) > 0), FE = -delta(c=>(c[0]==='4' && !wcEx(c) && !((close[c]||0) > 0)) || pre(c,['499']));
+  const ZB = FA + FB + FC + FD + FE;
+  const FF = -md(c=>pre(c,['21'])), FG = -md(c=>pre(c,['22','23','24','25'])), FH = -md(c=>pre(c,['26','27']));
+  const FI = -sumIf(res, c=>pre(c,['821','822'])), FJ = -sumIf(res, c=>pre(c,['82']) && !pre(c,['821','822']));
+  const ZC = FF + FG + FH + FI + FJ;
+  const FK = mc(c=>pre(c,['10'])), FL = mc(c=>pre(c,['14'])), FM = -md(c=>pre(c,['10'])), FN = -delta(c=>pre(c,['11','12','13','465']));
+  const ZD = FK + FL + FM + FN;
+  const FO = mc(c=>pre(c,['16'])), FP = mc(c=>pre(c,['17','18'])), FQ = -md(c=>pre(c,['16','17','18']));
+  const ZE = FO + FP + FQ, ZF = ZD + ZE, ZG = ZB + ZC + ZF, ZH = ZA + ZG;
+  const rows = [['ZA','Trésorerie nette au début de la période','t',ZA],
+    ['FA','Capacité d’autofinancement globale (CAFG)',1,FA],['FB','− Variation de l’actif circulant HAO',1,FB],['FC','− Variation des stocks',1,FC],['FD','− Variation des créances',1,FD],['FE','+ Variation du passif circulant',1,FE],
+    ['ZB','Flux de trésorerie provenant des activités opérationnelles','t',ZB],
+    ['FF','− Décaissements liés aux acquisitions d’immobilisations incorporelles',1,FF],['FG','− Décaissements liés aux acquisitions d’immobilisations corporelles',1,FG],['FH','− Décaissements liés aux acquisitions d’immobilisations financières',1,FH],
+    ['FI','+ Encaissements liés aux cessions d’immobilisations incorporelles et corporelles',1,FI],['FJ','+ Encaissements liés aux cessions d’immobilisations financières',1,FJ],
+    ['ZC','Flux de trésorerie provenant des activités d’investissement','t',ZC],
+    ['FK','+ Augmentations de capital par apports nouveaux',1,FK],['FL','+ Subventions d’investissement reçues',1,FL],['FM','− Prélèvements sur le capital',1,FM],['FN','− Dividendes versés',1,FN],
+    ['ZD','Flux provenant des capitaux propres','t',ZD],['FO','+ Emprunts',1,FO],['FP','+ Autres dettes financières',1,FP],['FQ','− Remboursements des emprunts et autres dettes financières',1,FQ],
+    ['ZE','Flux provenant des capitaux étrangers','t',ZE],['ZF','Flux de trésorerie provenant des activités de financement','t',ZF],
+    ['ZG','VARIATION DE LA TRÉSORERIE NETTE DE LA PÉRIODE','t',ZG],['ZH','Trésorerie nette à la fin de la période','t',ZH]];
+  return { rows:rows.map(([ref, lib, lvl, net])=>({ ref, lib, lvl, net })), ecart: round2(ZH - ZHreel) };
+}
+/* --- notes annexes (principaux tableaux) --- */
+function efNotes(co, d){
+  const { open, close, mvD, mvC, res } = d, keys = o => Object.keys(o);
+  const all = [...new Set([...keys(open), ...keys(close), ...keys(mvD), ...keys(mvC)])].sort();
+  const mv = (f) => all.filter(f).map(c=>({ c, lib:planLabel(c) || c, o:open[c]||0, d:mvD[c]||0, cr:mvC[c]||0, f:close[c]||0 })).filter(x=>Math.abs(x.o)+x.d+x.cr+Math.abs(x.f) > .004);
+  const ca = Object.entries(res).filter(([c])=>pre(c,['70'])).map(([c,v])=>({ c, lib:planLabel(c), v:-v })).sort((a,b)=>a.c.localeCompare(b.c));
+  const chg = {}; Object.entries(res).forEach(([c,v])=>{ if (c[0]==='6'){ const k = c.slice(0,2); chg[k] = (chg[k]||0) + v; } });
+  return {
+    immo: mv(c=>c[0]==='2' && !pre(c,['28','29'])), amort: mv(c=>pre(c,['28','29'])), stocks: mv(c=>c[0]==='3'),
+    tiers: mv(c=>pre(c,['40','41','42','43','44','45','46','47','48','49'])), treso: mv(c=>c[0]==='5'), cp: mv(c=>c[0]==='1'),
+    ca, charges: Object.entries(chg).sort().map(([k,v])=>({ c:k, lib:planLabel(k), v }))
+  };
+}
+function efAll(co, from, to){ const d = efData(co, from, to), r = efResultat(d), b = efBilan(d); return { d, r, b, f:efFlux(d, r), n:efNotes(co, d) }; }
+function efHtml(co, sub, E){
+  const n = v => Math.abs(v) < .005 ? '' : fmt(v), cls = r => r.lvl==='t' ? ' style="font-weight:700;background:color-mix(in srgb, var(--accent) 7%, transparent)"' : r.lvl===2 ? ' class="muted"' : '';
+  const head = `<p class="muted" style="margin:0 0 8px">${esc(co.nom)} · ${co.ncc?'NCC '+esc(co.ncc)+' · ':''}Période du ${frDate(E.d.from)} au ${frDate(E.d.to)} · montants en ${esc(co.devise)}${E.d.base?` · ouverture : à-nouveaux du ${frDate(E.d.base)}`:''}</p>`;
+  if (sub === 'resultat'){
+    return `<section class="card"><h2>Compte de résultat</h2>${head}<div class="tablewrap"><table><thead><tr><th>Réf.</th><th>Libellé</th><th class="n">Montant</th></tr></thead><tbody>
+      ${E.r.rows.map(r=>`<tr${cls(r)}><td>${r.ref}</td><td>${esc(r.lib)}</td><td class="n">${n(r.net)}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+  if (sub === 'flux'){
+    return `<section class="card"><h2>Tableau des flux de trésorerie</h2>${head}${Math.abs(E.f.ecart) > 1 ? `<div class="alert warn">Écart de ${fmt(E.f.ecart)} entre la trésorerie calculée et la trésorerie des comptes : une cession d’immobilisation a sans doute été passée sans le compte 81 (valeur comptable). Vérifiez avec votre expert-comptable.</div>`:''}<div class="tablewrap"><table><thead><tr><th>Réf.</th><th>Libellé</th><th class="n">Montant</th></tr></thead><tbody>
+      ${E.f.rows.map(r=>`<tr${cls(r)}><td>${r.ref}</td><td>${esc(r.lib)}</td><td class="n">${n(r.net)}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+  if (sub === 'notes'){
+    const t = (titre, rows, lib) => `<h3>${titre}</h3><div class="tablewrap"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">${lib[0]}</th><th class="n">${lib[1]}</th><th class="n">${lib[2]}</th><th class="n">${lib[3]}</th></tr></thead><tbody>
+      ${rows.map(x=>`<tr><td>${esc(x.c)}</td><td>${esc(x.lib)}</td><td class="n">${n(x.o)}</td><td class="n">${n(x.d)}</td><td class="n">${n(x.cr)}</td><td class="n">${n(x.f)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun mouvement.</td></tr>'}</tbody></table></div>`;
+    const L = ['Ouverture','Débit','Crédit','Clôture'], N = E.n;
+    const ent = `<h3>Note 1 – Informations sur l’entité et règles comptables</h3><div class="tablewrap"><table><tbody>
+      <tr><td>Dénomination</td><td>${esc(co.nom)}${co.forme?' ('+esc(co.forme)+')':''}</td></tr><tr><td>NCC / RCCM</td><td>${esc(co.ncc||'—')} / ${esc(co.rccm||'—')}</td></tr>
+      <tr><td>Régime fiscal</td><td>${esc(co.regime||'—')}</td></tr><tr><td>Exercice</td><td>${frDate(co.exDebut)} au ${frDate(co.exFin)}</td></tr><tr><td>Monnaie</td><td>${esc(co.devise)}</td></tr>
+      <tr><td>Référentiel</td><td>SYSCOHADA révisé (Acte uniforme du 26 janvier 2017), système normal. Coût historique ; amortissement linéaire ; stocks au coût d’acquisition.</td></tr></tbody></table></div>`;
+    const simple = (titre, rows, l) => `<h3>${titre}</h3><div class="tablewrap"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">${l}</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.c)}</td><td>${esc(x.lib)}</td><td class="n">${n(x.v)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Rien sur la période.</td></tr>'}</tbody></table></div>`;
+    return `<section class="card"><h2>Notes annexes</h2>${head}<p class="lead">Principaux tableaux des notes, tirés des comptes. Les notes rédigées (engagements hors bilan, événements postérieurs, méthodes particulières) restent à compléter avec votre expert-comptable.</p>
+      ${ent}${t('Note 3 – Immobilisations brutes', N.immo, L)}${t('Note 3 – Amortissements et dépréciations des immobilisations', N.amort, L)}${t('Note 6 – Stocks et encours', N.stocks, L)}
+      ${t('Notes 7 à 17 – Créances et dettes', N.tiers, L)}${t('Notes 11 à 12 – Trésorerie', N.treso, L)}${t('Note 13 à 15 – Capitaux propres et dettes financières', N.cp, L)}
+      ${simple('Note 21 – Chiffre d’affaires', N.ca, 'Montant')}${simple('Notes 22 à 29 – Charges par nature', N.charges, 'Montant')}</section>`;
+  }
+  const B = E.b, ok = Math.abs(B.totA - B.totP) < 1;
+  return `<section class="card"><h2>Bilan</h2>${head}${ok ? '' : `<div class="alert warn">Le total de l’actif (${fmt(B.totA)}) diffère du total du passif (${fmt(B.totP)}) : lancez les contrôles.</div>`}
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr));align-items:start">
+    <div class="tablewrap"><table><thead><tr><th>Réf.</th><th>Actif</th><th class="n">Brut</th><th class="n">Amort./Dépréc.</th><th class="n">Net</th></tr></thead><tbody>
+      ${B.actif.map(r=>`<tr${cls(r)}><td>${r.ref}</td><td>${esc(r.lib)}</td><td class="n">${n(r.brut)}</td><td class="n">${n(r.amort)}</td><td class="n">${n(r.net)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Réf.</th><th>Passif</th><th class="n">Net</th></tr></thead><tbody>
+      ${B.passif.map(r=>`<tr${cls(r)}><td>${r.ref}</td><td>${esc(r.lib)}</td><td class="n">${n(r.net)}</td></tr>`).join('')}</tbody></table></div></div></section>`;
+}
+function exportEtats(){
+  const co = company(), f = UI.filters.rap || {from:co.exDebut, to:co.exFin}, E = efAll(co, f.from || co.exDebut, f.to || co.exFin);
+  const rows = [];
+  rows.push([csvQ('BILAN – ACTIF'),'','','','']); E.b.actif.forEach(r=>rows.push([r.ref, csvQ(r.lib), csvN(r.brut), csvN(r.amort), csvN(r.net)]));
+  rows.push([csvQ('BILAN – PASSIF'),'','','','']); E.b.passif.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  rows.push([csvQ('COMPTE DE RÉSULTAT'),'','','','']); E.r.rows.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  rows.push([csvQ('TABLEAU DES FLUX DE TRÉSORERIE'),'','','','']); E.f.rows.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  csv(`etats_financiers_${slug(co.nom)}_${(f.to||co.exFin).slice(0,4)}.csv`, ['Réf.','Libellé','Brut','Amort./Dépréc.','Net'], rows);
+}
 function pgRapports(){
-  const co = company(), sub = UI.sub.rapports || 'balance';
-  const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
+  const co = company(), sub = UI.sub.rapports || 'etats';
+  const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
   const f = UI.filters.rap || (UI.filters.rap = {from:co.exDebut, to:co.exFin, compte:''});
   const period = `<section class="card"><div class="row"><label class="f" style="width:auto"><span>Du</span><input type="date" data-flt="rap.from" value="${esc(f.from)}"></label><label class="f" style="width:auto"><span>Au</span><input type="date" data-flt="rap.to" value="${esc(f.to)}"></label></div></section>`;
   const lines = allLines(co).filter(e=>(!f.from || e.r.date>=f.from) && (!f.to || e.r.date<=f.to));
   let body = '';
-  if (sub === 'balance'){
+  if (sub === 'etats'){
+    const es = UI.sub.etats || 'bilan', E = efAll(co, f.from || co.exDebut, f.to || co.exFin);
+    body = period + `<div class="row" style="margin-bottom:var(--gap)"><div class="seg">${[['bilan','Bilan'],['resultat','Compte de résultat'],['flux','Flux de trésorerie'],['notes','Notes annexes']].map(([v,l])=>`<button data-act="sub" data-k="etats" data-v="${v}" class="${es===v?'on':''}">${l}</button>`).join('')}</div><span class="spacer"></span>
+      <button class="btn secondary" data-act="csv-etats">Exporter (Excel)</button><button class="btn secondary" data-act="print">Imprimer / PDF</button></div>` + efHtml(co, es, E)
+      + `<p class="muted" style="font-size:.85em">États établis automatiquement à partir des écritures validées, selon le SYSCOHADA révisé. Ils doivent être revus et arrêtés par la direction, avec votre expert-comptable, avant dépôt (au plus tard 4 mois après la clôture).</p>`;
+  } else if (sub === 'balance'){
     const acc = {}; lines.forEach(({l})=>{ const a = acc[l.compte] || (acc[l.compte] = {d:0,c:0,lib:accountName(l, co)}); a.d += l.debit; a.c += l.credit; });
     const keys = Object.keys(acc).sort(); let td=0, tc=0;
     body = period + `<section class="card"><h2>Balance des comptes</h2><div class="tablewrap"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde débiteur</th><th class="n">Solde créditeur</th></tr></thead><tbody>
@@ -9092,6 +9302,8 @@ document.addEventListener('click', async e=>{
 
   /* exports */
   case 'csv-journal': exportJournal(); break;
+  case 'csv-etats': exportEtats(); break;
+  case 'print': window.print(); break;
   case 'sage-open': sageModal(); break;
   case 'csv-caisse': exportCaisse(); break;
   case 'csv-factures': exportFactures(b.dataset.v); break;
