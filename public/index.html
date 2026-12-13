@@ -384,7 +384,7 @@ fieldset.rzone .seg{ margin-bottom:10px; }
    ===================================================================== */
 (function(){
   'use strict';
-  if (window.claude && typeof window.claude.use === 'function') return;           // environnement Claude : stockage natif
+  if (window.finBridge && typeof window.finBridge.use === 'function') return;           // pont déjà présent
   const CLIENT = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) ;
   const ERR = (code, message) => { const e = new Error(message); e.code = code; return e; };
   const S = { seq:0, base:null, listeners:new Set(), timer:null, polling:false };
@@ -481,14 +481,14 @@ fieldset.rzone .seg{ margin-bottom:10px; }
     batchImport: async (writes, onlyIfEmpty) => { for (let i = 0; i < writes.length; i += 400) await api('POST', '/api/batch', { writes:writes.slice(i, i + 400), onlyIfEmpty: onlyIfEmpty && i === 0 }); } };
   const USER = { id: async () => null, isOwner: async () => false };
   const ASSETS = { upload: async file => api('POST', '/api/assets', file, true), delete: async id => api('DELETE', '/api/assets/' + enc(id)) };
-  window.claude = { __finareaServer:true, use: async name => {
+  window.finBridge = { __finareaServer:true, use: async name => {
     const s = await probe;
     if (name === 'db' || name === 'user' || name === 'assets'){
       if (s.mode === 'down') throw ERR('server_down', 'Le serveur FINAREA est injoignable.');
       if (s.mode !== 'server') return null;
       return name === 'db' ? DB : name === 'user' ? USER : ASSETS;
     }
-    return null;                                                               // IA, téléchargements : non fournis par ce serveur
+    return null;                                                               // lecture automatique, téléchargements : non fournis par ce serveur
   } };
 })();
 </script>
@@ -1489,9 +1489,9 @@ function srvLocalOnly(){
 }
 /* --- chargement initial --- */
 async function loadRaw(){
-  if (window.claude && typeof window.claude.use === 'function'){
+  if (window.finBridge && typeof window.finBridge.use === 'function'){
     try{
-      const [db, user, assets] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('assets')]);
+      const [db, user, assets] = await Promise.all([finBridge.use('db'), finBridge.use('user'), finBridge.use('assets')]);
       Store.userCap = user; Store.assets = assets;
       if (db){
         Store.db = db; Store.root = db.doc('compta/principal'); Store.mode = 'db';
@@ -1511,7 +1511,7 @@ async function loadRaw(){
         syncAdopt(); syncOverlay();
         return 'db';
       }
-    }catch(e){ if (window.claude.__finareaServer) throw e; Store.mode = 'local'; }
+    }catch(e){ if (window.finBridge.__finareaServer) throw e; Store.mode = 'local'; }
   }
   try{ const r = localStorage.getItem(LS_KEY4); if (r){ const d = JSON.parse(r); RAW.meta = d.meta; RAW.docs = d.docs || {}; return 'local'; } }catch(e){}
   return 'legacy';
@@ -2260,7 +2260,7 @@ function loadScript(src){
   }));
 }
 let _sample, sampleBlocked = false, sampleImages = null;
-function getSample(){ if (!(window.claude && typeof window.claude.use==='function')) return Promise.resolve(null); return _sample || (_sample = claude.use('sample')); }
+function getSample(){ if (!(window.finBridge && typeof window.finBridge.use==='function')) return Promise.resolve(null); return _sample || (_sample = finBridge.use('sample')); }
 async function aiStatus(){
   const s = await getSample();
   if (!s || sampleBlocked) return {on:false};
@@ -2389,7 +2389,7 @@ ${text ? `\nTexte extrait de la pièce (lignes dans l’ordre de lecture) :\n"""
 }
 function heuristicParse(text, co){
   const t = String(text||'').replace(/\r/g,''); const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
-  const r = { confiance:.35, remarques:'Lecture simplifiée sans intelligence artificielle : vérifiez chaque champ, surtout fournisseur et client.' };
+  const r = { confiance:.35, remarques:'Lecture simplifiée : vérifiez chaque champ, surtout fournisseur et client.' };
   const isLabel = s => /^[A-ZÉÈÀÂÊÎÔÛ'’ .\/]{2,32}\s*:/.test(s) || /^(?:t[ée]l|mail|e-?mail|ncc|rccm|adresse|nom|r[ée]gime|centre)\b/i.test(s);
   const field = (arr, re) => { for (let i=0;i<arr.length;i++){ const m = arr[i].match(re); if (m){ let v = (m[1]||'').replace(/^[:\s]+/,'').trim(); if (!v && arr[i+1] && !isLabel(arr[i+1])) v = arr[i+1].trim(); if (v) return v.replace(/\.$/,''); } } return ''; };
   const clean = s => String(s||'').replace(/\s+/g,' ').replace(/[.\s]+$/,'').trim();
@@ -2568,10 +2568,10 @@ async function readInvoice(id, forced){
       const r = await readPdf(file, st.on && st.images);
       text = r.text; images = r.images; d.pages = r.pages; colDes = r.designations || [];
       if (r.preview) setPreview(d.id, r.preview);
-      if (text.length < 40 && !images.length) throw new Error(st.on ? 'PDF scanné : la lecture d’image n’est pas disponible ici. Complétez les champs.' : 'PDF scanné : lecture impossible sans l’assistant IA. Complétez les champs.');
+      if (text.length < 40 && !images.length) throw new Error(st.on ? 'PDF scanné : la lecture d’image n’est pas disponible ici. Complétez les champs.' : 'PDF scanné : la lecture automatique n’est pas disponible ici. Complétez les champs.');
     } else if (kind === 'image'){
       setPreview(d.id, file);
-      if (!st.on) throw new Error('Photo : la lecture automatique nécessite l’assistant IA (page ouverte dans Claude). Complétez les champs.');
+      if (!st.on) throw new Error('Photo : la lecture automatique n’est pas disponible ici. Complétez les champs.');
       if (!st.images) throw new Error('La lecture de photos n’est pas disponible ici. Importez plutôt le PDF, ou complétez les champs.');
       if (sampleImages.mediaTypes && !sampleImages.mediaTypes.includes(file.type)) throw new Error(`Format d’image non pris en charge (${file.type||'inconnu'}). Utilisez JPG ou PNG.`);
       images = [file];
@@ -2970,7 +2970,7 @@ async function renderImportStatus(){
   const st = await aiStatus(); if (!$('#aiStatus')) return;
   box.innerHTML = st.on
     ? `<span class="dotst on"></span><span>Lecture automatique active${st.images?' : PDF (texte et image), photos, Excel, Word.':' : PDF numériques, Excel, Word (photos indisponibles ici).'}</span>`
-    : `<span class="dotst off"></span><span class="muted">Lecture simplifiée : ${sampleBlocked?'la lecture automatique a été refusée pour cette session':'ouvrez cette page dans Claude pour la lecture complète'}. Contrôlez chaque champ.</span>`;
+    : `<span class="dotst off"></span><span class="muted">Lecture simplifiée : ${sampleBlocked?'la lecture automatique a été refusée pour cette session':'la lecture complète n’est pas disponible ici'}. Contrôlez chaque champ.</span>`;
 }
 function bindDrop(){
   const d = $('#drop'); if (!d) return;
@@ -6035,7 +6035,7 @@ async function facturePdf(rec, save){
    29. EXPORTS
    ===================================================================== */
 async function saveFile(filename, data, mime){
-  const dl = window.claude && typeof window.claude.use==='function' ? await claude.use('downloads') : null;
+  const dl = window.finBridge && typeof window.finBridge.use==='function' ? await finBridge.use('downloads') : null;
   if (dl){
     try{ await dl.save({filename, data}); return true; }
     catch(e){ if (e && e.code==='declined') return false; if (e && e.code==='rate_limited'){ toast('Un enregistrement est déjà en cours.', true); return false; } }
