@@ -714,7 +714,8 @@ function newCompany(nom, pays='CI', from=null){
       caisse:{code:'CA01',nom:'Caisse principale',prefixe:'CA',type:'caisse',compte:'571',actif:true},
       banque:{code:'BQ01',nom:'Banque principale',prefixe:'BQ',type:'banque',compte:'521',banque:'',rib:'',devise:'',debut:'',actif:true},
       mobile:{code:'MM01',nom:'Mobile money',prefixe:'MM',type:'mobile',compte:'552',actif:true}, od:{code:'OD01',nom:'Opérations diverses',prefixe:'OD',type:'od',actif:true},
-      cheques:{code:'CH01',nom:'Chèques à encaisser',prefixe:'CH',type:'cheque',compte:'513',actif:true}, paie:{code:'PA01',nom:'Paie',prefixe:'PA',type:'paie',actif:true} },
+      cheques:{code:'CH01',nom:'Chèques à encaisser',prefixe:'CH',type:'cheque',compte:'513',actif:true}, paie:{code:'PA01',nom:'Paie',prefixe:'PA',type:'paie',actif:true},
+      an:{code:'AN01',nom:'À-nouveaux',prefixe:'AN',type:'an',actif:true} },
     modes: DEFAULT_MODES(), jtypesPerso:[], paie: defaultPaie(),
     modules:{ ...MODULE_DEFAULTS },
     stock:{ negatif:false, reintegrer:true, depots:[{id:'dep_principal', nom:'Magasin principal', actif:true}], categories:['Général'], unites:['unité','kg','litre','carton','paquet','mètre'] },
@@ -723,6 +724,7 @@ function newCompany(nom, pays='CI', from=null){
     codes:{ client:'CL', fournisseur:'FR' },
     numerotation:{ annuelle:true, chiffres:4 },
     auto:{ reglement:false, iaCompte:true, justificatifs:true },
+    cloture:{ auto:true, delai:60 }, verrou:'', exercices:[],
     regles: DEFAULT_RULES.map(([sens,mots,compte,libelle])=>({id:uid(),sens,mots,compte,libelle}))
   };
   if (from){
@@ -2020,7 +2022,8 @@ function computeEcritures(d, co){
   const lsum = (d.lignes||[]).reduce((a,l)=>a+(+l.m||0),0);
   if (!d.emise && d.lignes?.length > 1 && ht && Math.abs(lsum - ht) > Math.max(tol, 1)) alerts.push({s:'warn', m:`La somme des lignes (${fmt(lsum)}) diffère du total HT (${fmt(ht)}) : contrôlez la pièce.`});
   if (d.lecture?.erreur) alerts.push({s:'warn', m:esc(d.lecture.erreur)});
-  if (d.date && co.exDebut && co.exFin && (d.date < co.exDebut || d.date > co.exFin)) alerts.push({s:'warn', m:`Date hors de l’exercice (${frDate(co.exDebut)} – ${frDate(co.exFin)}).`});
+  const lkm = lockMsg(co, d.date); if (lkm) alerts.push({s:'danger', m:lkm});
+  else if (d.date && co.exDebut && co.exFin && (d.date < co.exDebut || d.date > co.exFin)) alerts.push({s:'warn', m:`Date hors de l’exercice (${frDate(co.exDebut)} – ${frDate(co.exFin)}).`});
   if (d.devise && d.devise !== co.devise) alerts.push({s:'warn', m:`Pièce en ${esc(d.devise)} : convertissez les montants en ${esc(co.devise)} avant validation.`});
   if (d.lecture && typeof d.lecture.confiance==='number' && d.lecture.confiance < .6 && !d.lecture.erreur) alerts.push({s:'warn', m:'Lecture incertaine : contrôlez les montants et le tiers sur la pièce.'});
   if (d.compteSource==='defaut') alerts.push({s:'warn', m:'Aucune règle ne correspond : compte par défaut, à vérifier.'});
@@ -2074,7 +2077,7 @@ const tresoOfLine = (l, co) => l.t ? (co.journaux[l.t] ? l.t : '') : (LEGACY_TRE
 function tresoSoldeType(co, type, until){ return round2(journalsOf(co, [type], true).reduce((a,j)=>a+tresoSolde(co, j.id, until),0)); }
 function tresoSolde(co, k, until){
   let s = 0;
-  recordsOf(co).forEach(r=>{ if (until && r.date > until) return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (isTresoLine(l, co, k)) s += (+l.debit||0) - (+l.credit||0); })); });
+  recordsOf(co).forEach(r=>{ if ((until && r.date > until) || r.kind === 'an') return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (isTresoLine(l, co, k)) s += (+l.debit||0) - (+l.credit||0); })); });
   return round2(s);
 }
 function capitalTotal(co){ return recordsOf(co).filter(r=>r.kind==='capital' && !isCancelled(r)).reduce((a,r)=>a+r.montant,0); }
@@ -2139,7 +2142,7 @@ async function commitOp(co, spec){
       if (!inv || isCancelled(inv)) throw new Error('Facture introuvable ou annulée.');
       const p = payInfo(inv, co); if (montant - p.reste > (+co.tolerance||1) && !spec.surplus) throw new Error(`Le montant dépasse le reste à payer (${fmt(p.reste)} ${co.devise}). Un trop-perçu nécessite une autorisation spécifique.`);
     }
-    checkCaisse(co, groupes, spec);
+    if (spec.kind !== 'an'){ checkLock(co, spec.date || today()); checkCaisse(co, groupes, spec); }
     const year = (spec.date||today()).slice(0,4);
     numberGroups(co, groupes, year, spec.bonPrefix ? spec.dir : '');
     const u = currentUser();
@@ -2858,7 +2861,7 @@ function stats(co){
   const K = co.comptes, coll = [K.tvaVentes, K.tvaPrestations], ded = [K.tvaAchats, K.tvaServices, K.tvaTransport, K.tvaImmo];
   st.tvaColl = 0; st.tvaDed = 0; st.enc = 0; st.dec = 0;
   recordsOf(co).forEach(r=>{
-    if (!inPeriod(r.date, co)) return;
+    if (!inPeriod(r.date, co) || r.kind === 'an') return;
     (r.groupes||[]).forEach(g=>{
       g.lines.forEach(l=>{ if (coll.includes(l.compte)) st.tvaColl += l.credit - l.debit; if (ded.includes(l.compte)) st.tvaDed += l.debit - l.credit; });
       const tl = g.lines.filter(l=>tresoOfLine(l, co));
@@ -3230,7 +3233,7 @@ function currentCaisse(co){ const f = UI.filters.caisse || {}; return (f.k && co
 function registreRows(co, filter, k){
   k = k || currentCaisse(co);
   const rows = [];
-  recordsOf(co).forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{
+  recordsOf(co).forEach(r=>r.kind !== 'an' && (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{
     if (!isTresoLine(l, co, k)) return;
     rows.push({ rec:r, date:r.date, seq:r.seq, piece:g.piece, libelle: r.rtype==='op' ? (r.libelle||r.motif||l.libelle) : l.libelle, tiers:r.tiers||r.beneficiaire||'', e:+l.debit||0, s:+l.credit||0 });
   })));
@@ -3542,6 +3545,117 @@ function exportEtats(){
   rows.push([csvQ('TABLEAU DES FLUX DE TRÉSORERIE'),'','','','']); E.f.rows.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
   csv(`etats_financiers_${slug(co.nom)}_${(f.to||co.exFin).slice(0,4)}.csv`, ['Réf.','Libellé','Brut','Amort./Dépréc.','Net'], rows);
 }
+/* =====================================================================
+   CLÔTURES (AUDCIF art. 22 : clôture informatique au moins trimestrielle ;
+   art. 7 : exercice de 12 mois ; à-nouveaux à l’ouverture de l’exercice suivant)
+   • Verrou de période : aucune écriture datée avant la date verrouillée.
+   • Clôture trimestrielle automatique, N jours après la fin de chaque trimestre
+     (seulement pour les trimestres saisis depuis l’arrivée dans Finarea).
+   • Clôture d’exercice : assistant avec validation humaine, à-nouveaux générés seuls.
+   ===================================================================== */
+function firstUseDate(co){ let m = ''; recordsOf(co).forEach(r=>{ const v = String(r.validatedAt||'').slice(0,10); if (v && (!m || v < m)) m = v; }); return m; }
+const CLOTURE_AUTO_DEBUT = '2026-12-01';
+function autoLockDate(co){
+  const C = co.cloture || {}; if (!C.auto) return '';
+  let start = firstUseDate(co); if (!start) return '';
+  if (start < CLOTURE_AUTO_DEBUT) start = CLOTURE_AUTO_DEBUT;
+  const delai = Math.min(Math.max(+C.delai || 60, 0), 90), t = today(); let best = '';
+  for (let y = +start.slice(0,4); y <= +t.slice(0,4); y++) for (const q of ['03-31','06-30','09-30','12-31']){ const qe = `${y}-${q}`; if (qe >= start && addDays(qe, delai) < t) best = qe; }
+  return best;
+}
+function lockDate(co){ const a = co.verrou || '', b = autoLockDate(co); return a > b ? a : b; }
+function lockMsg(co, date){
+  const L = lockDate(co); if (!date || !L || date > L) return '';
+  return `La période jusqu’au ${frDate(L)} est clôturée : aucune écriture ne peut plus y être datée. Datez l’opération après le ${frDate(L)} (la date du document reste visible dans le libellé ou la référence).`;
+}
+function checkLock(co, date){ const m = lockMsg(co, date); if (m) throw new Error(m); }
+const inAnyEx = (d, co) => inPeriod(d, co) || (co.exercices||[]).some(e=>d >= e.debut && d <= e.fin);
+function anPreview(co){
+  const E = efAll(co, co.exDebut, co.exFin), lines = [];
+  Object.entries(E.d.close).sort(([a],[b])=>a.localeCompare(b)).forEach(([c, v])=>{
+    v = round2(v); if (Math.abs(v) < .005) return;
+    const cpt = c === '12' ? (v < 0 ? '121' : '129') : c;
+    lines.push({ compte:cpt, libelle:('À-nouveau – ' + (planLabel(cpt) || cpt)).slice(0,90), debit:v > 0 ? v : 0, credit:v < 0 ? -v : 0 });
+  });
+  const R = round2(E.r.v.XI);
+  if (Math.abs(R) >= .005) lines.push(R > 0 ? { compte:'131', libelle:'À-nouveau – Résultat net : bénéfice', debit:0, credit:R } : { compte:'139', libelle:'À-nouveau – Résultat net : perte', debit:-R, credit:0 });
+  const D = lines.reduce((a,l)=>a+l.debit,0), Cr = lines.reduce((a,l)=>a+l.credit,0);
+  return { E, R, lines, D:round2(D), C:round2(Cr) };
+}
+async function closeExercise(co){
+  if (!can('parametres', co.id)) throw new Error('Seul un administrateur de l’entreprise peut clôturer l’exercice.');
+  if (today() <= co.exFin) throw new Error(`L’exercice se termine le ${frDate(co.exFin)} : la clôture est possible à partir du lendemain.`);
+  const ctl = runControls(co).filter(x=>x.niveau==='danger'); if (ctl.length) throw new Error('Corrigez d’abord les anomalies des contrôles comptables : ' + ctl.map(x=>x.titre).join(', ') + '.');
+  const start = addDays(co.exFin, 1);
+  if (recordsOf(co).some(r=>isAN(r) && r.date === start)) throw new Error('Les à-nouveaux de cet exercice existent déjà.');
+  if (!co.journaux.an) co.journaux.an = { code:'AN01', nom:'À-nouveaux', prefixe:'AN', type:'an', actif:true };
+  const P = anPreview(co); if (Math.abs(P.D - P.C) > .5) throw new Error('Les à-nouveaux ne sont pas équilibrés : lancez les contrôles comptables.');
+  const old = { debut:co.exDebut, fin:co.exFin };
+  let rec = null;
+  if (P.lines.length) rec = await commitOp(co, { kind:'an', date:start, montant:P.D, libelle:`À-nouveaux de l’exercice ouvert le ${frDate(start)}`, groupes:[{ jkey:'an', journal:co.journaux.an.nom, code:co.journaux.an.code, lines:P.lines }] });
+  const u = currentUser();
+  co.exercices = [...(co.exercices||[]), { ...old, resultat:P.R, an:rec ? rec.piece : '', closedAt:nowIso(), closedBy:u?.nom||u?.login||'' }];
+  if ((co.verrou||'') < old.fin) co.verrou = old.fin;
+  co.exDebut = start; co.exFin = addDays(`${+start.slice(0,4)+1}${start.slice(4)}`, -1);
+  UI.filters.rap = null;
+  await Store.saveCompany(co);
+  audit('cloture', `Clôture de l’exercice ${frDate(old.debut)} – ${frDate(old.fin)} : résultat ${fmt(P.R)} ${co.devise}${rec ? ', à-nouveaux ' + rec.piece : ''}`, { companyId:co.id, piece:rec ? rec.piece : '' });
+  return { rec, R:P.R, old };
+}
+function closeExerciseModal(){
+  const co = company(), P = anPreview(co), start = addDays(co.exFin, 1);
+  const drafts = S.drafts.filter(d=>d.companyId===co.id && d.date && d.date <= co.exFin).length;
+  const chk = (id, t) => `<label class="check"><input type="checkbox" id="${id}"><span>${t}</span></label>`;
+  modal(`Clôturer l’exercice ${frDate(co.exDebut)} – ${frDate(co.exFin)}`, `
+    <p>Résultat de l’exercice : <strong>${fmt(P.R)} ${esc(co.devise)}</strong> (${P.R >= 0 ? 'bénéfice' : 'perte'}). Les à-nouveaux (${P.lines.length} ligne(s), ${fmt(P.D)} ${esc(co.devise)}) seront passés le ${frDate(start)} dans le journal des à-nouveaux, et l’exercice suivant s’ouvrira.</p>
+    ${drafts ? `<div class="alert warn">${drafts} brouillon(s) daté(s) de cet exercice ne sont pas validés : après la clôture, ils ne pourront plus être datés dans cet exercice.</div>` : ''}
+    <p class="muted">Avant de clôturer, vérifiez avec votre expert-comptable :</p>
+    ${chk('cl1','L’inventaire physique du stock est fait et la variation de stock est passée.')}
+    ${chk('cl2','Les dotations aux amortissements et les provisions de l’exercice sont passées.')}
+    ${chk('cl3','Les comptes bancaires sont rapprochés et les comptes clients et fournisseurs sont justifiés.')}
+    ${chk('cl4','J’ai relu le bilan et le compte de résultat. Je sais que la clôture est définitive.')}`,
+    [{label:'Annuler'},{label:'Clôturer l’exercice', kind:'danger', run: async w=>{
+      if (!['cl1','cl2','cl3','cl4'].every(i=>w.querySelector('#'+i).checked)) throw new Error('Cochez les quatre vérifications pour clôturer.');
+      const r = await closeExercise(co);
+      toast(`Exercice clôturé. Résultat ${fmt(r.R)} ${co.devise}${r.rec ? ', à-nouveaux ' + r.rec.piece : ''}.`); render();
+    }}], { wide:true });
+}
+function lockModal(){
+  const co = company(), L = lockDate(co), t = today(), opts = [];
+  for (let i = 1; i <= 18; i++){ const d = new Date(t.slice(0,7) + '-01T12:00:00'); d.setMonth(d.getMonth() - i + 1); const end = addDays(d.toISOString().slice(0,10), -1); if (end > L) opts.push(end); }
+  if (!opts.length) return toast('Aucun mois terminé à clôturer.', true);
+  modal('Clôturer une période', `<p>Toutes les écritures jusqu’à la date choisie seront figées : plus aucune pièce ne pourra y être datée. Cette clôture est définitive.</p>
+    <label class="f"><span>Clôturer jusqu’au</span><select id="lkTo">${opts.map(o=>`<option value="${o}">${frDate(o)}</option>`).join('')}</select></label>`,
+    [{label:'Annuler'},{label:'Clôturer la période', kind:'danger', run: async w=>{
+      if (!can('parametres', co.id)) throw new Error('Réservé à un administrateur de l’entreprise.');
+      const v = val(w,'lkTo'); if (!v || v <= lockDate(co)) throw new Error('Date déjà clôturée.');
+      co.verrou = v; await Store.saveCompany(co);
+      audit('cloture', `Période clôturée jusqu’au ${frDate(v)}`, { companyId:co.id });
+      toast(`Période clôturée jusqu’au ${frDate(v)}.`); render();
+    }}]);
+}
+function clotureCard(co){
+  const L = lockDate(co), C = co.cloture || {}, adm = can('parametres'), canEx = today() > co.exFin;
+  const ex = (co.exercices||[]).slice().reverse();
+  return `<section class="card"><h2>Clôtures</h2>
+    <p>${L ? `Période clôturée jusqu’au <strong>${frDate(L)}</strong> : aucune écriture ne peut y être datée.` : 'Aucune période clôturée pour le moment.'}
+    ${C.auto ? ` Clôture trimestrielle automatique ${+C.delai||60} jours après la fin de chaque trimestre.` : ' Clôture trimestrielle automatique désactivée.'}</p>
+    ${adm ? `<div class="row"><button class="btn secondary" data-act="lock-period">Clôturer une période</button>
+      <label class="check" style="width:auto"><input type="checkbox" id="lkAuto" ${C.auto?'checked':''}><span>Clôture trimestrielle automatique</span></label>
+      <label class="f" style="width:auto"><span>Délai après le trimestre (jours)</span><input type="number" min="0" max="90" value="${+C.delai||60}" id="lkDelai" style="width:90px"></label></div>` : ''}
+    <h3 style="margin-top:16px">Exercice en cours : ${frDate(co.exDebut)} – ${frDate(co.exFin)}</h3>
+    ${adm ? `<button class="btn ${canEx?'':'secondary'}" data-act="close-ex" ${canEx?'':'disabled'}>Clôturer l’exercice</button> ${canEx ? '' : `<span class="muted">Possible à partir du ${frDate(addDays(co.exFin,1))}.</span>`}` : ''}
+    ${ex.length ? `<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Exercice</th><th class="n">Résultat</th><th>À-nouveaux</th><th>Clôturé le</th><th>Par</th></tr></thead><tbody>${ex.map(e=>`<tr><td>${frDate(e.debut)} – ${frDate(e.fin)}</td><td class="n">${fmt(e.resultat)}</td><td>${esc(e.an||'—')}</td><td>${frDate(String(e.closedAt).slice(0,10))}</td><td>${esc(e.closedBy||'')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  </section>`;
+}
+document.addEventListener('change', async e=>{
+  const id = e.target.id; if (id !== 'lkAuto' && id !== 'lkDelai') return;
+  const co = company(); if (!co || !can('parametres', co.id)) return;
+  co.cloture = co.cloture || {};
+  if (id === 'lkAuto') co.cloture.auto = e.target.checked; else co.cloture.delai = Math.min(Math.max(Math.round(+e.target.value || 0), 0), 90);
+  await Store.saveCompany(co); audit('parametres', `Clôture trimestrielle automatique : ${co.cloture.auto ? 'activée, ' + co.cloture.delai + ' jours après le trimestre' : 'désactivée'}`, { companyId:co.id });
+  toast('Réglage de clôture enregistré.'); render();
+});
 function pgRapports(){
   const co = company(), sub = UI.sub.rapports || 'etats';
   const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
@@ -3581,7 +3695,7 @@ function pgRapports(){
     body = block('V') + block('A');
   } else if (sub === 'tva'){
     const K = co.comptes; const coll = [K.tvaVentes, K.tvaPrestations], ded = [K.tvaAchats, K.tvaServices, K.tvaTransport, K.tvaImmo];
-    const m = {}; lines.forEach(({r,l})=>{ const k = (r.date||'').slice(0,7); const x = m[k] || (m[k] = {c:0,d:0}); if (coll.includes(l.compte)) x.c += l.credit - l.debit; if (ded.includes(l.compte)) x.d += l.debit - l.credit; });
+    const m = {}; lines.forEach(({r,l})=>{ if (r.kind === 'an') return; const k = (r.date||'').slice(0,7); const x = m[k] || (m[k] = {c:0,d:0}); if (coll.includes(l.compte)) x.c += l.credit - l.debit; if (ded.includes(l.compte)) x.d += l.debit - l.credit; });
     body = period + `<section class="card"><h2>TVA par mois</h2><p class="lead">TVA facturée moins TVA récupérable, d’après les écritures validées. À rapprocher de votre déclaration.</p><div class="tablewrap"><table><thead><tr><th>Mois</th><th class="n">TVA facturée</th><th class="n">TVA récupérable</th><th class="n">TVA due</th><th class="n">Crédit de TVA</th></tr></thead><tbody>
       ${Object.keys(m).sort().map(k=>{ const x = m[k], due = x.c - x.d; return `<tr><td>${k.split('-').reverse().join('/')}</td><td class="n">${fmt(x.c)}</td><td class="n">${fmt(x.d)}</td><td class="n">${due>0?fmt(due):''}</td><td class="n">${due<0?fmt(-due):''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucune TVA.</td></tr>'}
       </tbody></table></div></section>`;
@@ -3935,7 +4049,7 @@ function pgUtilisateurs(){
   }
   return pageHead('Utilisateurs / accès', 'Entreprises autorisées, profils, droits par module et traçabilité.') + tabs + body;
 }
-const AUDIT_LABELS = { clinique:'Clinique', conflit:'Conflit de synchronisation', validation:'Validation', creation:'Création', import:'Import / lecture', annulation:'Annulation', correction:'Correction', tiers:'Fiche tiers', parametres:'Paramètres', connexion:'Connexion', deconnexion:'Déconnexion', suppression:'Suppression de brouillon', utilisateur:'Utilisateur', securite:'Sécurité', autorisation:'Autorisation', sauvegarde:'Sauvegarde', refus:'Accès refusé', stock:'Stock', flotte:'Flotte', maintenance:'Maintenance' };
+const AUDIT_LABELS = { cloture:'Clôture', clinique:'Clinique', conflit:'Conflit de synchronisation', validation:'Validation', creation:'Création', import:'Import / lecture', annulation:'Annulation', correction:'Correction', tiers:'Fiche tiers', parametres:'Paramètres', connexion:'Connexion', deconnexion:'Déconnexion', suppression:'Suppression de brouillon', utilisateur:'Utilisateur', securite:'Sécurité', autorisation:'Autorisation', sauvegarde:'Sauvegarde', refus:'Accès refusé', stock:'Stock', flotte:'Flotte', maintenance:'Maintenance' };
 function levelOf(a, m){
   if (!a || !a.perms) return '';
   const P = MODULE_PERMS[m], ks = [...P.read, ...P.write];
@@ -5249,7 +5363,7 @@ function runControls(co){
   Object.entries(series).forEach(([s, ns])=>{ const set = new Set(ns), max = Math.max(...ns); const miss = []; for (let i=1;i<=max;i++) if (!set.has(i)) miss.push(i); if (miss.length) gaps.push(`Série ${s} : ${miss.length} numéro(s) absent(s) (${miss.slice(0,6).join(', ')}${miss.length>6?'…':''})`); });
   add('Séquences de pièces', dup.length ? 'danger' : 'warn', [...dup, ...gaps], `${Object.keys(series).length} série(s) continues, sans doublon.`);
   const dates = [];
-  recs.forEach(r=>{ if (r.kind==='extourne') return; if (!inPeriod(r.date, co)) dates.push(`${r.piece} datée du ${frDate(r.date)}, hors exercice`); if (r.date > today()) dates.push(`${r.piece} datée dans le futur (${frDate(r.date)})`); const i = r.invoiceId && recById(r.invoiceId); if (i && r.date < i.date) dates.push(`Règlement ${r.piece} antérieur à la facture ${i.numero}`); });
+  recs.forEach(r=>{ if (r.kind==='extourne') return; if (!inAnyEx(r.date, co)) dates.push(`${r.piece} datée du ${frDate(r.date)}, hors exercice`); if (r.date > today()) dates.push(`${r.piece} datée dans le futur (${frDate(r.date)})`); const i = r.invoiceId && recById(r.invoiceId); if (i && r.date < i.date) dates.push(`Règlement ${r.piece} antérieur à la facture ${i.numero}`); });
   add('Dates comptables', 'warn', dates.slice(0,30), `Toutes les pièces sont datées dans l’exercice ${frDate(co.exDebut)} – ${frDate(co.exFin)}.`);
   const jr = [];
   recs.forEach(r=>(r.groupes||[]).forEach(g=>{ if (!co.journaux[g.jkey]) jr.push(`${g.piece} : journal ${g.code} introuvable dans le paramétrage`); g.lines.forEach(l=>{ if (l.t && !co.journaux[l.t]) jr.push(`${g.piece} : compte financier « ${l.t} » inconnu`); }); }));
@@ -5257,7 +5371,7 @@ function runControls(co){
   const codesJ = {}; journalsOf(co, null, true).forEach(j=>{ (codesJ[j.code] = codesJ[j.code] || []).push(j); }); Object.entries(codesJ).forEach(([c, l])=>{ if (l.length > 1) jr.push(`Code journal ${c} utilisé par ${l.length} journaux`); });
   add('Journaux', 'danger', jr, `${journalsOf(co, null, true).length} journal(aux) paramétré(s), toutes les écritures y sont rattachées.`);
   const cp = [];
-  recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (!validCompte(l.compte)) cp.push(`${g.piece} : compte « ${l.compte} » invalide`); else if (/^5/.test(l.compte) && !l.t && !LEGACY_TRESO.some(k=>co.comptes[k]===l.compte) && g.jkey!=='od') cp.push(`${g.piece} : compte ${l.compte} mouvementé hors journal financier`); })));
+  recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (!validCompte(l.compte)) cp.push(`${g.piece} : compte « ${l.compte} » invalide`); else if (/^5/.test(l.compte) && !l.t && !LEGACY_TRESO.some(k=>co.comptes[k]===l.compte) && g.jkey!=='od' && g.jkey!=='an') cp.push(`${g.piece} : compte ${l.compte} mouvementé hors journal financier`); })));
   add('Comptes', 'danger', cp.slice(0,30), 'Tous les comptes utilisés sont valides.');
   const hp = new Set(); recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (validCompte(l.compte) && !planStrict(l.compte)) hp.add(String(l.compte)); })));
   add('Plan de comptes SYSCOHADA', 'warn', [...hp].slice(0,30).map(c=>`Compte ${c} : le compte à 3 chiffres ${c.slice(0,3)} n’existe pas dans le plan SYSCOHADA révisé`), 'Tous les comptes utilisés suivent le plan SYSCOHADA révisé.');
@@ -5324,7 +5438,7 @@ function pgControles(){
   const tagFor = n => n==='ok' ? '<span class="tag good">Conforme</span>' : n==='warn' ? '<span class="tag warn">À vérifier</span>' : '<span class="tag danger">Anomalie</span>';
   return pageHead('Contrôles comptables', 'Vérifications automatiques recalculées à chaque ouverture de cette page.') + `
   <div class="kpis">${kpi('Contrôles conformes', `${nb('ok')} / ${res.length}`, '', '', nb('danger')?'':'main')}${kpi('À vérifier', `${nb('warn')}`, '')}${kpi('Anomalies', `${nb('danger')}`, '', '', nb('danger')?'hot':'')}</div>
-  <section class="card">${res.map(r=>`<div class="ctl"><div>${tagFor(r.niveau)}</div><div><strong>${esc(r.titre)}</strong>${r.niveau==='ok' ? `<div class="muted" style="font-size:.9em">${esc(r.okMsg)}</div>` : `<ul>${r.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`}</div></div>`).join('')}</section>`;
+  <section class="card">${res.map(r=>`<div class="ctl"><div>${tagFor(r.niveau)}</div><div><strong>${esc(r.titre)}</strong>${r.niveau==='ok' ? `<div class="muted" style="font-size:.9em">${esc(r.okMsg)}</div>` : `<ul>${r.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`}</div></div>`).join('')}</section>` + clotureCard(co);
 }
 function cancelModal(rec, correct){
   modal(correct ? `Corriger la pièce ${esc(rec.piece)}` : `Annuler la pièce ${esc(rec.piece)}`, `
@@ -9303,6 +9417,8 @@ document.addEventListener('click', async e=>{
   /* exports */
   case 'csv-journal': exportJournal(); break;
   case 'csv-etats': exportEtats(); break;
+  case 'lock-period': lockModal(); break;
+  case 'close-ex': closeExerciseModal(); break;
   case 'print': window.print(); break;
   case 'sage-open': sageModal(); break;
   case 'csv-caisse': exportCaisse(); break;
