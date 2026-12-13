@@ -350,6 +350,36 @@ fieldset.rzone .seg{ margin-bottom:10px; }
 .netbox{ display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--accent); color:var(--on-accent); border-radius:10px; padding:10px 14px; margin-top:10px; }
 .netbox strong{ font-size:1.35em; font-variant-numeric:tabular-nums; }
 .pp-card{ border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
+/* ---------- Interventions ---------- */
+.linkbtn{ background:none; border:0; padding:0; color:var(--accent-ink, var(--accent)); cursor:pointer; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:2px; }
+.itv-photos{ display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; margin-top:8px; }
+.itv-photos figure{ margin:0; }
+.itv-photos .itv-ph{ display:block; width:100%; aspect-ratio:1; padding:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--card2); cursor:zoom-in; }
+.itv-photos .itv-ph img{ width:100%; height:100%; object-fit:cover; display:block; }
+.itv-photos figcaption{ font-size:.85em; margin-top:4px; }
+.itv-checks{ display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:0 12px; }
+.itv-week{ display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:var(--gap, 12px); }
+.itv-day h3{ margin:0 0 8px; font-size:.95em; text-transform:capitalize; }
+.itv-day.today{ border-color:var(--accent); box-shadow:inset 0 3px 0 var(--accent); }
+.itv-pcard{ display:flex; flex-direction:column; gap:2px; width:100%; text-align:left; background:var(--card2); border:1px solid var(--border); border-left:4px solid var(--info, #3b82f6); border-radius:8px; padding:7px 9px; margin-bottom:6px; cursor:pointer; color:inherit; font:inherit; }
+.itv-pcard small{ color:var(--muted); }
+.itv-pcard.u-haute, .itv-mcard.u-haute{ border-left-color:var(--warn, #e0a100); }
+.itv-pcard.u-critique, .itv-mcard.u-critique{ border-left-color:var(--danger); }
+.itv-pcard.u-basse{ border-left-color:var(--border); }
+.itv-week-day{ display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px; }
+.itv-tobook{ display:flex; flex-direction:column; gap:4px; }
+.itv-mobile{ max-width:760px; }
+.itv-mcard{ border-left:4px solid var(--info, #3b82f6); }
+.itv-mcard .row{ flex-wrap:wrap; gap:6px; }
+.itv-hist{ list-style:none; padding:0; margin:0; }
+.itv-hist li{ padding:6px 0; border-bottom:1px solid var(--border); }
+.itv-hist li:last-child{ border-bottom:0; }
+label.busy{ opacity:.6; pointer-events:none; }
+@media (max-width:640px){
+  .itv-mcard .btn{ flex:1 1 auto; min-height:44px; }
+  .itv-photos{ grid-template-columns:repeat(3, 1fr); }
+  .itv-week{ grid-template-columns:1fr; }
+}
 </style>
 </head>
 <body>
@@ -577,10 +607,11 @@ const PERMS = [
   ['stock_voir','Consulter le stock'], ['stock_gerer','Gérer les articles et les mouvements de stock'], ['stock_valider','Valider les inventaires'],
   ['flotte_voir','Consulter la flotte'], ['flotte_gerer','Gérer la flotte (véhicules, conducteurs, opérations)'],
   ['clinique_voir','Clinique : consulter les dossiers patients'], ['clinique_accueil','Clinique : accueil (créer et modifier les patients, file d’attente)'], ['clinique_medical','Clinique : médical (consultations et prescriptions)'], ['clinique_labo','Clinique : laboratoire (prélèvements et saisie des résultats)'], ['clinique_labo_valider','Clinique : laboratoire (validation et rectification des résultats)'], ['clinique_pharma','Clinique : pharmacie (délivrances, ventes, réceptions, lots)'], ['clinique_caisse','Clinique : caisse (facturation, encaissements, avances)'], ['clinique_remise','Clinique : remises, autorisations exceptionnelles, remboursements'],
+  ['itv_voir','Interventions : consulter les demandes, bons, commandes et livraisons'], ['itv_tech','Interventions : technicien (réaliser ses interventions et livraisons, photos, signature)'], ['itv_gerer','Interventions : gérer (demandes, planning, contrats, bons de commande et de livraison)'],
   ['exporter','Exporter des données (CSV, PDF)'],
   ['utilisateurs','Gérer les utilisateurs et consulter l’audit']
 ];
-const ROLE_NAMES = {admin:'Super administrateur', admin_ent:'Administrateur principal (clinique / entreprise)', directeur:'Directeur', resp_dept:'Responsable de département', comptable:'Comptable', caissier:'Caissier', stock:'Gestionnaire de stock', flotte:'Gestionnaire de flotte', accueil:'Agent d’accueil (clinique)', medecin:'Médecin (clinique)', infirmier:'Infirmier (clinique)', technicien:'Technicien de laboratoire (clinique)', biologiste:'Biologiste responsable (clinique)', pharmacien:'Pharmacien (clinique)', caissier_cli:'Caissier (clinique)', lecteur:'Consultation seule'};
+const ROLE_NAMES = {admin:'Super administrateur', admin_ent:'Administrateur principal (clinique / entreprise)', directeur:'Directeur', resp_dept:'Responsable de département', comptable:'Comptable', caissier:'Caissier', stock:'Gestionnaire de stock', flotte:'Gestionnaire de flotte', accueil:'Agent d’accueil (clinique)', medecin:'Médecin (clinique)', infirmier:'Infirmier (clinique)', technicien:'Technicien de laboratoire (clinique)', biologiste:'Biologiste responsable (clinique)', pharmacien:'Pharmacien (clinique)', caissier_cli:'Caissier (clinique)', tech_itv:'Technicien d’intervention', resp_itv:'Responsable des interventions', lecteur:'Consultation seule'};
 function defaultRoles(){
   const all = Object.fromEntries(PERMS.map(([k])=>[k,true]));
   const pick = ks => Object.fromEntries(PERMS.map(([k])=>[k, ks.includes(k)]));
@@ -594,8 +625,10 @@ function defaultRoles(){
     caissier_cli: pick(['dashboard','gestion','reglements','caisse','clinique_voir','clinique_caisse','exporter']),
     pharmacien: pick(['dashboard','clinique_voir','clinique_pharma','stock_voir','exporter']),
     technicien: pick(['dashboard','clinique_voir','clinique_labo']), biologiste: pick(['dashboard','clinique_voir','clinique_labo','clinique_labo_valider']),
-    lecteur: pick(['dashboard','gestion','rapports','caisse','paie_voir','stock_voir','flotte_voir','exporter']),
-    directeur: pick(['dashboard','gestion','rapports','caisse','paie_voir','stock_voir','flotte_voir','clinique_voir','exporter']),
+    tech_itv: pick(['dashboard','itv_voir','itv_tech']),
+    resp_itv: pick(['dashboard','itv_voir','itv_tech','itv_gerer','stock_voir','factures','gestion','tiers','exporter']),
+    lecteur: pick(['dashboard','gestion','rapports','caisse','paie_voir','stock_voir','flotte_voir','itv_voir','exporter']),
+    directeur: pick(['dashboard','gestion','rapports','caisse','paie_voir','stock_voir','flotte_voir','clinique_voir','itv_voir','exporter']),
     resp_dept: pick(['dashboard'])
   };
 }
@@ -692,7 +725,7 @@ function montantLettres(n, dev){
    ===================================================================== */
 let S = emptyState();
 function emptyState(){ return { prefs:defaultPrefs(), securite:{loginActif:false}, roles:defaultRoles(), users:[], companies:[], currentCompany:null,
-  drafts:[], records:[], tiers:[], audit:[], counters:{}, logos:{}, salaries:[], paies:[], keyring:{}, recovery:null, articles:[], inventaires:[], stockmv:[], vehicules:[], conducteurs:[], flotteops:[], patients:[], consultations:[], notifications:[], labo:[], pharma:[], lots:[], prestations:[], releves:[], platform:{} }; }
+  drafts:[], records:[], tiers:[], audit:[], counters:{}, logos:{}, salaries:[], paies:[], keyring:{}, recovery:null, articles:[], inventaires:[], stockmv:[], vehicules:[], conducteurs:[], flotteops:[], patients:[], consultations:[], notifications:[], labo:[], pharma:[], lots:[], prestations:[], releves:[], interventions:[], equipements:[], contrats:[], commandes:[], livraisons:[], platform:{} }; }
 const UI = { route:'dashboard', sub:{}, pset:'entreprise', filters:{}, open:{}, previews:{}, ready:false, navOpen:false, importSens:'auto', session:null, company:null };
 const FILES = new Map();
 const SESSION_ID = uid();
@@ -720,6 +753,8 @@ function newCompany(nom, pays='CI', from=null){
     modules:{ ...MODULE_DEFAULTS },
     stock:{ negatif:false, reintegrer:true, depots:[{id:'dep_principal', nom:'Magasin principal', actif:true}], categories:['Général'], unites:['unité','kg','litre','carton','paquet','mètre'] },
     flotte:{ alerteJours:30, alerteKm:500, types:['Voiture','Moto','Tricycle','Camion','Utilitaire','Autre'] },
+    interventions:{ tauxHoraire:0, deplacement:0, avance:14, maxPhotos:10, prefixe:'INT', prefixeCmd:'BC', prefixeBl:'BL', prefixeRec:'BR', compteMo:'706', comptePieces:'701',
+      metiers:['Informatique et réseaux','Froid et climatisation','Électricité','Plomberie','Sécurité et vidéosurveillance','Groupes électrogènes','Autre'] },
     caisse:{ prefEntree:'BE', prefSortie:'BS', soldeNegatif:false, plafondSortie:0 },
     codes:{ client:'CL', fournisseur:'FR' },
     numerotation:{ annuelle:true, chiffres:4 },
@@ -728,7 +763,7 @@ function newCompany(nom, pays='CI', from=null){
     regles: DEFAULT_RULES.map(([sens,mots,compte,libelle])=>({id:uid(),sens,mots,compte,libelle}))
   };
   if (from){
-    ['comptes','aux','journaux','numerotation','auto','activite','tolerance','assujetti','tva','devise','pays','regime','caisse','codes','delai','theme','modes','jtypesPerso','paie','modules','stock','flotte'].forEach(k=>{ if (from[k] !== undefined) co[k]=clone(from[k]); });
+    ['comptes','aux','journaux','numerotation','auto','activite','tolerance','assujetti','tva','devise','pays','regime','caisse','codes','delai','theme','modes','jtypesPerso','paie','modules','stock','flotte','interventions'].forEach(k=>{ if (from[k] !== undefined) co[k]=clone(from[k]); });
     co.facture = {...clone(from.facture), mentions:'', piedPage:''};
     co.regles = from.regles.map(r=>({...r, id:uid()}));
   }
@@ -840,14 +875,15 @@ const MODULES = [
   ['paie','Paie','Salariés, bulletins, états de paie'],
   ['stock','Gestion de stock','Articles, dépôts, entrées, sorties, inventaires'],
   ['flotte','Gestion de flotte','Véhicules, motos, conducteurs, carburant, entretien'],
-  ['clinique','Clinique','Patients, consultations, prescriptions']
+  ['clinique','Clinique','Patients, consultations, prescriptions'],
+  ['interventions','Interventions','Demandes, planning, bons d’intervention, commandes, livraisons, contrats']
 ];
-const MODULE_DEFAULTS = { facturation:true, compta:true, tresorerie:true, paie:true, stock:false, flotte:false, clinique:false };
+const MODULE_DEFAULTS = { facturation:true, compta:true, tresorerie:true, paie:true, stock:false, flotte:false, clinique:false, interventions:false };
 const PERM_MODULE = { factures:'facturation', gestion:'facturation', valider:'facturation', reglements:'facturation', tiers:'facturation',
   compta:'compta', rapports:'compta', caisse:'tresorerie', bons:'tresorerie', bons_valider:'tresorerie', capital:'tresorerie', depassement:'tresorerie',
-  salaries:'paie', paie:'paie', paie_valider:'paie', paie_voir:'paie', stock_voir:'stock', stock_gerer:'stock', stock_valider:'stock', flotte_voir:'flotte', flotte_gerer:'flotte', clinique_voir:'clinique', clinique_accueil:'clinique', clinique_medical:'clinique', clinique_labo:'clinique', clinique_labo_valider:'clinique', clinique_pharma:'clinique', clinique_caisse:'clinique', clinique_remise:'clinique' };
+  salaries:'paie', paie:'paie', paie_valider:'paie', paie_voir:'paie', stock_voir:'stock', stock_gerer:'stock', stock_valider:'stock', flotte_voir:'flotte', flotte_gerer:'flotte', clinique_voir:'clinique', clinique_accueil:'clinique', clinique_medical:'clinique', clinique_labo:'clinique', clinique_labo_valider:'clinique', clinique_pharma:'clinique', clinique_caisse:'clinique', clinique_remise:'clinique', itv_voir:'interventions', itv_tech:'interventions', itv_gerer:'interventions' };
 /* un droit « complet » implique le droit de consultation correspondant */
-const IMPLIES = { paie:'paie_voir', paie_valider:'paie_voir', salaries:'paie_voir', stock_gerer:'stock_voir', stock_valider:'stock_voir', flotte_gerer:'flotte_voir', clinique_accueil:'clinique_voir', clinique_medical:'clinique_voir', clinique_labo:'clinique_voir', clinique_labo_valider:'clinique_labo', clinique_pharma:'clinique_voir', clinique_caisse:'clinique_voir', clinique_remise:'clinique_caisse' };
+const IMPLIES = { paie:'paie_voir', paie_valider:'paie_voir', salaries:'paie_voir', stock_gerer:'stock_voir', stock_valider:'stock_voir', flotte_gerer:'flotte_voir', clinique_accueil:'clinique_voir', clinique_medical:'clinique_voir', clinique_labo:'clinique_voir', clinique_labo_valider:'clinique_labo', clinique_pharma:'clinique_voir', clinique_caisse:'clinique_voir', clinique_remise:'clinique_caisse', itv_tech:'itv_voir', itv_gerer:'itv_voir' };
 /* niveaux proposés par module dans la fiche utilisateur */
 const MODULE_PERMS = {
   facturation:{ read:['gestion'], write:['factures','valider','reglements','tiers'] },
@@ -856,7 +892,8 @@ const MODULE_PERMS = {
   paie:{ read:['paie_voir'], write:['paie','salaries','paie_valider'] },
   stock:{ read:['stock_voir'], write:['stock_gerer','stock_valider'] },
   flotte:{ read:['flotte_voir'], write:['flotte_gerer'] },
-  clinique:{ read:['clinique_voir'], write:['clinique_accueil','clinique_medical','clinique_labo','clinique_labo_valider','clinique_pharma','clinique_caisse','clinique_remise'] }
+  clinique:{ read:['clinique_voir'], write:['clinique_accueil','clinique_medical','clinique_labo','clinique_labo_valider','clinique_pharma','clinique_caisse','clinique_remise'] },
+  interventions:{ read:['itv_voir'], write:['itv_tech','itv_gerer'] }
 };
 function accessOf(u, cid){
   if (!u || !cid) return null;
@@ -994,8 +1031,9 @@ async function decObj(cid, x){
    ===================================================================== */
 const RAW = { meta:null, docs:{} };
 const LS_KEY4 = 'ohada_compta_v4';
-const COLLS = ['entreprises','compteurs','logos','tiers','drafts','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'];
+const COLLS = ['entreprises','compteurs','logos','tiers','drafts','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves','interventions','equipements','contrats','commandes','livraisons'];
 const BUCKETS = ['pieces','audit','stockmv','flotteops'];
+const ITV_COLLS = ['interventions','equipements','contrats','commandes','livraisons'];
 const Store = {
   mode:'local', db:null, root:null, chains:{}, localTimer:null, unsubs:[], userCap:null, assets:null, sys:false, coSaved:{}, inLock:0,
   path(...p){ return this.root.collection(p[0]).doc(p[1]); },
@@ -1082,6 +1120,8 @@ const Store = {
   saveArticle(a){ return this.putDoc('articles', a.id, a, a.companyId); },
   saveInventaire(x){ return this.putDoc('inventaires', x.id, x, x.companyId); },
   saveReleve(x){ return this.putDoc('releves', x.id, x, x.companyId); },
+  saveItv(coll, x){ return this.putDoc(coll, x.id, x, x.companyId); },
+  deleteItv(coll, id){ return this.delDoc(coll, id); },
   deleteReleve(id){ return this.delDoc('releves', id); },
   deleteInventaire(id){ return this.delDoc('inventaires', id); },
   appendStockMv(m){ return this.putItem('stockmv', m.bucket, m.id, m, m.companyId); },
@@ -1119,11 +1159,13 @@ const Store = {
   }
 };
 /* écriture refusée si le profil n’a aucun droit sur la collection (lecture ou transmission entre services) */
-const COLL_WRITE_EXTRA = { prestations:['clinique_accueil'], stockmv:['clinique_pharma','stock_gerer'], drafts:['compta','clinique_caisse','clinique_pharma'], notifications:['clinique_voir'],
+const COLL_WRITE_ONLY = { interventions:['itv_tech','itv_gerer'], livraisons:['itv_tech','itv_gerer'], commandes:['itv_tech','itv_gerer'], equipements:['itv_tech','itv_gerer'], contrats:['itv_gerer'] };
+const COLL_WRITE_EXTRA = { prestations:['clinique_accueil'], stockmv:['clinique_pharma','stock_gerer','itv_tech','itv_gerer'], drafts:['compta','clinique_caisse','clinique_pharma'], notifications:['clinique_voir'],
   pieces:['clinique_caisse','clinique_pharma','factures','reglements','bons','bons_valider','valider','capital','paie_valider','stock_gerer','flotte_gerer','annuler'] };
 function storeWriteGuard(coll, cid){
   if (Store.sys || !COLL_PERM[coll]) return;
-  if ([].concat(COLL_PERM[coll], COLL_WRITE_EXTRA[coll] || []).some(p=>can(p, cid))) return;
+  const only = COLL_WRITE_ONLY[coll];   // interventions : la consultation ne donne pas le droit d’écrire
+  if (only ? only.some(p=>can(p, cid)) : [].concat(COLL_PERM[coll], COLL_WRITE_EXTRA[coll] || []).some(p=>can(p, cid))) return;
   accessDenied(cid, 'écriture ' + coll);
   throw new Error(`Accès refusé : votre profil ne permet pas de modifier ces données (${SYNC_LABELS[coll] || coll}).`);
 }
@@ -1150,7 +1192,7 @@ const SYNC_PERM = ['sealed','invalid_argument','quota_exceeded','transform_error
 const syncTransient = e => !SYNC_PERM.includes(e && e.code);
 function tmo(p, ms = 25000){ let t; return Promise.race([p, new Promise((_, rej)=>{ t = setTimeout(()=>rej({ code:'timeout', message:'Délai dépassé' }), ms); })]).finally(()=>clearTimeout(t)); }
 const SYNC_LABELS = { entreprises:'Fiche entreprise', compteurs:'Numérotation', logos:'Logo', tiers:'Client / fournisseur', drafts:'Pièce en préparation', salaries:'Salarié', paies:'Paie',
-  articles:'Article', inventaires:'Inventaire', vehicules:'Véhicule', conducteurs:'Conducteur', patients:'Dossier patient', consultations:'Consultation', notifications:'Notification', labo:'Demande de laboratoire', pharma:'Ordonnance ou vente', lots:'Lot de médicaments', prestations:'Prestation à facturer', releves:'Relevé bancaire', pieces:'Pièce validée', stockmv:'Mouvement de stock', flotteops:'Opération de flotte', audit:'Journal d’audit' };
+  articles:'Article', inventaires:'Inventaire', vehicules:'Véhicule', conducteurs:'Conducteur', patients:'Dossier patient', consultations:'Consultation', notifications:'Notification', labo:'Demande de laboratoire', pharma:'Ordonnance ou vente', lots:'Lot de médicaments', prestations:'Prestation à facturer', releves:'Relevé bancaire', interventions:'Intervention', equipements:'Appareil ou site', contrats:'Contrat de maintenance', commandes:'Bon de commande', livraisons:'Bon de livraison', pieces:'Pièce validée', stockmv:'Mouvement de stock', flotteops:'Opération de flotte', audit:'Journal d’audit' };
 const SYNC_STATES = { attente:'En attente', encours:'En cours', erreur:'Erreur', conflit:'Conflit' };
 function syncSave(abandon){
   const k = SYNC_KEY + ':' + SESSION_ID, list = [...Sync.pend.values()];
@@ -1446,7 +1488,7 @@ function finishLoad(){
 /* --- lecture de la base et déchiffrement des seules entreprises autorisées --- */
 /* cloisonnement par module : les données d'un module ne sont déchiffrées en mémoire
    que pour les entreprises où l'utilisateur a le droit de consultation correspondant */
-const COLL_PERM = { pieces:['gestion','rapports','caisse','compta','paie_voir','stock_voir'], drafts:['factures','gestion','caisse','bons'], salaries:'paie_voir', paies:'paie_voir', articles:'stock_voir', inventaires:'stock_voir', stockmv:'stock_voir', vehicules:'flotte_voir', conducteurs:'flotte_voir', flotteops:'flotte_voir', patients:'clinique_voir', consultations:'clinique_medical', notifications:'clinique_voir', labo:['clinique_labo','clinique_medical'], pharma:['clinique_pharma','clinique_medical'], lots:'clinique_pharma', prestations:['clinique_caisse','clinique_labo','clinique_medical','clinique_pharma'], releves:['compta','caisse'] };
+const COLL_PERM = { pieces:['gestion','rapports','caisse','compta','paie_voir','stock_voir'], drafts:['factures','gestion','caisse','bons'], salaries:'paie_voir', paies:'paie_voir', articles:['stock_voir','itv_voir'], inventaires:'stock_voir', stockmv:['stock_voir','itv_tech','itv_gerer'], interventions:'itv_voir', equipements:'itv_voir', contrats:'itv_voir', commandes:'itv_voir', livraisons:'itv_voir', vehicules:'flotte_voir', conducteurs:'flotte_voir', flotteops:'flotte_voir', patients:'clinique_voir', consultations:'clinique_medical', notifications:'clinique_voir', labo:['clinique_labo','clinique_medical'], pharma:['clinique_pharma','clinique_medical'], lots:'clinique_pharma', prestations:['clinique_caisse','clinique_labo','clinique_medical','clinique_pharma'], releves:['compta','caisse'] };
 function okFor(coll, ok){ const p = COLL_PERM[coll]; return p ? new Set([...ok].filter(c=>[].concat(p).some(x=>can(x, c)))) : ok; }
 async function decodeAll(opts={}){
   const u = currentUser(), keep = { prefs:S.prefs, securite:S.securite, roles:S.roles, users:S.users, keyring:S.keyring, recovery:S.recovery, platform:S.platform };
@@ -1464,6 +1506,7 @@ async function decodeAll(opts={}){
   const dec = async coll => { const okc = okFor(coll, ok), out = []; for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){ const cid = doc.companyId || id; if (!okc.has(cid)) continue; const o = await decObj(cid, doc); if (o) out.push(o); } return out; };
   S.tiers = await dec('tiers'); S.drafts = await dec('drafts'); S.salaries = await dec('salaries'); S.paies = await dec('paies');
   S.articles = await dec('articles'); S.inventaires = await dec('inventaires'); S.vehicules = await dec('vehicules'); S.conducteurs = await dec('conducteurs'); S.patients = await dec('patients'); S.consultations = await dec('consultations'); S.notifications = await dec('notifications'); S.labo = await dec('labo'); S.pharma = await dec('pharma'); S.lots = await dec('lots'); S.prestations = await dec('prestations'); S.releves = await dec('releves');
+  for (const k of ITV_COLLS) S[k] = await dec(k);
   for (const [id, doc] of Object.entries(RAW.docs.compteurs || {})){ const cid = doc.companyId || id; if (ok.has(cid)){ const o = await decObj(cid, doc); if (o) S.counters[id] = o; } }
   for (const [id, doc] of Object.entries(RAW.docs.logos || {})){ const cid = doc.companyId || id; if (ok.has(cid)){ const o = await decObj(cid, doc); if (o) S.logos[id] = o; } }
   S.records = await decBucket('pieces', okFor('pieces', ok)); S.stockmv = await decBucket('stockmv', okFor('stockmv', ok)); S.flotteops = await decBucket('flotteops', okFor('flotteops', ok));
@@ -1550,7 +1593,7 @@ async function persistAll(){
     Object.keys(S.counters).forEach(cid=>{ if (S.companies.some(c=>c.id===cid)) Store.saveCounters(cid); });
     Object.keys(S.logos).forEach(cid=>{ if (S.companies.some(c=>c.id===cid)) Store.saveLogo(cid); });
     S.tiers.forEach(t=>Store.saveTiers(t)); S.drafts.forEach(d=>Store.saveDraft(d)); S.salaries.forEach(e=>Store.saveSalarie(e)); S.paies.forEach(x=>Store.savePaie(x));
-    S.articles.forEach(a=>Store.saveArticle(a)); S.inventaires.forEach(x=>Store.saveInventaire(x)); S.vehicules.forEach(v=>Store.saveVehicule(v)); S.conducteurs.forEach(c=>Store.saveConducteur(c)); S.patients.forEach(x=>Store.savePatient(x)); S.consultations.forEach(x=>Store.saveConsultation(x)); S.notifications.forEach(x=>Store.saveNotif(x)); S.labo.forEach(x=>Store.saveLabo(x)); S.pharma.forEach(x=>Store.savePharma(x)); S.lots.forEach(x=>Store.saveLot(x)); S.prestations.forEach(x=>Store.savePrest(x));
+    S.articles.forEach(a=>Store.saveArticle(a)); S.inventaires.forEach(x=>Store.saveInventaire(x)); S.vehicules.forEach(v=>Store.saveVehicule(v)); S.conducteurs.forEach(c=>Store.saveConducteur(c)); S.patients.forEach(x=>Store.savePatient(x)); S.consultations.forEach(x=>Store.saveConsultation(x)); S.notifications.forEach(x=>Store.saveNotif(x)); S.labo.forEach(x=>Store.saveLabo(x)); S.pharma.forEach(x=>Store.savePharma(x)); S.lots.forEach(x=>Store.saveLot(x)); S.prestations.forEach(x=>Store.savePrest(x)); ITV_COLLS.forEach(k=>S[k].forEach(x=>Store.saveItv(k, x)));
     const group = (list, key) => { const g = {}; list.forEach(x=>{ const k = key(x); (g[k] = g[k] || {})[x.id] = x; }); return g; };
     S.records.forEach(r=>{ if (!r.bucket) r.bucket = bucketFor(r); });
     Object.entries(group(S.records, r=>r.bucket)).forEach(([b, items])=>Store.putBucket('pieces', b, Object.values(items)[0].companyId, items));
@@ -1610,7 +1653,7 @@ function subscribeLive(){
       const ok = new Set(S.companies.map(c=>c.id));
       const dec = async coll => { const okc = okFor(coll, ok), out = []; for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){ const cid = doc.companyId || id; if (okc.has(cid)){ const o = await decObj(cid, doc); if (o) out.push(o); } } return out; };
       for (const c of dirty){
-        if (['tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'].includes(c)) S[c] = await dec(c);
+        if (['tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves','interventions','equipements','contrats','commandes','livraisons'].includes(c)) S[c] = await dec(c);
         else if (c === 'drafts'){ const editing = captureEditing(); S.drafts = await dec('drafts'); restoreEditing(editing); }
         else if (c === 'pieces'){ const recs = await decBucket('pieces', okFor('pieces', ok)); if (recs.length >= S.records.length) S.records = recs; }
         else if (c === 'stockmv'){ const l = await decBucket('stockmv', okFor('stockmv', ok)); if (l.length >= S.stockmv.length) S.stockmv = l; }
@@ -2770,6 +2813,16 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {r:'flotte_vehicules', t:'Véhicules et motos', i:'truck', p:'flotte_voir'},
   {r:'flotte_conducteurs', t:'Conducteurs', i:'id', p:'flotte_voir'},
   {r:'flotte_ops', t:'Carburant, entretien…', i:'list', p:'flotte_voir'},
+  {g:'Interventions'},
+  {r:'itv', t:'Tableau de bord interventions', i:'chart', p:'itv_voir'},
+  {r:'itv_mes', t:'Mes interventions', i:'wrench', p:'itv_tech'},
+  {r:'itv_demandes', t:'Demandes et interventions', i:'wrench', p:'itv_voir'},
+  {r:'itv_planning', t:'Planning des techniciens', i:'list', p:'itv_voir'},
+  {r:'itv_commandes', t:'Bons de commande', i:'in', p:'itv_voir'},
+  {r:'itv_livraisons', t:'Livraisons et réceptions', i:'truck', p:'itv_voir'},
+  {r:'itv_contrats', t:'Contrats de maintenance', i:'check', p:'itv_voir'},
+  {r:'itv_equip', t:'Appareils et sites', i:'list', p:'itv_voir'},
+  {r:'itv_fiche', t:'Bon d’intervention', i:'wrench', p:'itv_voir', hide:true},
   {g:'Rapports et analyses'},
   {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
   {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
@@ -2804,7 +2857,7 @@ function renderShell(){
   const late = invoicesOf(co).filter(i=>payInfo(i, co).statut==='retard').length;
   try{ alertScan(co); }catch(e){}
   const nfUnread = (()=>{ try{ const u = currentUser(); return alertListFor(co, u, { resolved:false }).filter(a=>!alertSeenBy(a, u)).length + cliNotifs(co).filter(n=>!n.lu).length; }catch(e){ return 0; } })();
-  const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length };
+  const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length, ...itvBadge(co) };
   $('#nav').innerHTML = navHtml(badge);
   const chain = verifyChain(co);
   $('#sideFoot').innerHTML = `
@@ -2847,6 +2900,7 @@ function render(){
     paie:pgPaie, salaries:pgSalaries, paie_etats:pgPaieEtats, paie_params:pgPaieParams, parametres:pgParametres, utilisateurs:pgUtilisateurs, maintenance:pgMaintenance,
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
+    itv:pgItv, itv_mes:pgItvMes, itv_demandes:pgItvDemandes, itv_planning:pgItvPlanning, itv_commandes:pgItvCommandes, itv_livraisons:pgItvLivraisons, itv_contrats:pgItvContrats, itv_equip:pgItvEquip, itv_fiche:pgItvFiche,
     personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne };
   $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? pageTabs() + (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
   if (UI.route === 'factures'){ renderImportStatus(); bindDrop(); }
@@ -4256,10 +4310,10 @@ function accountName(l, co){
 /* =====================================================================
    25. PARAMÈTRES (sections existantes conservées et enrichies)
    ===================================================================== */
-const PSETS = [['entreprise','Entreprise et logo'],['banque','Coordonnées bancaires'],['documents','Factures et numérotation'],['fiscal','Fiscalité et exercice'],['comptes','Comptes'],['journaux','Journaux'],['modes','Modes de règlement'],['caisse','Caisse'],['regles','Règles d’affectation'],['auto','Automatisation et lecture'],['apparence','Couleurs et affichage'],['modules','Modules activés'],['stockp','Stock'],['flottep','Flotte'],['entreprises','Entreprises'],['donnees','Sauvegarde et intégrité']];
+const PSETS = [['entreprise','Entreprise et logo'],['banque','Coordonnées bancaires'],['documents','Factures et numérotation'],['fiscal','Fiscalité et exercice'],['comptes','Comptes'],['journaux','Journaux'],['modes','Modes de règlement'],['caisse','Caisse'],['regles','Règles d’affectation'],['auto','Automatisation et lecture'],['apparence','Couleurs et affichage'],['modules','Modules activés'],['stockp','Stock'],['flottep','Flotte'],['itvp','Interventions'],['entreprises','Entreprises'],['donnees','Sauvegarde et intégrité']];
 function pgParametres(){
-  const body = ({ entreprise:psEntreprise, banque:psBanque, documents:psDocuments, fiscal:psFiscal, comptes:psComptes, journaux:psJournaux, modes:psModes, caisse:psCaisse, regles:psRegles, auto:psAuto, apparence:psApparence, modules:psModules, stockp:psStock, flottep:psFlotte, entreprises:psEntreprises, donnees:psDonnees }[UI.pset] || psEntreprise)();
-  return pageHead('Paramètres', esc(company().nom)) + `<div class="settings"><nav class="snav" aria-label="Paramètres">${PSETS.filter(([k])=>(k!=='entreprises' || can('entreprises')) && (k!=='stockp' || moduleOn(S.currentCompany,'stock')) && (k!=='flottep' || moduleOn(S.currentCompany,'flotte'))).map(([k,l])=>`<button data-act="pset" data-s="${k}" class="${UI.pset===k?'active':''}">${l}</button>`).join('')}</nav><div>${body}</div></div>`;
+  const body = ({ entreprise:psEntreprise, banque:psBanque, documents:psDocuments, fiscal:psFiscal, comptes:psComptes, journaux:psJournaux, modes:psModes, caisse:psCaisse, regles:psRegles, auto:psAuto, apparence:psApparence, modules:psModules, stockp:psStock, flottep:psFlotte, itvp:psItv, entreprises:psEntreprises, donnees:psDonnees }[UI.pset] || psEntreprise)();
+  return pageHead('Paramètres', esc(company().nom)) + `<div class="settings"><nav class="snav" aria-label="Paramètres">${PSETS.filter(([k])=>(k!=='entreprises' || can('entreprises')) && (k!=='stockp' || moduleOn(S.currentCompany,'stock')) && (k!=='flottep' || moduleOn(S.currentCompany,'flotte')) && (k!=='itvp' || moduleOn(S.currentCompany,'interventions'))).map(([k,l])=>`<button data-act="pset" data-s="${k}" class="${UI.pset===k?'active':''}">${l}</button>`).join('')}</nav><div>${body}</div></div>`;
 }
 const inp = (path, label, val, attrs='') => `<label class="f"><span>${label}</span><input data-bind="${path}" value="${esc(val)}" ${attrs}></label>`;
 const chk = (path, label, val, help='') => `<label class="check"><input type="checkbox" data-bind="${path}" ${val?'checked':''}><span>${label}${help?`<small>${help}</small>`:''}</span></label>`;
@@ -4691,7 +4745,7 @@ function isolationReport(){
    ===================================================================== */
 const FA_HASH = { login:'#connexion', signup:'#inscription', forgot:'#mot-de-passe-oublie' };
 const FA_VIEWS = ['home','login','signup','forgot','done','reset'];
-const FA_ACTIVITES = [['commerce','Commerce / distribution'],['services','Services / conseil'],['industrie','Industrie / production'],['btp','BTP / construction'],['transport','Transport / logistique'],['agriculture','Agriculture / agro-industrie'],['sante','Santé / clinique'],['ong','ONG / association'],['autre','Autre activité']];
+const FA_ACTIVITES = [['commerce','Commerce / distribution'],['services','Services / conseil'],['industrie','Industrie / production'],['btp','BTP / construction'],['transport','Transport / logistique'],['agriculture','Agriculture / agro-industrie'],['sante','Santé / clinique'],['technique','Maintenance / dépannage technique'],['ong','ONG / association'],['autre','Autre activité']];
 const FA = { pending:null, busy:false, opened:0 };
 function faFromHash(){ const h = String(location.hash || ''); return Object.keys(FA_HASH).find(k=>FA_HASH[k] === h) || 'home'; }
 UI.authView = faFromHash(); UI.authMsg = ''; UI.authSent = '';
@@ -5047,6 +5101,7 @@ function faModules(act){
   if (act === 'sante'){ m.clinique = true; m.stock = true; }
   if (['commerce','industrie','agriculture','btp'].includes(act)) m.stock = true;
   if (act === 'transport') m.flotte = true;
+  if (act === 'technique'){ m.interventions = true; m.stock = true; }
   return m;
 }
 async function faSignupSubmit(){
@@ -5250,7 +5305,7 @@ const RESET_GUARD = { fails:0, lockUntil:0 };
 const RESET_LABELS = { entreprises:'Fiche et paramètres de l’entreprise', compteurs:'Numérotations', logos:'Logo', tiers:'Clients et fournisseurs',
   pieces:'Pièces validées : factures, achats, écritures, journaux, caisse, banques, paie', drafts:'Brouillons et pièces en attente', salaries:'Salariés', paies:'Paies',
   articles:'Articles', stockmv:'Mouvements de stock', inventaires:'Inventaires', vehicules:'Véhicules et motos', conducteurs:'Conducteurs', patients:'Dossiers patients', consultations:'Consultations', notifications:'Notifications internes', labo:'Examens de laboratoire', pharma:'Ordonnances et ventes de pharmacie', lots:'Lots de médicaments', prestations:'Prestations et facturation clinique', releves:'Relevés bancaires',
-  flotteops:'Carburant, entretien, dépenses et recettes de flotte', audit:'Événements du journal d’audit' };
+  flotteops:'Carburant, entretien, dépenses et recettes de flotte', interventions:'Interventions et bons d’intervention', equipements:'Appareils et sites suivis', contrats:'Contrats de maintenance', commandes:'Bons de commande', livraisons:'Bons de livraison et de réception', audit:'Événements du journal d’audit' };
 
 /* --- contrôle d’autorisation, appelé par TOUTES les fonctions sensibles --- */
 function isSuperAdmin(u = currentUser()){
@@ -5325,7 +5380,7 @@ async function wipeCompanies(cids, keepShell, what){
   }
   for (const [k, e] of [...Sync.pend]) if (e.cid && set.has(e.cid)) Sync.pend.delete(k); syncSave();
   // 3. mémoire
-  ['tiers','drafts','records','salaries','paies','articles','inventaires','stockmv','vehicules','conducteurs','flotteops','patients','consultations','notifications','labo','pharma','lots','prestations','releves','audit'].forEach(k=>{ S[k] = S[k].filter(x=>!set.has(x.companyId)); });
+  ['tiers','drafts','records','salaries','paies','articles','inventaires','stockmv','vehicules','conducteurs','flotteops','patients','consultations','notifications','labo','pharma','lots','prestations','releves','interventions','equipements','contrats','commandes','livraisons','audit'].forEach(k=>{ S[k] = S[k].filter(x=>!set.has(x.companyId)); });
   cids.forEach(cid=>{ delete S.counters[cid]; delete S.logos[cid]; delete Store.coSaved[cid]; });
   // 4. pièces justificatives stockées avec l’outil
   if (Store.assets && typeof Store.assets.delete === 'function') for (const id of assetIds){ try{ await Store.assets.delete(id); }catch(e){} }
@@ -8809,7 +8864,7 @@ async function exportBackupWith(pwd){
   const G = isAdminG(currentUser());
   const data = JSON.stringify({ app:'assistant-comptable-ohada', v:4, exporte:nowIso(), prefs:S.prefs, roles:S.roles, companies:S.companies.map(c=>{ const x = clone(c); delete x.cles; return x; }), users: G ? S.users.map(u=>{ const x = {...u}; ['pub','priv','hash','salt','kdf','iter'].forEach(k=>delete x[k]); return x; }) : [],
     drafts:S.drafts.map(storableDraft), records:S.records, tiers:S.tiers, audit:S.audit.filter(e=>e.companyId), counters:S.counters, logos:S.logos, salaries:S.salaries, paies:S.paies,
-    articles:S.articles, inventaires:S.inventaires, stockmv:S.stockmv, vehicules:S.vehicules, conducteurs:S.conducteurs, flotteops:S.flotteops, patients:S.patients, consultations:S.consultations, notifications:S.notifications, labo:S.labo, pharma:S.pharma, lots:S.lots, prestations:S.prestations, releves:S.releves, pieces:await collectPieces() }, null, 1);
+    articles:S.articles, inventaires:S.inventaires, stockmv:S.stockmv, vehicules:S.vehicules, conducteurs:S.conducteurs, flotteops:S.flotteops, patients:S.patients, consultations:S.consultations, notifications:S.notifications, labo:S.labo, pharma:S.pharma, lots:S.lots, prestations:S.prestations, releves:S.releves, interventions:S.interventions, equipements:S.equipements, contrats:S.contrats, commandes:S.commandes, livraisons:S.livraisons, pieces:await collectPieces() }, null, 1);
   const out = await sealBackup(data, pwd);
   const ok = await saveFile(`sauvegarde_compta_ohada_${today()}.json`, out, 'application/json');
   if (!ok){ toast('Sauvegarde non enregistrée (téléchargement refusé ou impossible).', true); return false; }
@@ -8862,6 +8917,7 @@ function importBackupData(d){
       sals.forEach(x=>{ S.salaries.push(x); Store.saveSalarie(x); }); pais.forEach(x=>{ S.paies.push(x); Store.savePaie(x); });
       extra('articles').forEach(x=>{ S.articles.push(x); Store.saveArticle(x); }); extra('inventaires').forEach(x=>{ S.inventaires.push(x); Store.saveInventaire(x); });
       extra('vehicules').forEach(x=>{ S.vehicules.push(x); Store.saveVehicule(x); }); extra('conducteurs').forEach(x=>{ S.conducteurs.push(x); Store.saveConducteur(x); }); extra('patients').forEach(x=>{ S.patients.push(x); Store.savePatient(x); }); extra('consultations').forEach(x=>{ S.consultations.push(x); Store.saveConsultation(x); }); extra('notifications').forEach(x=>{ S.notifications.push(x); Store.saveNotif(x); }); extra('labo').forEach(x=>{ S.labo.push(x); Store.saveLabo(x); }); extra('pharma').forEach(x=>{ S.pharma.push(x); Store.savePharma(x); }); extra('lots').forEach(x=>{ S.lots.push(x); Store.saveLot(x); }); extra('prestations').forEach(x=>{ S.prestations.push(x); Store.savePrest(x); });
+      ITV_COLLS.forEach(k=>extra(k).forEach(x=>{ S[k].push(x); Store.saveItv(k, x); }));
       extra('stockmv').forEach(x=>{ S.stockmv.push(x); Store.appendStockMv(x); }); extra('flotteops').forEach(x=>{ S.flotteops.push(x); Store.saveFlotteOp(x); });
       if (d.pieces) await restorePieces(d.pieces);
       await syncGrants();
@@ -8936,7 +8992,7 @@ async function commitStock(co, mvs, meta={}){
 }
 /* --- liaison avec la facturation --- */
 function stockLinesOf(d){
-  const T = TYPES[d.type]; if (!T) return [];
+  const T = TYPES[d.type]; if (!T || d.stockFait) return [];   // pièces déjà sorties par un bon d’intervention ou de livraison
   if (T.sens === 'V') return (d.lignes||[]).filter(l=>l.art && +l.q > 0).map(l=>({ art:l.art, qte:+l.q, pu:+l.pu||0 }));
   return (d.stockLignes||[]).filter(l=>l.art && (+l.recu > 0 || +l.qte > 0)).map(l=>({ art:l.art, qte:+l.qte||0, recu:+l.recu||0, pu:+l.pu||0 }));
 }
@@ -9999,7 +10055,7 @@ document.addEventListener('click', async e=>{
       audit('parametres', `Suppression de l’entreprise ${c.nom}`, { companyId:'', module:'entreprises' });
       for (const coll of COLLS) Object.entries(RAW.docs[coll] || {}).forEach(([id, d])=>{ if ((d.companyId || id) === c.id) Store.delDoc(coll, id); });
       S.companies = S.companies.filter(x=>x.id!==c.id);
-      ['drafts','tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'].forEach(k=>{ S[k] = S[k].filter(x=>x.companyId!==c.id); });
+      ['drafts','tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves','interventions','equipements','contrats','commandes','livraisons'].forEach(k=>{ S[k] = S[k].filter(x=>x.companyId!==c.id); });
       delete S.keyring[c.id]; if (S.currentCompany===c.id) S.currentCompany = null; saveSession(); Store.saveMeta(); render(); }); break; }
 
   /* stock */
@@ -10716,6 +10772,844 @@ const NAV_FLAT_MAX = 9;                  // au-delà, les rubriques se replient 
 UI.navGrp = UI.navGrp || {};
 /* ---------- menu regroupé : une entrée par module, les pages du module deviennent des onglets ----------
    Les routes, pages et permissions (NAV) ne changent pas : seul le chemin pour y arriver change. */
+/* =====================================================================
+   INTERVENTIONS — TECHNICIENS DE TERRAIN (TOUS MÉTIERS)
+   Demandes et pannes, planning, bons d’intervention sur téléphone (travaux,
+   temps passé, photos, signature du client), bons de commande et de
+   livraison suivis (photos et signature à la livraison), pièces sorties du
+   stock, facturation en un clic, contrats de maintenance avec visites
+   planifiées et historique par appareil ou site.
+   Les pièces sorties sur un bon ne ressortent jamais une 2e fois sur la
+   facture (stockFait). Les factures suivent la validation existante :
+   411 au débit, 706 (main-d’œuvre, déplacement) et 701 (pièces) au crédit,
+   TVA facturée selon les paramètres de l’entreprise.
+   ===================================================================== */
+const itvN = n => (+n||0).toLocaleString('fr-FR', { minimumFractionDigits:0, maximumFractionDigits:2 });
+const ITV_STATUTS = { demande:['Nouvelle demande','info'], planifiee:['Planifiée','ok'], en_cours:['En cours','warn'], terminee:['Terminée','good'], annulee:['Annulée','mute'] };
+const ITV_URG = { basse:['Basse','mute'], normale:['Normale','info'], haute:['Haute','warn'], critique:['Critique','danger'] };
+const ITV_TYPES = { depannage:'Dépannage / panne', installation:'Installation', maintenance:'Maintenance préventive', diagnostic:'Diagnostic / devis', autre:'Autre' };
+const CMD_STATUTS = { brouillon:['Brouillon','mute'], envoye:['Envoyé','info'], confirme:['Confirmé','ok'], partiel:['Livré en partie','warn'], livre:['Livré','good'], annule:['Annulé','mute'] };
+const BL_STATUTS = { prevue:['À livrer','info'], en_route:['En route','warn'], livree:['Livré','good'], refusee:['Refusé','danger'], annulee:['Annulé','mute'] };
+const CTR_FREQ = [[1,'Tous les mois'],[2,'Tous les 2 mois'],[3,'Tous les trimestres'],[6,'Tous les semestres'],[12,'Tous les ans']];
+const ITV_DEF = { tauxHoraire:0, deplacement:0, avance:14, maxPhotos:10, prefixe:'INT', prefixeCmd:'BC', prefixeBl:'BL', prefixeRec:'BR', compteMo:'706', comptePieces:'701', metiers:['Informatique et réseaux','Froid et climatisation','Électricité','Plomberie','Sécurité et vidéosurveillance','Groupes électrogènes','Autre'] };
+const itvCfg = co => ({ ...ITV_DEF, ...(co.interventions || {}) });
+const itvOf = (co, k='interventions') => S[k].filter(x=>x.companyId===co.id);
+const itvGet = (k, id) => S[k].find(x=>x.id===id && x.companyId===S.currentCompany);
+const itvTag = (map, k) => { const [l, c] = map[k] || [k || '—', 'mute']; return `<span class="tag ${c}">${esc(l)}</span>`; };
+const itvMe = () => currentUser()?.id || '';
+const itvUserName = id => { const u = S.users.find(x=>x.id===id); return u ? (u.nom || u.login) : '—'; };
+const itvTechNames = x => (x.techIds||[]).map(itvUserName).join(', ') || '—';
+const addMonths = (d, n) => { const x = new Date((d||today())+'T12:00:00'), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + (+n||0)); const last = new Date(x.getFullYear(), x.getMonth()+1, 0).getDate(); x.setDate(Math.min(day, last)); return x.toISOString().slice(0,10); };
+function itvTechs(co){ return S.users.filter(u=>u.actif !== false && !u.pending && accessOf(u, co.id) && cliUserHas(u.id, 'itv_tech', co)).sort((a,b)=>String(a.nom||a.login).localeCompare(String(b.nom||b.login))); }
+function itvUsers(co){ return S.users.filter(u=>u.actif !== false && !u.pending && accessOf(u, co.id)).sort((a,b)=>String(a.nom||a.login).localeCompare(String(b.nom||b.login))); }
+function itvMine(x){ return (x.techIds||[]).includes(itvMe()); }
+function itvCanEdit(x){ return can('itv_gerer') || (can('itv_tech') && itvMine(x)); }
+function itvClientNom(x){ return x.tiers || tiersById(x.tiersId)?.nom || '—'; }
+function itvEquipLabel(e){ return e ? [e.designation, e.marque, e.modele].filter(Boolean).join(' ') + (e.serie ? ` (n° ${e.serie})` : '') : ''; }
+function itvHist(x, action){ (x.historique = x.historique || []).push({ ts:nowIso(), user:userLabel(), action }); }
+function itvSave(k, x){ x.modifieLe = nowIso(); return Store.saveItv(k, x); }
+const ITV_ROUTES = ['itv','itv_demandes','itv_planning','itv_mes','itv_commandes','itv_livraisons','itv_contrats','itv_equip','itv_fiche'];
+async function itvNumero(co, prefix){
+  return Store.lock(async ()=>{ const n = nextNumber(co, prefix, today().slice(0,4)); await Store.saveCounters(co.id); return n; });
+}
+/* état de facturation calculé (le brouillon peut avoir été validé ou supprimé depuis) */
+function itvFactState(x){
+  const f = x.facture || {};
+  if (f.etat === 'facturee') return { etat:'facturee', numero:f.numero };
+  if (f.etat === 'inclus') return { etat:'inclus' };
+  const rec = S.records.find(r=>r.rtype==='inv' && r.itv && r.itv.id===x.id && !isCancelled(r));
+  if (rec) return { etat:'facturee', numero:rec.numero, rec };
+  if (f.draftId && S.drafts.some(d=>d.id===f.draftId)) return { etat:'brouillon' };
+  if (f.draftId && !can('gestion') && !can('factures')) return { etat:'brouillon' };   // profil sans accès aux factures : dernier état connu
+  return { etat:'a_facturer' };
+}
+function itvFactTag(x){
+  if (x.kind === 'bl' ? (x.statut !== 'livree' || x.sens !== 'client') : x.statut !== 'terminee') return '';
+  const s = itvFactState(x);
+  return s.etat === 'facturee' ? `<span class="tag good">Facturé ${esc(s.numero||'')}</span>` : s.etat === 'brouillon' ? '<span class="tag info">Facture en préparation</span>' : s.etat === 'inclus' ? '<span class="tag mute">Inclus au contrat</span>' : '<span class="tag warn">À facturer</span>';
+}
+function itvBadge(co){
+  if (!moduleOn(co.id, 'interventions') || !can('itv_voir')) return {};
+  const me = itvMe();
+  const mine = itvOf(co).filter(x=>(x.techIds||[]).includes(me) && ['planifiee','en_cours'].includes(x.statut) && (x.planif?.date||'') <= today()).length
+    + itvOf(co, 'livraisons').filter(b=>b.livreurId === me && ['prevue','en_route'].includes(b.statut) && (b.datePrevue||'') <= today()).length;
+  const urg = can('itv_gerer') ? itvOf(co).filter(x=>x.statut === 'demande').length : 0;
+  return { itv_mes:mine, itv_demandes:urg };
+}
+/* ---------- photos : compressées sur l’appareil, datées, chiffrées ---------- */
+async function itvCompress(file, stamp){
+  if (!file || !/^image\//.test(file.type || '')) throw new Error('Choisissez une photo (fichier image).');
+  const url = URL.createObjectURL(file);
+  try{
+    const img = await new Promise((res, rej)=>{ const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Photo illisible sur cet appareil.')); i.src = url; });
+    const max = 1600, r = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round((img.naturalWidth||1) * r)); c.height = Math.max(1, Math.round((img.naturalHeight||1) * r));
+    const g = c.getContext('2d'); if (!g) throw new Error('Compression impossible');
+    g.drawImage(img, 0, 0, c.width, c.height);
+    if (stamp){ const fs = Math.max(14, Math.round(c.width / 45)); g.font = `bold ${fs}px sans-serif`; const w = g.measureText(stamp).width; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, c.height - fs*1.8, w + fs, fs*1.8); g.fillStyle = '#fff'; g.fillText(stamp, fs/2, c.height - fs*0.55); }
+    const blob = await new Promise(res=>c.toBlob(res, 'image/jpeg', 0.72));
+    if (!blob) throw new Error('Compression impossible');
+    return new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type:'image/jpeg' });
+  }catch(e){
+    if (file.size <= 2.5*1024*1024 && /^image\/(jpe?g|png|webp)$/i.test(file.type)) return file;   // appareil sans canvas : photo d’origine si elle est légère
+    throw new Error(e.message || 'Photo illisible.');
+  }finally{ URL.revokeObjectURL(url); }
+}
+async function itvUploadPhoto(co, file, stamp){
+  const f = await itvCompress(file, stamp);
+  if (f.size > 2.8*1024*1024) throw new Error('Photo trop lourde même après compression : reprenez-la avec une résolution plus faible.');
+  const j = await uploadJustif(f, co.id);
+  if (!j) throw new Error('La photo n’a pas pu être enregistrée (connexion indisponible ?). Réessayez.');
+  return j;
+}
+function itvPhotosHtml(list, editAct, id){
+  if (!(list||[]).length) return '<p class="muted" style="margin:6px 0">Aucune photo.</p>';
+  return `<div class="itv-photos">${list.map((p, i)=>`<figure><button type="button" class="itv-ph" data-act="itv-photo-view" data-k="${esc(editAct)}" data-id="${esc(id)}" data-i="${i}" aria-label="Agrandir la photo ${i+1}">${justifHtml(p.j, 'width:100%;height:100%;object-fit:cover')}</button><figcaption>${esc(p.legende || '')}${p.quand ? ` <span class="tag mute">${esc({avant:'Avant',apres:'Après',livraison:'Livraison',autre:'Photo'}[p.quand]||p.quand)}</span>` : ''}<br><small class="muted">${esc(frDateTime(p.ts))} · ${esc(p.by||'')}</small></figcaption></figure>`).join('')}</div>`;
+}
+/* ---------- signature au doigt ---------- */
+function itvSignModal(title, nomDefaut, onSave){
+  modal(title, `<p class="muted" style="margin-top:0">Faites signer la personne dans le cadre, avec le doigt ou la souris.</p>
+    <label class="f"><span>Nom de la personne qui signe</span><input id="sgNom" value="${esc(nomDefaut||'')}" autocomplete="off"></label>
+    <canvas id="sgPad" width="600" height="220" style="width:100%;max-width:600px;height:200px;border:1px dashed var(--border);border-radius:10px;background:#fff;touch-action:none;display:block"></canvas>
+    <button type="button" class="btn ghost sm" id="sgClear" style="margin-top:6px">Effacer</button>`,
+    [{label:'Annuler'},{label:'Enregistrer la signature', kind:'', run: async w=>{
+      const nom = val(w, 'sgNom'); if (nom.length < 2) throw new Error('Indiquez le nom de la personne qui signe.');
+      const c = w.querySelector('#sgPad'); if (!c._drawn) throw new Error('La signature est vide.');
+      const blob = await new Promise(res=>c.toBlob(res, 'image/png')); if (!blob) throw new Error('Signature impossible à enregistrer.');
+      const j = await uploadJustif(new File([blob], 'signature.png', { type:'image/png' }), S.currentCompany);
+      if (!j) throw new Error('La signature n’a pas pu être enregistrée (connexion indisponible ?). Réessayez.');
+      await onSave({ j, nom, ts:nowIso(), by:userLabel() });
+    }}], { sticky:true, onMount: w=>{
+      const c = w.querySelector('#sgPad'), g = c.getContext && c.getContext('2d'); if (!g) return;
+      g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
+      let down = false;
+      const pt = e => { const r = c.getBoundingClientRect(); return [ (e.clientX - r.left) * c.width / (r.width||1), (e.clientY - r.top) * c.height / (r.height||1) ]; };
+      c.addEventListener('pointerdown', e=>{ down = true; c.setPointerCapture?.(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); e.preventDefault(); });
+      c.addEventListener('pointermove', e=>{ if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); c._drawn = true; e.preventDefault(); });
+      const up = () => { down = false; }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', up);
+      w.querySelector('#sgClear').onclick = () => { g.clearRect(0, 0, c.width, c.height); c._drawn = false; };
+    }});
+}
+/* ---------- client : choisi dans la liste, ou créé à la volée ---------- */
+async function itvResolveClient(co, nom){
+  nom = String(nom||'').trim(); if (!nom) return { tiersId:'', tiers:'' };
+  const t = tiersOf(co, 'client').find(x=>norm(x.nom) === norm(nom) || (x.code && norm(x.code) === norm(nom)));
+  if (t) return { tiersId:t.id, tiers:t.nom };
+  if (!can('itv_gerer')) throw new Error('Client inconnu : choisissez un client existant.');
+  const n = await createTiers(co, { role:'client', nom });
+  return { tiersId:n.id, tiers:n.nom };
+}
+const itvClientList = co => `<datalist id="dl-itv-cli">${tiersOf(co, 'client').map(t=>`<option value="${esc(t.nom)}">`).join('')}</datalist>`;
+function itvTechChecks(co, sel){
+  const techs = itvTechs(co);
+  if (!techs.length) return '<p class="muted">Aucun technicien : donnez le profil « Technicien d’intervention » à vos techniciens dans Paramètres › Utilisateurs / accès.</p>';
+  return `<div class="itv-checks">${techs.map(u=>`<label class="check"><input type="checkbox" name="itvTech" value="${esc(u.id)}" ${(sel||[]).includes(u.id)?'checked':''}><span>${esc(u.nom||u.login)}</span></label>`).join('')}</div>`;
+}
+
+/* =====================================================================
+   DEMANDES ET INTERVENTIONS
+   ===================================================================== */
+function itvDemandeModal(ex, preset={}){
+  const co = company(), cfg = itvCfg(co), x = ex ? clone(ex) : { urgence:'normale', type:'depannage', metier:cfg.metiers[0]||'', dateDemande:today(), origine:'telephone', ...preset };
+  if (!can('itv_gerer')) { toast('Seul un responsable des interventions peut créer ou modifier une demande.', true); return; }
+  const eqs = itvOf(co, 'equipements'), ctrs = itvOf(co, 'contrats').filter(c=>c.statut !== 'termine');
+  modal(ex ? `Modifier la demande ${esc(ex.numero)}` : 'Nouvelle demande d’intervention', `${itvClientList(co)}
+    <div class="grid">
+      <label class="f"><span>Client</span><input id="d_cli" list="dl-itv-cli" value="${esc(x.tiers||tiersById(x.tiersId)?.nom||'')}" placeholder="Nom du client (nouveau nom = fiche créée)"></label>
+      <label class="f"><span>Urgence</span><select id="d_urg">${Object.entries(ITV_URG).map(([k,[l]])=>`<option value="${k}" ${x.urgence===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Type</span><select id="d_type">${Object.entries(ITV_TYPES).map(([k,l])=>`<option value="${k}" ${x.type===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Métier</span><select id="d_met">${[...new Set([...(cfg.metiers||[]), x.metier].filter(Boolean))].map(m=>`<option ${x.metier===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
+      <label class="f"><span>Date de la demande</span><input id="d_date" type="date" value="${esc(x.dateDemande||today())}"></label>
+      <label class="f"><span>Demande reçue par</span><select id="d_orig">${[['telephone','Téléphone'],['email','E-mail'],['whatsapp','WhatsApp'],['visite','Sur place'],['contrat','Contrat de maintenance'],['autre','Autre']].map(([k,l])=>`<option value="${k}" ${x.origine===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Personne à contacter sur place</span><input id="d_contact" value="${esc(x.contact||'')}"></label>
+      <label class="f"><span>Téléphone sur place</span><input id="d_tel" type="tel" value="${esc(x.tel||'')}"></label>
+      <label class="f" style="grid-column:1/-1"><span>Adresse / site d’intervention</span><input id="d_site" value="${esc(x.site||'')}" placeholder="Quartier, rue, bâtiment, étage…"></label>
+      <label class="f"><span>Appareil ou installation concerné</span><select id="d_eq"><option value="">—</option>${eqs.map(e=>`<option value="${e.id}" ${x.equipId===e.id?'selected':''}>${esc(itvEquipLabel(e))} — ${esc(e.tiers||'')}</option>`).join('')}</select></label>
+      <label class="f"><span>Contrat de maintenance</span><select id="d_ctr"><option value="">Aucun</option>${ctrs.map(c=>`<option value="${c.id}" ${x.contratId===c.id?'selected':''}>${esc(c.numero)} — ${esc(c.tiers||'')}</option>`).join('')}</select></label>
+    </div>
+    <label class="f"><span>Description de la panne ou du besoin</span><textarea id="d_desc" rows="3">${esc(x.description||'')}</textarea></label>
+    ${ex ? '' : `<details style="margin-top:8px"><summary>Planifier tout de suite (facultatif)</summary><div class="grid" style="margin-top:8px"><label class="f"><span>Date</span><input id="d_pd" type="date"></label><label class="f"><span>Heure</span><input id="d_ph" type="time"></label></div>${itvTechChecks(co, [])}</details>`}`,
+    [{label:'Annuler'},{label: ex ? 'Enregistrer' : 'Créer la demande', kind:'', run: async w=>{
+      const cli = await itvResolveClient(co, val(w, 'd_cli'));
+      const desc = val(w, 'd_desc'); if (desc.length < 3) throw new Error('Décrivez la panne ou le besoin.');
+      const eqId = val(w, 'd_eq'), eq = eqId ? itvGet('equipements', eqId) : null;
+      const o = ex ? itvGet('interventions', ex.id) : { id:uid(), companyId:co.id, statut:'demande', techIds:[], historique:[], rapport:{ pieces:[], photos:[] }, creeLe:nowIso(), creePar:userLabel() };
+      if (!o) throw new Error('Demande introuvable : actualisez la page.');
+      Object.assign(o, { ...cli, urgence:val(w,'d_urg'), type:val(w,'d_type'), metier:val(w,'d_met'), dateDemande:val(w,'d_date')||today(), origine:val(w,'d_orig'), contact:val(w,'d_contact'), tel:val(w,'d_tel'), site:val(w,'d_site') || (eq?.site||''), equipId:eqId, contratId:val(w,'d_ctr'), description:desc });
+      if (!o.tiersId && eq?.tiersId){ o.tiersId = eq.tiersId; o.tiers = eq.tiers; }
+      if (!ex){
+        const pd = val(w, 'd_pd'), techs = [...w.querySelectorAll('input[name=itvTech]:checked')].map(i=>i.value);
+        o.numero = await itvNumero(co, itvCfg(co).prefixe || 'INT');
+        itvHist(o, `Demande créée (${ITV_URG[o.urgence][0].toLowerCase()})`);
+        if (pd){ o.planif = { date:pd, heure:val(w,'d_ph') }; o.techIds = techs; o.statut = 'planifiee'; itvHist(o, `Planifiée le ${frDate(pd)}${o.planif.heure?' à '+o.planif.heure:''} — ${itvTechNames(o)}`); }
+        S.interventions.push(o);
+      } else itvHist(o, 'Demande modifiée');
+      await itvSave('interventions', o);
+      audit('interventions', `${ex ? 'Modification' : 'Création'} de la demande ${o.numero} — ${o.tiers||''}`, { module:'interventions', refId:o.id, piece:o.numero });
+      if (!ex){ UI.itvId = o.id; UI.route = 'itv_fiche'; }
+      render(); toast(ex ? 'Demande enregistrée.' : `Demande ${o.numero} créée.`);
+    }}], { wide:true });
+}
+function itvPlanModal(x){
+  const co = company();
+  if (!can('itv_gerer')) return;
+  modal(`Planifier ${esc(x.numero)}`, `<p class="muted" style="margin-top:0">${esc(itvClientNom(x))} — ${esc(x.description||'').slice(0,140)}</p>
+    <div class="grid"><label class="f"><span>Date</span><input id="p_d" type="date" value="${esc(x.planif?.date||today())}"></label><label class="f"><span>Heure</span><input id="p_h" type="time" value="${esc(x.planif?.heure||'')}"></label>
+    <label class="f"><span>Durée prévue (heures)</span><input id="p_du" class="num" type="number" step="0.5" min="0" value="${esc(x.planif?.duree||'')}"></label></div>
+    <h4 style="margin:10px 0 4px">Technicien(s)</h4>${itvTechChecks(co, x.techIds)}
+    ${(()=>{ const busy = itvOf(co).filter(y=>y.id!==x.id && ['planifiee','en_cours'].includes(y.statut) && y.planif?.date === (x.planif?.date||today())); return busy.length ? `<p class="muted">Déjà prévu ce jour-là : ${busy.map(y=>`${esc(y.numero)} (${esc(itvTechNames(y))}${y.planif.heure?' à '+esc(y.planif.heure):''})`).join(', ')}</p>` : ''; })()}`,
+    [{label:'Annuler'},{label:'Planifier', kind:'', run: async w=>{
+      const o = itvGet('interventions', x.id); if (!o) throw new Error('Intervention introuvable.');
+      const d = val(w, 'p_d'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Choisissez la date.');
+      const techs = [...w.querySelectorAll('input[name=itvTech]:checked')].map(i=>i.value); if (!techs.length) throw new Error('Choisissez au moins un technicien.');
+      o.planif = { date:d, heure:val(w,'p_h'), duree:+val(w,'p_du')||0 }; o.techIds = techs; if (['demande','planifiee'].includes(o.statut)) o.statut = 'planifiee';
+      itvHist(o, `Planifiée le ${frDate(d)}${o.planif.heure?' à '+o.planif.heure:''} — ${itvTechNames(o)}`);
+      await itvSave('interventions', o); audit('interventions', `Planification de ${o.numero} le ${frDate(d)} — ${itvTechNames(o)}`, { module:'interventions', refId:o.id, piece:o.numero });
+      render(); toast('Intervention planifiée.');
+    }}]);
+}
+function itvRow(x){
+  return `<tr><td><button class="linkbtn" data-act="itv-open" data-id="${x.id}"><strong>${esc(x.numero)}</strong></button><br><small class="muted">${frDate(x.dateDemande)}</small></td><td>${esc(itvClientNom(x))}${x.site?`<br><small class="muted">${esc(x.site)}</small>`:''}</td>
+    <td>${esc(x.metier||'')}<br><small class="muted">${esc(ITV_TYPES[x.type]||'')}</small></td><td>${itvTag(ITV_URG, x.urgence)}</td><td>${itvTag(ITV_STATUTS, x.statut)} ${itvFactTag(x)}</td>
+    <td>${x.planif?.date ? `${frDate(x.planif.date)}${x.planif.heure?' '+esc(x.planif.heure):''}` : '<span class="muted">—</span>'}</td><td>${esc(itvTechNames(x))}</td><td><button class="btn ghost sm" data-act="itv-open" data-id="${x.id}">Ouvrir</button></td></tr>`;
+}
+function pgItvDemandes(){
+  const co = company(), f = UI.filters.itv || (UI.filters.itv = { q:'', s:'ouvertes', u:'', t:'' });
+  itvTick(co);
+  const urgRank = { critique:0, haute:1, normale:2, basse:3 };
+  const list = itvOf(co).filter(x=>(f.s === 'ouvertes' ? ['demande','planifiee','en_cours'].includes(x.statut) : f.s === 'afacturer' ? (x.statut==='terminee' && itvFactState(x).etat==='a_facturer') : (!f.s || x.statut === f.s))
+      && (!f.u || x.urgence === f.u) && (!f.t || (x.techIds||[]).includes(f.t)) && (!f.q || norm([x.numero, itvClientNom(x), x.site, x.description, x.metier, itvEquipLabel(itvGet('equipements', x.equipId))].join(' ')).includes(norm(f.q))))
+    .sort((a,b)=>(f.s==='ouvertes' ? (urgRank[a.urgence]??2) - (urgRank[b.urgence]??2) : 0) || String(b.dateDemande||'').localeCompare(String(a.dateDemande||'')) || String(b.numero).localeCompare(String(a.numero)));
+  return pageHead('Interventions', 'Demandes, pannes et bons d’intervention, de la prise d’appel à la facture.', can('itv_gerer') ? '<button class="btn" data-act="itv-new">Nouvelle demande</button>' : '') + `
+  <section class="card"><div class="row"><input data-flt="itv.q" value="${esc(f.q)}" placeholder="N°, client, site, appareil, panne" style="flex:1;min-width:200px">
+    <select data-flt="itv.s" style="width:auto"><option value="ouvertes" ${f.s==='ouvertes'?'selected':''}>En cours de traitement</option><option value="afacturer" ${f.s==='afacturer'?'selected':''}>Terminées à facturer</option><option value="" ${!f.s?'selected':''}>Tous les statuts</option>${Object.entries(ITV_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select>
+    <select data-flt="itv.u" style="width:auto"><option value="">Toutes urgences</option>${Object.entries(ITV_URG).map(([k,[l]])=>`<option value="${k}" ${f.u===k?'selected':''}>${l}</option>`).join('')}</select>
+    <select data-flt="itv.t" style="width:auto"><option value="">Tous les techniciens</option>${itvTechs(co).map(u=>`<option value="${u.id}" ${f.t===u.id?'selected':''}>${esc(u.nom||u.login)}</option>`).join('')}</select></div></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Client / site</th><th>Métier</th><th>Urgence</th><th>Statut</th><th>Prévue le</th><th>Technicien(s)</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(itvRow).join('') : '<tr><td colspan="8" class="empty">Aucune intervention pour ces critères.</td></tr>'}</tbody></table></div></section>`;
+}
+function itvWeekStart(d){ const x = new Date((d||today())+'T12:00:00'); const k = (x.getDay()+6)%7; x.setDate(x.getDate()-k); return x.toISOString().slice(0,10); }
+function pgItvPlanning(){
+  const co = company(), f = UI.filters.itvp || (UI.filters.itvp = { w:itvWeekStart(), t:'' });
+  itvTick(co);
+  const days = [...Array(7)].map((_, i)=>addDays(f.w, i));
+  const all = itvOf(co).filter(x=>x.statut !== 'annulee' && (!f.t || (x.techIds||[]).includes(f.t)));
+  const non = itvOf(co).filter(x=>x.statut === 'demande').sort((a,b)=>({critique:0,haute:1,normale:2,basse:3}[a.urgence]??2) - ({critique:0,haute:1,normale:2,basse:3}[b.urgence]??2));
+  const card = x => `<button class="itv-pcard u-${esc(x.urgence)}" data-act="itv-open" data-id="${x.id}"><strong>${x.planif?.heure?esc(x.planif.heure)+' · ':''}${esc(x.numero)}</strong><span>${esc(itvClientNom(x))}</span><small>${esc(itvTechNames(x))}</small>${itvTag(ITV_STATUTS, x.statut)}</button>`;
+  const dayName = d => new Date(d+'T12:00:00').toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'short' });
+  return pageHead('Planning des techniciens', `Semaine du ${frDate(f.w)} au ${frDate(days[6])}.`, `<button class="btn secondary" data-act="itv-week" data-d="-7">‹ Semaine précédente</button><button class="btn secondary" data-act="itv-week" data-d="0">Cette semaine</button><button class="btn secondary" data-act="itv-week" data-d="7">Semaine suivante ›</button>`) + `
+  <section class="card"><div class="row"><select data-flt="itvp.t" style="width:auto"><option value="">Tous les techniciens</option>${itvTechs(co).map(u=>`<option value="${u.id}" ${f.t===u.id?'selected':''}>${esc(u.nom||u.login)}</option>`).join('')}</select></div></section>
+  ${non.length ? `<section class="card"><h2>À planifier (${non.length})</h2><div class="itv-week-day">${non.map(x=>`<div class="itv-tobook">${card(x)}${can('itv_gerer')?`<button class="btn sm" data-act="itv-plan" data-id="${x.id}">Planifier</button>`:''}</div>`).join('')}</div></section>` : ''}
+  <div class="itv-week">${days.map(d=>{ const l = all.filter(x=>x.planif?.date === d).sort((a,b)=>String(a.planif.heure||'').localeCompare(String(b.planif.heure||''))); return `<section class="card itv-day ${d===today()?'today':''}"><h3>${esc(dayName(d))}</h3>${l.length ? l.map(card).join('') : '<p class="muted">—</p>'}</section>`; }).join('')}</div>`;
+}
+function pgItvMes(){
+  const co = company(), me = itvMe();
+  itvTick(co);
+  const mine = itvOf(co).filter(x=>(x.techIds||[]).includes(me) && ['planifiee','en_cours'].includes(x.statut)).sort((a,b)=>(a.statut==='en_cours'?-1:0)-(b.statut==='en_cours'?-1:0) || String(a.planif?.date||'').localeCompare(String(b.planif?.date||'')) || String(a.planif?.heure||'').localeCompare(String(b.planif?.heure||'')));
+  const bls = itvOf(co, 'livraisons').filter(b=>b.livreurId === me && ['prevue','en_route'].includes(b.statut)).sort((a,b)=>String(a.datePrevue||'').localeCompare(String(b.datePrevue||'')));
+  const done = itvOf(co).filter(x=>(x.techIds||[]).includes(me) && x.statut === 'terminee').sort((a,b)=>String(b.finLe||'').localeCompare(String(a.finLe||''))).slice(0, 8);
+  const tel = t => t ? `<a class="btn ghost sm" href="tel:${esc(String(t).replace(/[^\d+]/g,''))}">Appeler</a>` : '';
+  const map = s => s ? `<a class="btn ghost sm" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s)}" target="_blank" rel="noopener">Itinéraire</a>` : '';
+  return pageHead('Mes interventions', 'Vos interventions et livraisons du jour et à venir. Ouvrez un bon pour noter le travail, prendre des photos et faire signer le client.') + `
+  <div class="itv-mobile">${mine.length ? mine.map(x=>`<section class="card itv-mcard u-${esc(x.urgence)}">
+    <div class="row"><strong>${esc(x.numero)}</strong>${itvTag(ITV_URG, x.urgence)}${itvTag(ITV_STATUTS, x.statut)}<span class="spacer"></span><span class="${(x.planif?.date||'') < today() ? 'tag danger' : 'muted'}">${x.planif?.date ? frDate(x.planif.date) : ''}${x.planif?.heure ? ' · ' + esc(x.planif.heure) : ''}</span></div>
+    <h3 style="margin:6px 0 2px">${esc(itvClientNom(x))}</h3><p style="margin:0">${esc(x.site||'')}</p><p class="muted" style="margin:4px 0">${esc(x.description||'')}</p>
+    <div class="row">${x.statut==='planifiee' ? `<button class="btn" data-act="itv-start" data-id="${x.id}">Démarrer</button>` : ''}<button class="btn ${x.statut==='en_cours'?'':'secondary'}" data-act="itv-open" data-id="${x.id}">Ouvrir le bon</button>${tel(x.tel)}${map(x.site)}</div></section>`).join('') : '<section class="card empty">Aucune intervention prévue pour vous.</section>'}
+  ${bls.length ? `<h2 style="margin:18px 0 8px">Mes livraisons</h2>` + bls.map(b=>`<section class="card itv-mcard"><div class="row"><strong>${esc(b.numero)}</strong>${itvTag(BL_STATUTS, b.statut)}<span class="spacer"></span><span class="muted">${frDate(b.datePrevue)}</span></div>
+    <h3 style="margin:6px 0 2px">${esc(b.tiers||'')}</h3><p style="margin:0">${esc(b.adresse||'')}</p><p class="muted" style="margin:4px 0">${(b.lignes||[]).map(l=>`${itvN(l.qte)} × ${esc(l.nom)}`).join(', ')}</p>
+    <div class="row"><button class="btn" data-act="itv-bl-open" data-id="${b.id}">Ouvrir la livraison</button>${tel(b.tel)}${map(b.adresse)}</div></section>`).join('') : ''}
+  ${done.length ? `<h2 style="margin:18px 0 8px">Terminées récemment</h2><section class="card"><div class="tablewrap"><table><tbody>${done.map(x=>`<tr><td><button class="linkbtn" data-act="itv-open" data-id="${x.id}">${esc(x.numero)}</button></td><td>${esc(itvClientNom(x))}</td><td>${frDate(String(x.finLe||'').slice(0,10))}</td></tr>`).join('')}</tbody></table></div></section>` : ''}</div>`;
+}
+/* ---------- bon d’intervention (fiche) ---------- */
+function itvDur(r){
+  if (+r.heures > 0) return +r.heures;
+  if (/^\d\d:\d\d$/.test(r.debut||'') && /^\d\d:\d\d$/.test(r.fin||'')){ const m = (t => +t.slice(0,2)*60 + +t.slice(3,5)); let d = m(r.fin) - m(r.debut); if (d < 0) d += 1440; return round2(d/60); }
+  return 0;
+}
+function itvContratOf(x){ return x.contratId ? itvGet('contrats', x.contratId) : null; }
+function pgItvFiche(){
+  const co = company(), x = itvGet('interventions', UI.itvId);
+  if (!x) return pageHead('Bon d’intervention', '') + '<section class="card empty">Intervention introuvable. <button class="btn secondary sm" data-act="go" data-r="itv_demandes">Retour aux interventions</button></section>';
+  const r = x.rapport = x.rapport || { pieces:[], photos:[] }, ed = itvCanEdit(x) && ['planifiee','en_cours'].includes(x.statut), cfg = itvCfg(co);
+  const eq = itvGet('equipements', x.equipId), ctr = itvContratOf(x), dis = ed ? '' : 'disabled';
+  const back = `<button class="btn secondary" data-act="go" data-r="${can('itv_gerer') || !can('itv_tech') ? 'itv_demandes' : 'itv_mes'}">‹ Retour</button>`;
+  const acts = [];
+  if (can('itv_gerer') && ['demande','planifiee'].includes(x.statut)) acts.push(`<button class="btn secondary" data-act="itv-plan" data-id="${x.id}">${x.statut==='demande'?'Planifier':'Replanifier'}</button>`);
+  if (can('itv_gerer') && x.statut !== 'terminee' && x.statut !== 'annulee') acts.push(`<button class="btn secondary" data-act="itv-edit" data-id="${x.id}">Modifier la demande</button>`);
+  if (x.statut === 'planifiee' && itvCanEdit(x)) acts.push(`<button class="btn" data-act="itv-start" data-id="${x.id}">Démarrer</button>`);
+  if (x.statut === 'terminee'){ const fs = itvFactState(x); if (fs.etat === 'a_facturer' && (can('factures') || can('valider'))) acts.push(`<button class="btn" data-act="itv-bill" data-id="${x.id}">Facturer</button>`); }
+  acts.push(`<button class="btn secondary" data-act="itv-print" data-id="${x.id}">Imprimer le bon</button>`);
+  if (x.statut === 'terminee' && can('itv_gerer') && itvFactState(x).etat === 'a_facturer') acts.push(`<button class="btn ghost" data-act="itv-reopen" data-id="${x.id}">Rouvrir</button>`);
+  if (can('itv_gerer') && !['terminee','annulee'].includes(x.statut)) acts.push(`<button class="btn ghost" data-act="itv-cancel" data-id="${x.id}">Annuler l’intervention</button>`);
+  const dur = itvDur(r);
+  const arts = stockOn(co.id) ? articlesOf(co).filter(a=>a.actif!==false) : [];
+  const piecesRows = (r.pieces||[]).map((p, i)=>`<tr data-pi="${i}"><td>${ed ? (arts.length ? `<select data-ivp="art" ${dis}><option value="">Pièce hors stock</option>${arts.map(a=>`<option value="${a.id}" ${p.art===a.id?'selected':''}>${esc(a.ref)} — ${esc(a.nom)}</option>`).join('')}</select>` : '') + `<input data-ivp="nom" value="${esc(p.nom||'')}" placeholder="Désignation" ${p.art?'readonly':''}>` : esc(p.nom||'')}${p.art && stockOn(co.id) ? `<br><small class="muted">En stock : ${itvN(stockIdx(co).q(p.art))}</small>` : ''}</td>
+      <td class="n">${ed ? `<input class="num" type="number" step="any" min="0" data-ivp="qte" value="${esc(p.qte)}">` : itvN(p.qte)}</td>${can('itv_gerer') || can('factures') ? `<td class="n">${ed ? `<input class="num" type="number" step="any" min="0" data-ivp="pu" value="${esc(p.pu)}">` : itvN(p.pu)}</td>` : ''}<td>${ed ? `<button class="btn ghost sm" data-act="itv-piece-del" data-i="${i}" aria-label="Retirer la pièce">✕</button>` : ''}</td></tr>`).join('');
+  return pageHead(`Bon d’intervention ${esc(x.numero)}`, `${esc(itvClientNom(x))}${x.site ? ' — ' + esc(x.site) : ''}`, back) + `
+  <section class="card"><div class="row" style="gap:8px;flex-wrap:wrap">${itvTag(ITV_STATUTS, x.statut)} ${itvTag(ITV_URG, x.urgence)} ${itvFactTag(x)} <span class="tag mute">${esc(ITV_TYPES[x.type]||'')}</span> <span class="tag mute">${esc(x.metier||'')}</span></div>
+    <div class="grid" style="margin-top:8px">
+      <div><small class="muted">Demande du</small><br>${frDate(x.dateDemande)}</div>
+      <div><small class="muted">Prévue le</small><br>${x.planif?.date ? frDate(x.planif.date) + (x.planif.heure?' à '+esc(x.planif.heure):'') : '—'}</div>
+      <div><small class="muted">Technicien(s)</small><br>${esc(itvTechNames(x))}</div>
+      <div><small class="muted">Contact sur place</small><br>${esc(x.contact||'—')} ${x.tel?`<a href="tel:${esc(String(x.tel).replace(/[^\d+]/g,''))}">${esc(x.tel)}</a>`:''}</div>
+      ${eq ? `<div><small class="muted">Appareil</small><br><button class="linkbtn" data-act="itv-eq-open" data-id="${eq.id}">${esc(itvEquipLabel(eq))}</button></div>` : ''}
+      ${ctr ? `<div><small class="muted">Contrat</small><br>${esc(ctr.numero)} ${ctr.statut==='actif'?'<span class="tag good">Actif</span>':''}</div>` : ''}
+    </div>
+    <p style="margin:10px 0 0"><strong>Panne / besoin :</strong> ${esc(x.description||'')}</p>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:6px">${acts.join('')}</div></section>
+  <section class="card"><h2>Travail réalisé</h2>
+    ${!ed && x.statut==='planifiee' && itvCanEdit(x) ? '<p class="muted">Appuyez sur « Démarrer » en arrivant sur place pour remplir le bon.</p>' : ''}
+    <div class="grid">
+      <label class="f"><span>Heure d’arrivée</span><input type="time" data-ivf="rapport.debut" value="${esc(r.debut||'')}" ${dis}></label>
+      <label class="f"><span>Heure de fin</span><input type="time" data-ivf="rapport.fin" value="${esc(r.fin||'')}" ${dis}></label>
+      <label class="f"><span>Temps passé (heures)</span><input class="num" type="number" step="0.25" min="0" data-ivf="rapport.heures" value="${esc(r.heures||'')}" placeholder="${dur ? esc(String(dur)) : 'calculé'}" ${dis}></label>
+      <label class="check" style="align-self:end"><input type="checkbox" data-ivf="rapport.deplacement" ${r.deplacement?'checked':''} ${dis}><span>Déplacement à facturer</span></label>
+    </div>
+    <label class="f"><span>Constat (ce que vous avez trouvé)</span><textarea rows="2" data-ivf="rapport.constat" ${dis}>${esc(r.constat||'')}</textarea></label>
+    <label class="f"><span>Travaux effectués</span><textarea rows="3" data-ivf="rapport.travaux" ${dis}>${esc(r.travaux||'')}</textarea></label>
+    <div class="grid"><label class="f"><span>Résultat</span><select data-ivf="rapport.resultat" ${dis}>${[['','—'],['resolu','Problème résolu'],['partiel','Résolu en partie'],['a_revoir','À revoir (2e passage)'],['devis','Devis à faire']].map(([k,l])=>`<option value="${k}" ${r.resultat===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Remarques / recommandations au client</span><input data-ivf="rapport.reco" value="${esc(r.reco||'')}" ${dis}></label></div>
+    <p class="muted" style="margin:4px 0 0">Temps retenu : <strong>${dur ? itvN(dur) + ' h' : '—'}</strong>${cfg.tauxHoraire && (can('itv_gerer')||can('factures')) ? ` · taux horaire ${money(cfg.tauxHoraire, co)}` : ''}</p></section>
+  <section class="card"><div class="row"><h2 style="margin:0">Pièces et fournitures utilisées</h2><span class="spacer"></span>${ed ? '<button class="btn secondary sm" data-act="itv-piece-add">Ajouter une pièce</button>' : ''}</div>
+    ${(r.pieces||[]).length ? `<div class="tablewrap"><table><thead><tr><th>Pièce</th><th class="n">Quantité</th>${can('itv_gerer') || can('factures') ? '<th class="n">Prix unitaire</th>' : ''}<th></th></tr></thead><tbody>${piecesRows}</tbody></table></div>` : '<p class="muted">Aucune pièce.</p>'}
+    ${stockOn(co.id) ? `<p class="muted" style="margin:6px 0 0">Les pièces liées à un article sortent du stock automatiquement quand le bon est clôturé.${x.stockLots?.length ? ' Sorties déjà enregistrées : ' + x.stockLots.map(esc).join(', ') + '.' : ''}</p>` : ''}</section>
+  <section class="card"><div class="row"><h2 style="margin:0">Photos (${(r.photos||[]).length}/${cfg.maxPhotos})</h2><span class="spacer"></span>${ed && (r.photos||[]).length < cfg.maxPhotos ? `<select id="itvPhQ" style="width:auto"><option value="avant">Avant</option><option value="apres">Après</option><option value="autre">Autre</option></select><label class="btn sm" style="cursor:pointer">📷 Prendre une photo<input type="file" accept="image/*" capture="environment" data-itv-photo="interventions" data-id="${x.id}" hidden></label>` : ''}</div>
+    ${itvPhotosHtml(r.photos, 'interventions', x.id)}</section>
+  <section class="card"><div class="row"><h2 style="margin:0">Signature du client</h2><span class="spacer"></span>${ed && !r.signature ? `<button class="btn secondary sm" data-act="itv-sign" data-id="${x.id}">Faire signer</button>` : ''}${ed && r.signature ? `<button class="btn ghost sm" data-act="itv-sign" data-id="${x.id}">Refaire la signature</button>` : ''}</div>
+    ${r.signature ? `<div class="itv-sig">${justifHtml(r.signature.j, 'max-width:280px;max-height:120px;background:#fff;border-radius:6px')}<p style="margin:4px 0 0">${esc(r.signature.nom)} — <small class="muted">${esc(frDateTime(r.signature.ts))}</small></p></div>` : '<p class="muted">Pas encore signé.</p>'}</section>
+  ${ed ? `<section class="card"><button class="btn" data-act="itv-close" data-id="${x.id}" style="width:100%">Clôturer l’intervention</button><p class="muted" style="margin:6px 0 0">Vérifiez le temps passé, les pièces, les photos et la signature avant de clôturer.</p></section>` : ''}
+  <section class="card"><h2>Historique</h2><ul class="itv-hist">${(x.historique||[]).slice().reverse().map(h=>`<li><small class="muted">${esc(frDateTime(h.ts))} · ${esc(h.user)}</small><br>${esc(h.action)}</li>`).join('')}</ul></section>`;
+}
+async function itvStart(x){
+  const o = itvGet('interventions', x.id); if (!o) return;
+  if (!itvCanEdit(o)) throw new Error('Cette intervention n’est pas affectée à votre compte.');
+  if (o.statut !== 'planifiee') return;
+  const d = new Date(); o.statut = 'en_cours'; o.rapport = o.rapport || { pieces:[], photos:[] };
+  if (!o.rapport.debut) o.rapport.debut = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+  o.debutLe = nowIso(); itvHist(o, 'Intervention démarrée sur place');
+  await itvSave('interventions', o); audit('interventions', `Démarrage de ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero });
+  UI.itvId = o.id; UI.route = 'itv_fiche'; render();
+}
+/* sorties de stock : on ne sort que la différence avec ce qui est déjà sorti (bon rouvert puis reclôturé) */
+async function itvStockSync(co, o, docType){
+  if (!stockOn(co.id)) return null;
+  const dep = depotsOf(co)[0]?.id; if (!dep) return null;
+  const want = {}; (o.rapport?.pieces || o.lignes || []).forEach(p=>{ const q = +(p.qteLivree ?? p.qte) || 0; if (p.art && q > 0) want[p.art] = round2((want[p.art]||0) + q); });
+  const done = o.stockSorti || {}, mvs = [];
+  const sign = docType === 'reception' ? 1 : -1;
+  new Set([...Object.keys(want), ...Object.keys(done)]).forEach(a=>{ const delta = round2((want[a]||0) - (done[a]||0)); if (Math.abs(delta) > 1e-9 && articleById(a)){ const art = articleById(a); mvs.push(sign < 0 ? (delta > 0 ? { type:docType==='livraison'?'VTE':'SOR', articleId:a, depot:dep, qte:-delta, prixU:stockIdx(co).cmup(a) } : { type:'ANN', articleId:a, depot:dep, qte:-delta, prixU:stockIdx(co).cmup(a) }) : (delta > 0 ? { type:'ACH', articleId:a, depot:dep, qte:delta, prixU:+(o.lignes||[]).find(l=>l.art===a)?.pu || art.prixAchat || 0 } : { type:'RFO', articleId:a, depot:dep, qte:delta, prixU:art.prixAchat || 0 })); } });
+  if (!mvs.length) return null;
+  const res = await commitStock(co, mvs, { system:true, type:mvs[0].type, docType, docId:o.id, docNum:o.numero, tiers:o.tiers||'', commentaire:`${docType==='intervention'?'Intervention':docType==='livraison'?'Livraison':'Réception'} ${o.numero}` });
+  o.stockSorti = want; (o.stockLots = o.stockLots || []).push(res.numero);
+  return res;
+}
+async function itvClose(x){
+  const co = company(), o = itvGet('interventions', x.id); if (!o) return;
+  if (!itvCanEdit(o) || !['planifiee','en_cours'].includes(o.statut)) throw new Error('Cette intervention ne peut pas être clôturée par votre compte.');
+  const r = o.rapport || {};
+  if (String(r.travaux||'').trim().length < 3) throw new Error('Décrivez les travaux effectués avant de clôturer.');
+  if (!(itvDur(r) > 0)) throw new Error('Indiquez le temps passé (ou les heures d’arrivée et de fin).');
+  (r.pieces||[]).forEach(p=>{ if (!(String(p.nom||'').trim()) && !p.art) throw new Error('Une pièce n’a pas de désignation.'); });
+  const res = await itvStockSync(co, o, 'intervention');
+  if (!r.fin){ const d = new Date(); r.fin = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+  if (!(+r.heures > 0)) r.heures = itvDur(r);
+  o.statut = 'terminee'; o.finLe = nowIso(); o.closPar = userLabel();
+  const ctr = itvContratOf(o);
+  if (ctr && ctr.statut === 'actif' && ctr.couvreMo && ctr.couvreDeplacement && (ctr.couvrePieces || !(r.pieces||[]).length)) o.facture = { etat:'inclus' };
+  itvHist(o, `Intervention clôturée (${itvN(r.heures)} h${(r.pieces||[]).length ? `, ${r.pieces.length} pièce(s)` : ''}${res ? ', sortie de stock ' + res.numero : ''}${r.signature ? ', signée par ' + r.signature.nom : ', sans signature'})`);
+  await itvSave('interventions', o);
+  if (o.equipId){ const e = itvGet('equipements', o.equipId); if (e){ e.derniere = today(); await itvSave('equipements', e); } }
+  audit('interventions', `Clôture de ${o.numero} — ${itvN(r.heures)} h${res ? ' — stock ' + res.numero : ''}`, { module:'interventions', refId:o.id, piece:o.numero });
+  render(); toast(`Intervention ${o.numero} clôturée.`);
+}
+/* ---------- facture en un clic ---------- */
+function itvInvoiceDraft(co, o){
+  const cfg = itvCfg(co), r = o.rapport || {}, t = tiersById(o.tiersId);
+  if (!t) throw new Error('Choisissez le client de l’intervention (Modifier la demande) avant de facturer.');
+  const ctr = itvContratOf(o), cov = k => !!(ctr && ctr.statut === 'actif' && ctr[k]);
+  const h = round2(itvDur(r)), taux = +cfg.tauxHoraire || 0, lignes = [], parts = {};
+  const add = (d, q, pu, compte) => { lignes.push({ d, q, pu, m:round2(q*pu) }); parts[compte] = round2((parts[compte]||0) + round2(q*pu)); };
+  if (h > 0) add(`Main-d’œuvre — ${o.metier||'intervention'} ${o.numero} (${itvN(h)} h)${cov('couvreMo') ? ' — incluse au contrat ' + ctr.numero : ''}`, h, cov('couvreMo') ? 0 : taux, cfg.compteMo);
+  if (r.deplacement) add(`Déplacement${cov('couvreDeplacement') ? ' — inclus au contrat ' + ctr.numero : ''}`, 1, cov('couvreDeplacement') ? 0 : (+cfg.deplacement||0), cfg.compteMo);
+  (r.pieces||[]).forEach(p=>{ if (+p.qte > 0) add(`${p.nom || articleById(p.art)?.nom || 'Pièce'}${cov('couvrePieces') ? ' — incluse au contrat' : ''}`, +p.qte, cov('couvrePieces') ? 0 : (+p.pu||0), cfg.comptePieces); });
+  if (!lignes.length) throw new Error('Rien à facturer : indiquez le temps passé ou les pièces.');
+  if (!lignes.some(l=>l.m > 0)) throw new Error(h > 0 && !taux && !cov('couvreMo') ? 'Le taux horaire n’est pas renseigné : Paramètres › Interventions, ou ajoutez le prix dans la facture.' : 'Rien à facturer : tout est inclus au contrat.');
+  const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
+  const main = parts[cfg.compteMo] ? cfg.compteMo : cfg.comptePieces;
+  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis le module Interventions', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: co.assujetti ? co.tva : 0,
+    compte:main, compteLibelle: main===cfg.compteMo ? 'Travaux et prestations de services' : 'Ventes de marchandises', compteSource:'manuel', rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai),
+    designation:`Intervention ${o.numero}${o.site ? ' — ' + o.site : ''}`, itv:{ type:'intervention', id:o.id, numero:o.numero }, stockFait:true });
+  recalcLines(d, co);
+  const lib = { [cfg.compteMo]:'Travaux et prestations de services', [cfg.comptePieces]:'Ventes de pièces et fournitures' };
+  const keys = Object.keys(parts).filter(k=>parts[k]);
+  if (keys.length > 1){ let left = d.ht; d.ventil = keys.map((k, i)=>{ const m = i === keys.length-1 ? left : parts[k]; left = round2(left - m); return { compte:k, libelle:lib[k] || 'Produit', montant:round2(m) }; }); }
+  return d;
+}
+function itvBillModal(o, kind='interventions'){
+  const co = company();
+  const d = kind === 'interventions' ? itvInvoiceDraft(co, o) : kind === 'livraisons' ? itvBlInvoiceDraft(co, o) : itvCtrInvoiceDraft(co, o);
+  const canVal = can('valider') && !!d.rMode;
+  modal(`Facturer ${esc(o.numero)}`, `<p style="margin-top:0">Client : <strong>${esc(d.tiers)}</strong></p>
+    <div class="tablewrap"><table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">Prix unitaire</th><th class="n">Montant</th></tr></thead><tbody>${d.lignes.map(l=>`<tr><td>${esc(l.d)}</td><td class="n">${itvN(l.q)}</td><td class="n">${itvN(l.pu)}</td><td class="n">${itvN(l.m)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="3">Total hors taxes</td><td class="n">${money(d.ht, co)}</td></tr>${d.tva ? `<tr><td colspan="3">TVA ${itvN(d.tauxTva)} %</td><td class="n">${money(d.tva, co)}</td></tr>` : ''}<tr><td colspan="3"><strong>Total à payer</strong></td><td class="n"><strong>${money(d.ttc, co)}</strong></td></tr></tfoot></table></div>
+    <p class="muted">Écriture prévue : 411 client au débit ; ${(d.ventil?.length ? d.ventil : [{compte:d.compte}]).map(v=>esc(v.compte)).join(' et ')} au crédit${d.tva ? ' ; TVA facturée' : ''}. ${kind !== 'contrats' ? 'Les pièces sont déjà sorties du stock : la facture ne les sortira pas une seconde fois.' : ''}</p>
+    ${!d.rMode ? '<p class="muted">Aucun mode de règlement « À terme » : la facture sera préparée en brouillon pour que vous choisissiez le règlement.</p>' : ''}`,
+    [{label:'Annuler'},
+     ...(can('factures') ? [{label:'Préparer la facture (brouillon)', kind:canVal ? 'secondary' : '', run: async ()=>{ await itvBill(o, kind, false); }}] : []),
+     ...(canVal ? [{label:'Valider la facture maintenant', kind:'', run: async ()=>{ await itvBill(o, kind, true); }}] : [])], { wide:true });
+}
+async function itvBill(o0, kind, valider){
+  const co = company(), o = itvGet(kind, o0.id); if (!o) throw new Error('Document introuvable.');
+  if (kind !== 'contrats' && itvFactState(o).etat !== 'a_facturer') throw new Error('Ce document est déjà facturé ou en cours de facturation.');
+  const d = kind === 'interventions' ? itvInvoiceDraft(co, o) : kind === 'livraisons' ? itvBlInvoiceDraft(co, o) : itvCtrInvoiceDraft(co, o);
+  if (valider){
+    if (!can('valider')) throw new Error('Vous n’avez pas le droit de valider les factures.');
+    const rec = await validateInvoice(d);
+    if (kind === 'contrats'){ o.facturations = (o.facturations||[]).concat([{ periode:d.itvPeriode, numero:rec.numero, id:rec.id, ts:nowIso() }]); o.factureJusquau = d.itvPeriode.fin; }
+    else o.facture = { etat:'facturee', id:rec.id, numero:rec.numero, ttc:rec.ttc };
+    itvHist(o, `Facturé : ${rec.numero} (${itvN(rec.ttc)})`); await itvSave(kind, o);
+    audit('interventions', `Facture ${rec.numero} établie depuis ${o.numero} — ${itvN(rec.ttc)}`, { module:'interventions', refId:o.id, piece:rec.numero });
+    render(); toast(`Facture ${rec.numero} validée.`);
+  } else {
+    if (!can('factures')) throw new Error('Vous n’avez pas le droit de préparer des factures.');
+    S.drafts.unshift(d); await Store.saveDraft(d);
+    if (kind === 'contrats'){ o.facturations = (o.facturations||[]).concat([{ periode:d.itvPeriode, draftId:d.id, ts:nowIso() }]); o.factureJusquau = d.itvPeriode.fin; }
+    else o.facture = { etat:'brouillon', draftId:d.id };
+    itvHist(o, 'Facture préparée (brouillon à valider)'); await itvSave(kind, o);
+    audit('creation', `Facture client en préparation depuis ${o.numero}`, { module:'interventions', refId:d.id });
+    UI.route = 'factures'; UI.sub.factures = 'valider'; render(); toast('Facture préparée : vérifiez-la puis validez-la.');
+  }
+}
+/* ---------- impression du bon (avec photos et signature) ---------- */
+async function itvPrint(x, kind='interventions'){
+  const co = company(), r = x.rapport || {}, isBl = kind === 'livraisons';
+  const img = async (j, st) => { try{ const b = await jblobBytes(j); return `<img src="data:${esc(j.type)};base64,${Vault.b64(b)}" style="${st}">`; }catch(e){ return ''; } };
+  const photos = []; for (const p of (isBl ? x.photos : r.photos) || []) photos.push(`<figure style="display:inline-block;width:31%;margin:0 1% 8px;vertical-align:top">${await img(p.j, 'width:100%;border-radius:4px')}<figcaption style="font-size:11px">${esc(p.legende||'')}</figcaption></figure>`);
+  const sig = isBl ? x.signature : r.signature, sigImg = sig ? await img(sig.j, 'max-height:90px') : '';
+  const logo = safeSrc(S.logos[co.id]?.data) ? `<img src="${safeSrc(S.logos[co.id].data)}" style="max-height:60px">` : '';
+  const rows = isBl ? (x.lignes||[]).map(l=>`<tr><td>${esc(l.nom)}</td><td style="text-align:right">${itvN(l.qte)}</td><td style="text-align:right">${itvN(l.qteLivree ?? '')}</td></tr>`).join('') : (r.pieces||[]).map(p=>`<tr><td>${esc(p.nom||'')}</td><td style="text-align:right">${itvN(p.qte)}</td></tr>`).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(x.numero)}</title><style>body{font:13px/1.45 Arial,sans-serif;color:#111;margin:24px}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;margin:8px 0}td,th{border:1px solid #bbb;padding:5px;text-align:left}.g{display:flex;gap:20px;flex-wrap:wrap}.g div{min-width:180px}small{color:#555}</style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start"><div>${logo}<div><strong>${esc(co.nom)}</strong><br>${esc(co.adresse||'')} ${esc(co.ville||'')}<br>${esc(co.tel||'')}</div></div>
+    <div style="text-align:right"><h1>${isBl ? (x.sens==='fournisseur' ? 'Bon de réception' : 'Bon de livraison') : 'Bon d’intervention'}</h1><strong>${esc(x.numero)}</strong><br>${isBl ? frDate(x.dateLivraison || x.datePrevue) : frDate(String(x.finLe||x.planif?.date||x.dateDemande||'').slice(0,10))}</div></div><hr>
+    <div class="g"><div><small>${isBl && x.sens==='fournisseur' ? 'Fournisseur' : 'Client'}</small><br><strong>${esc(isBl ? x.tiers : itvClientNom(x))}</strong><br>${esc(isBl ? (x.adresse||'') : (x.site||''))}</div>
+    ${isBl ? `<div><small>Commande</small><br>${esc(x.commandeNum||'—')}</div><div><small>Livreur</small><br>${esc(itvUserName(x.livreurId))}</div>` : `<div><small>Technicien(s)</small><br>${esc(itvTechNames(x))}</div><div><small>Métier</small><br>${esc(x.metier||'')}</div><div><small>Temps passé</small><br>${itvN(itvDur(r))} h (${esc(r.debut||'')}–${esc(r.fin||'')})</div>`}</div>
+    ${isBl ? `<table><thead><tr><th>Article</th><th>Commandé / prévu</th><th>Livré</th></tr></thead><tbody>${rows}</tbody></table>${x.reserves?`<p><strong>Réserves :</strong> ${esc(x.reserves)}</p>`:''}`
+      : `<p><strong>Panne / besoin :</strong> ${esc(x.description||'')}</p>${r.constat?`<p><strong>Constat :</strong> ${esc(r.constat)}</p>`:''}<p><strong>Travaux effectués :</strong> ${esc(r.travaux||'')}</p>${r.reco?`<p><strong>Recommandations :</strong> ${esc(r.reco)}</p>`:''}${rows ? `<table><thead><tr><th>Pièces utilisées</th><th>Quantité</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`}
+    ${photos.length ? `<h3>Photos</h3>${photos.join('')}` : ''}
+    <div style="margin-top:16px"><small>Signature ${isBl ? 'du réceptionnaire' : 'du client'}</small><br>${sigImg}<br>${sig ? `${esc(sig.nom)} — ${esc(frDateTime(sig.ts))}` : '<em>Non signé</em>'}</div>
+    </body></html>`;
+  const f = document.createElement('iframe'); f.setAttribute('aria-hidden','true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  f.srcdoc = html; f.onload = () => setTimeout(()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ toast('Impression bloquée ici : réessayez depuis un ordinateur.', true); } }, 300);
+  document.body.appendChild(f); setTimeout(()=>f.remove(), 180000);
+}
+
+/* =====================================================================
+   BONS DE COMMANDE ET BONS DE LIVRAISON / RÉCEPTION
+   ===================================================================== */
+function itvCmdLivre(c){ const q = {}; itvOf(company(), 'livraisons').filter(b=>b.commandeId === c.id && b.statut === 'livree').forEach(b=>(b.lignes||[]).forEach(l=>{ q[l.lid] = round2((q[l.lid]||0) + (+l.qteLivree||0)); })); return q; }
+function itvCmdRefresh(c){
+  if (!c || ['brouillon','annule'].includes(c.statut)) return false;
+  const q = itvCmdLivre(c), lines = (c.lignes||[]).filter(l=>+l.qte > 0); if (!lines.length) return false;
+  const all = lines.every(l=>(q[l.lid]||0) >= +l.qte - 1e-9), some = lines.some(l=>(q[l.lid]||0) > 0);
+  const st = all ? 'livre' : some ? 'partiel' : (c.statut === 'livre' || c.statut === 'partiel' ? 'confirme' : c.statut);
+  if (st !== c.statut){ c.statut = st; return true; } return false;
+}
+function itvLinesEditor(co, lignes, withPu){
+  const arts = stockOn(co.id) ? articlesOf(co).filter(a=>a.actif!==false) : [];
+  return `<div class="tablewrap"><table class="itv-lines"><thead><tr><th>Article / désignation</th><th class="n">Quantité</th>${withPu?'<th class="n">Prix unitaire</th>':''}<th></th></tr></thead><tbody>${(lignes.length ? lignes : [{ lid:uid(), art:'', nom:'', qte:1, pu:0 }]).map(l=>`<tr data-lid="${esc(l.lid||uid())}">
+    <td>${arts.length ? `<select class="cl-art"><option value="">Hors stock</option>${arts.map(a=>`<option value="${a.id}" data-pv="${+a.prixVente||0}" data-pa="${+a.prixAchat||0}" data-nom="${esc(a.nom)}" ${l.art===a.id?'selected':''}>${esc(a.ref)} — ${esc(a.nom)}</option>`).join('')}</select>` : ''}<input class="cl-nom" value="${esc(l.nom||'')}" placeholder="Désignation"></td>
+    <td class="n"><input class="num cl-q" type="number" step="any" min="0" value="${esc(l.qte)}"></td>${withPu?`<td class="n"><input class="num cl-pu" type="number" step="any" min="0" value="${esc(l.pu||0)}"></td>`:''}<td><button type="button" class="btn ghost sm cl-del" aria-label="Retirer la ligne">✕</button></td></tr>`).join('')}</tbody></table></div>
+    <button type="button" class="btn secondary sm cl-add">Ajouter une ligne</button>`;
+}
+function itvLinesMount(w, sensFn){
+  const tb = w.querySelector('.itv-lines tbody'), tpl = tb.querySelector('tr').outerHTML;
+  w.querySelector('.cl-add').onclick = () => { const t = document.createElement('tbody'); t.innerHTML = tpl; const tr = t.firstElementChild; tr.dataset.lid = uid(); tr.querySelectorAll('input').forEach(i=>{ i.value = i.classList.contains('cl-q') ? '1' : i.classList.contains('cl-pu') ? '0' : ''; i.readOnly = false; }); const s = tr.querySelector('select'); if (s) s.value = ''; tb.appendChild(tr); };
+  tb.addEventListener('click', e=>{ if (e.target.closest('.cl-del') && tb.children.length > 1) e.target.closest('tr').remove(); });
+  tb.addEventListener('change', e=>{ const s = e.target.closest('.cl-art'); if (!s) return; const tr = s.closest('tr'), o = s.selectedOptions[0]; if (s.value){ tr.querySelector('.cl-nom').value = o.dataset.nom; const pu = tr.querySelector('.cl-pu'); if (pu) pu.value = (sensFn && sensFn() === 'fournisseur') ? o.dataset.pa : o.dataset.pv; } });
+}
+function itvLinesRead(w){
+  return [...w.querySelectorAll('.itv-lines tbody tr')].map(tr=>({ lid:tr.dataset.lid, art:tr.querySelector('.cl-art')?.value || '', nom:tr.querySelector('.cl-nom').value.trim(), qte:parseFloat(tr.querySelector('.cl-q').value)||0, pu:parseFloat(tr.querySelector('.cl-pu')?.value)||0 }))
+    .filter(l=>l.nom || l.art).map(l=>({ ...l, nom:l.nom || articleById(l.art)?.nom || '' }));
+}
+function itvCmdModal(ex, sens){
+  const co = company(); if (!can('itv_gerer')) return;
+  const c = ex ? clone(ex) : { sens:sens||'client', date:today(), datePrevue:addDays(today(), 3), lignes:[], statut:'brouillon' };
+  const role = () => c.sens === 'fournisseur' ? 'fournisseur' : 'client';
+  modal(ex ? `Bon de commande ${esc(ex.numero)}` : `Nouveau bon de commande ${c.sens==='fournisseur'?'fournisseur':'client'}`, `<datalist id="dl-itv-t">${tiersOf(co, role()).map(t=>`<option value="${esc(t.nom)}">`).join('')}</datalist>
+    <div class="grid"><label class="f"><span>${c.sens==='fournisseur'?'Fournisseur':'Client'}</span><input id="c_t" list="dl-itv-t" value="${esc(c.tiers||'')}"></label>
+      <label class="f"><span>Référence ${c.sens==='fournisseur'?'(n° chez le fournisseur)':'du client (son n° de commande)'}</span><input id="c_ref" value="${esc(c.ref||'')}"></label>
+      <label class="f"><span>Date de la commande</span><input id="c_d" type="date" value="${esc(c.date)}"></label><label class="f"><span>Livraison prévue le</span><input id="c_dp" type="date" value="${esc(c.datePrevue||'')}"></label>
+      <label class="f" style="grid-column:1/-1"><span>Adresse de livraison</span><input id="c_adr" value="${esc(c.adresse||'')}"></label></div>
+    ${itvLinesEditor(co, c.lignes, true)}
+    <label class="f"><span>Notes</span><textarea id="c_n" rows="2">${esc(c.notes||'')}</textarea></label>`,
+    [{label:'Annuler'},{label:'Enregistrer', kind:'', run: async w=>{
+      const nom = val(w, 'c_t'); if (!nom) throw new Error(`Indiquez le ${role()}.`);
+      let t = tiersOf(co, role()).find(x=>norm(x.nom)===norm(nom)); if (!t) t = await createTiers(co, { role:role(), nom });
+      const lignes = itvLinesRead(w); if (!lignes.length || lignes.some(l=>!(l.qte > 0))) throw new Error('Ajoutez au moins une ligne avec une quantité.');
+      const o = ex ? itvGet('commandes', ex.id) : { id:uid(), companyId:co.id, sens:c.sens, statut:'brouillon', historique:[], creeLe:nowIso(), creePar:userLabel() };
+      if (!o) throw new Error('Bon introuvable.');
+      Object.assign(o, { tiersId:t.id, tiers:t.nom, ref:val(w,'c_ref'), date:val(w,'c_d')||today(), datePrevue:val(w,'c_dp'), adresse:val(w,'c_adr') || t.adresse || '', lignes, notes:val(w,'c_n') });
+      o.ht = round2(lignes.reduce((s,l)=>s + l.qte*l.pu, 0));
+      if (!ex){ o.numero = await itvNumero(co, itvCfg(co).prefixeCmd || 'BC'); S.commandes.push(o); itvHist(o, 'Bon de commande créé'); } else itvHist(o, 'Bon de commande modifié');
+      await itvSave('commandes', o); audit('interventions', `${ex?'Modification':'Création'} du bon de commande ${o.numero} — ${o.tiers}`, { module:'interventions', refId:o.id, piece:o.numero });
+      render(); toast('Bon de commande enregistré.');
+    }}], { wide:true, onMount: w=>itvLinesMount(w, ()=>c.sens) });
+}
+function itvCmdView(c){
+  const co = company(), q = itvCmdLivre(c), bls = itvOf(co, 'livraisons').filter(b=>b.commandeId === c.id);
+  const st = (k, l) => `<button class="btn secondary sm" data-act="itv-cmd-st" data-id="${c.id}" data-s="${k}">${l}</button>`;
+  modal(`Bon de commande ${esc(c.numero)}`, `<div class="row" style="gap:6px">${itvTag(CMD_STATUTS, c.statut)} <span class="tag mute">${c.sens==='fournisseur'?'Fournisseur':'Client'}</span></div>
+    <p><strong>${esc(c.tiers)}</strong>${c.ref?` — réf. ${esc(c.ref)}`:''}<br><small class="muted">Commande du ${frDate(c.date)} · livraison prévue le ${frDate(c.datePrevue)||'—'}${c.adresse?' · '+esc(c.adresse):''}</small></p>
+    <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Commandé</th><th class="n">${c.sens==='fournisseur'?'Reçu':'Livré'}</th><th class="n">Reste</th><th class="n">Prix unitaire</th></tr></thead><tbody>${(c.lignes||[]).map(l=>`<tr><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td class="n">${itvN(q[l.lid]||0)}</td><td class="n">${itvN(Math.max(0, round2(l.qte-(q[l.lid]||0))))}</td><td class="n">${itvN(l.pu)}</td></tr>`).join('')}</tbody></table></div>
+    ${c.notes?`<p class="muted">${esc(c.notes)}</p>`:''}
+    <h4>${c.sens==='fournisseur'?'Réceptions':'Livraisons'}</h4>${bls.length ? `<ul>${bls.map(b=>`<li><button class="linkbtn" data-act="itv-bl-open" data-id="${b.id}">${esc(b.numero)}</button> — ${itvTag(BL_STATUTS, b.statut)} ${frDate(b.dateLivraison||b.datePrevue)}</li>`).join('')}</ul>` : '<p class="muted">Aucune pour l’instant.</p>'}
+    ${can('itv_gerer') && !['livre','annule'].includes(c.statut) ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.statut==='brouillon'?st('envoye','Marquer envoyé'):''}${['brouillon','envoye'].includes(c.statut)?st('confirme','Marquer confirmé'):''}<button class="btn sm" data-act="itv-bl-new" data-id="${c.id}">${c.sens==='fournisseur'?'Enregistrer une réception':'Préparer le bon de livraison'}</button>${st('annule','Annuler la commande')}</div>` : ''}
+    <h4>Historique</h4><ul class="itv-hist">${(c.historique||[]).slice().reverse().map(h=>`<li><small class="muted">${esc(frDateTime(h.ts))} · ${esc(h.user)}</small> — ${esc(h.action)}</li>`).join('')}</ul>`,
+    [{label:'Fermer'}, ...(can('itv_gerer') && ['brouillon','envoye'].includes(c.statut) ? [{label:'Modifier', kind:'secondary', run:()=>{ setTimeout(()=>itvCmdModal(c), 0); }}] : [])], { wide:true });
+}
+function pgItvCommandes(){
+  const co = company(), f = UI.filters.itvc || (UI.filters.itvc = { q:'', sens:'client', s:'ouverts' });
+  const list = itvOf(co, 'commandes').filter(c=>c.sens === f.sens && (f.s === 'ouverts' ? !['livre','annule'].includes(c.statut) : (!f.s || c.statut === f.s)) && (!f.q || norm([c.numero, c.tiers, c.ref, (c.lignes||[]).map(l=>l.nom).join(' ')].join(' ')).includes(norm(f.q))))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date)) || String(b.numero).localeCompare(String(a.numero)));
+  return pageHead('Bons de commande', 'Commandes de vos clients et commandes à vos fournisseurs, suivies jusqu’à la livraison.', can('itv_gerer') ? `<button class="btn" data-act="itv-cmd-new" data-s="${f.sens}">Nouveau bon de commande</button>` : '') + `
+  <section class="card"><div class="row"><div class="seg">${[['client','Clients'],['fournisseur','Fournisseurs']].map(([k,l])=>`<button data-act="itv-seg" data-f="itvc.sens" data-v="${k}" class="${f.sens===k?'on':''}">${l}</button>`).join('')}</div>
+    <input data-flt="itvc.q" value="${esc(f.q)}" placeholder="N°, ${f.sens==='client'?'client':'fournisseur'}, article" style="flex:1;min-width:180px">
+    <select data-flt="itvc.s" style="width:auto"><option value="ouverts" ${f.s==='ouverts'?'selected':''}>En cours</option><option value="" ${!f.s?'selected':''}>Tous</option>${Object.entries(CMD_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Date</th><th>${f.sens==='client'?'Client':'Fournisseur'}</th><th>Articles</th><th class="n">Montant HT</th><th>Livraison prévue</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(c=>`<tr><td><strong>${esc(c.numero)}</strong></td><td>${frDate(c.date)}</td><td>${esc(c.tiers)}</td><td>${esc((c.lignes||[]).map(l=>`${itvN(l.qte)} × ${l.nom}`).join(', ').slice(0,80))}</td><td class="n">${itvN(c.ht)}</td><td>${frDate(c.datePrevue)||'—'}${c.datePrevue && c.datePrevue < today() && !['livre','annule'].includes(c.statut) ? ' <span class="tag danger">En retard</span>' : ''}</td><td>${itvTag(CMD_STATUTS, c.statut)}</td><td><button class="btn ghost sm" data-act="itv-cmd-open" data-id="${c.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon de commande.</td></tr>'}</tbody></table></div></section>`;
+}
+function itvBlNewModal(c){
+  const co = company(); if (!can('itv_gerer')) return;
+  const q = itvCmdLivre(c), rest = (c.lignes||[]).map(l=>({ ...l, reste:Math.max(0, round2(l.qte - (q[l.lid]||0))) })).filter(l=>l.reste > 0);
+  if (!rest.length) { toast('Tout a déjà été livré pour cette commande.', true); return; }
+  const fr = c.sens === 'fournisseur';
+  modal(fr ? `Réception de la commande ${esc(c.numero)}` : `Bon de livraison pour ${esc(c.numero)}`, `<p style="margin-top:0"><strong>${esc(c.tiers)}</strong></p>
+    <div class="grid"><label class="f"><span>${fr ? 'Date de réception prévue' : 'Date de livraison prévue'}</span><input id="b_d" type="date" value="${esc(c.datePrevue && c.datePrevue >= today() ? c.datePrevue : today())}"></label>
+    <label class="f"><span>${fr ? 'Réceptionné par' : 'Livreur / technicien'}</span><select id="b_l"><option value="">—</option>${itvUsers(co).map(u=>`<option value="${u.id}" ${itvTechs(co).some(t=>t.id===u.id)?'':''}>${esc(u.nom||u.login)}</option>`).join('')}</select></label>
+    ${fr ? '' : `<label class="f" style="grid-column:1/-1"><span>Adresse de livraison</span><input id="b_a" value="${esc(c.adresse||'')}"></label><label class="f"><span>Téléphone du client</span><input id="b_t" type="tel" value="${esc(tiersById(c.tiersId)?.tel||'')}"></label>`}</div>
+    <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Reste à ${fr?'recevoir':'livrer'}</th><th class="n">Sur ce bon</th></tr></thead><tbody>${rest.map(l=>`<tr data-lid="${esc(l.lid)}"><td>${esc(l.nom)}</td><td class="n">${itvN(l.reste)}</td><td class="n"><input class="num" type="number" step="any" min="0" max="${l.reste}" value="${l.reste}"></td></tr>`).join('')}</tbody></table></div>`,
+    [{label:'Annuler'},{label:fr ? 'Créer le bon de réception' : 'Créer le bon de livraison', kind:'', run: async w=>{
+      const lignes = [...w.querySelectorAll('tbody tr[data-lid]')].map(tr=>{ const l = rest.find(x=>x.lid===tr.dataset.lid); const v = parseFloat(tr.querySelector('input').value)||0; if (v > l.reste + 1e-9) throw new Error(`Quantité trop élevée pour ${l.nom}.`); return { lid:l.lid, art:l.art, nom:l.nom, qte:v, pu:l.pu }; }).filter(l=>l.qte > 0);
+      if (!lignes.length) throw new Error('Indiquez au moins une quantité.');
+      const b = { id:uid(), companyId:co.id, kind:'bl', sens:c.sens, commandeId:c.id, commandeNum:c.numero, tiersId:c.tiersId, tiers:c.tiers, datePrevue:val(w,'b_d')||today(), livreurId:val(w,'b_l'), adresse:fr ? '' : val(w,'b_a'), tel:fr ? '' : val(w,'b_t'), lignes, statut:'prevue', photos:[], historique:[], creeLe:nowIso(), creePar:userLabel() };
+      b.numero = await itvNumero(co, fr ? (itvCfg(co).prefixeRec || 'BR') : (itvCfg(co).prefixeBl || 'BL'));
+      itvHist(b, `${fr ? 'Bon de réception' : 'Bon de livraison'} créé${b.livreurId ? ' — ' + itvUserName(b.livreurId) : ''}`);
+      S.livraisons.push(b); await itvSave('livraisons', b);
+      const cc = itvGet('commandes', c.id); if (cc){ if (['brouillon','envoye'].includes(cc.statut)) cc.statut = 'confirme'; itvHist(cc, `${fr?'Réception':'Livraison'} ${b.numero} préparée`); await itvSave('commandes', cc); }
+      audit('interventions', `${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} pour ${c.numero} — ${c.tiers}`, { module:'interventions', refId:b.id, piece:b.numero });
+      UI.itvBl = b.id; render(); setTimeout(()=>itvBlView(b), 0);
+    }}], { wide:true });
+}
+function itvBlCanDo(b){ return can('itv_gerer') || (can('itv_tech') && b.livreurId === itvMe()); }
+function itvBlView(b0){
+  const co = company(), b = itvGet('livraisons', b0.id); if (!b) return;
+  const fr = b.sens === 'fournisseur', open = ['prevue','en_route'].includes(b.statut), ed = open && itvBlCanDo(b), cfg = itvCfg(co);
+  const acts = [{label:'Fermer'}];
+  acts.push({label:'Imprimer', kind:'ghost', run:()=>{ itvPrint(b, 'livraisons'); return false; }});
+  if (b.statut === 'livree' && !fr && itvFactState(b).etat === 'a_facturer' && (can('factures') || can('valider'))) acts.push({label:'Facturer', kind:'', run:()=>{ setTimeout(()=>{ try{ itvBillModal(itvGet('livraisons', b.id), 'livraisons'); }catch(e){ toast(e.message, true); } }, 0); }});
+  if (ed && b.statut === 'prevue' && !fr) acts.push({label:'Je pars livrer', kind:'secondary', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'en_route'; itvHist(o, 'Départ en livraison'); await itvSave('livraisons', o); render(); setTimeout(()=>itvBlView(o), 0); }});
+  if (ed) acts.push({label: fr ? 'Valider la réception' : 'Valider la livraison', kind:'', run: async w=>{ await itvBlDeliver(b, w); }});
+  if (open && can('itv_gerer')) acts.push({label:'Annuler le bon', kind:'ghost', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'annulee'; itvHist(o, 'Bon annulé'); await itvSave('livraisons', o); audit('interventions', `Annulation du bon ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero }); render(); }});
+  modal(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${esc(b.numero)}`, `<div class="row" style="gap:6px">${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)} <span class="muted">Commande ${esc(b.commandeNum||'')}</span></div>
+    <p><strong>${esc(b.tiers)}</strong>${b.adresse?`<br>${esc(b.adresse)}`:''}${b.tel?` · <a href="tel:${esc(String(b.tel).replace(/[^\d+]/g,''))}">${esc(b.tel)}</a>`:''}<br><small class="muted">Prévu le ${frDate(b.datePrevue)} · ${fr?'réception':'livreur'} : ${esc(itvUserName(b.livreurId))}</small></p>
+    <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Prévu</th><th class="n">${fr?'Reçu':'Livré'}</th></tr></thead><tbody>${(b.lignes||[]).map((l,i)=>`<tr data-i="${i}"><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td class="n">${ed ? `<input class="num bl-q" type="number" step="any" min="0" max="${l.qte}" value="${esc(l.qteLivree ?? l.qte)}">` : itvN(l.qteLivree ?? 0)}</td></tr>`).join('')}</tbody></table></div>
+    ${ed ? `<label class="f"><span>Réserves / remarques (colis abîmé, manquant…)</span><textarea id="bl_res" rows="2">${esc(b.reserves||'')}</textarea></label>` : (b.reserves ? `<p><strong>Réserves :</strong> ${esc(b.reserves)}</p>` : '')}
+    <div class="row"><h4 style="margin:8px 0">Photos (${(b.photos||[]).length}/${cfg.maxPhotos})</h4><span class="spacer"></span>${ed && (b.photos||[]).length < cfg.maxPhotos ? `<label class="btn sm" style="cursor:pointer">📷 Prendre une photo<input type="file" accept="image/*" capture="environment" data-itv-photo="livraisons" data-id="${b.id}" hidden></label>` : ''}</div>
+    ${itvPhotosHtml(b.photos, 'livraisons', b.id)}
+    <div class="row"><h4 style="margin:8px 0">Signature ${fr ? 'de la personne qui réceptionne' : 'du client à la livraison'}</h4><span class="spacer"></span>${ed ? `<button class="btn secondary sm" data-act="itv-bl-sign" data-id="${b.id}">${b.signature ? 'Refaire la signature' : 'Faire signer'}</button>` : ''}</div>
+    ${b.signature ? `${justifHtml(b.signature.j, 'max-width:260px;max-height:110px;background:#fff;border-radius:6px')}<p style="margin:2px 0">${esc(b.signature.nom)} — <small class="muted">${esc(frDateTime(b.signature.ts))}</small></p>` : '<p class="muted">Pas encore signé.</p>'}
+    ${stockOn(co.id) && (b.lignes||[]).some(l=>l.art) ? `<p class="muted">${fr ? 'Les quantités reçues entrent en stock à la validation : ne les ressaisissez pas sur la facture d’achat.' : 'Les quantités livrées sortent du stock à la validation.'}</p>` : ''}
+    <h4>Historique</h4><ul class="itv-hist">${(b.historique||[]).slice().reverse().map(h=>`<li><small class="muted">${esc(frDateTime(h.ts))} · ${esc(h.user)}</small> — ${esc(h.action)}</li>`).join('')}</ul>`, acts, { wide:true });
+}
+async function itvBlDeliver(b0, w){
+  const co = company(), b = itvGet('livraisons', b0.id); if (!b) throw new Error('Bon introuvable.');
+  if (!itvBlCanDo(b) || !['prevue','en_route'].includes(b.statut)) throw new Error('Ce bon ne peut plus être validé par votre compte.');
+  const fr = b.sens === 'fournisseur';
+  w.querySelectorAll('tbody tr[data-i]').forEach(tr=>{ const l = b.lignes[+tr.dataset.i], v = parseFloat(tr.querySelector('.bl-q')?.value); if (!(v >= 0)) throw new Error(`Quantité invalide pour ${l.nom}.`); if (v > l.qte + 1e-9) throw new Error(`Quantité supérieure à la quantité prévue pour ${l.nom}.`); l.qteLivree = v; });
+  b.reserves = val(w, 'bl_res');
+  if (!b.signature && !fr) throw new Error('Faites signer le client avant de valider la livraison.');
+  if (!b.lignes.some(l=>+l.qteLivree > 0)) throw new Error('Aucune quantité livrée : annulez le bon si la livraison n’a pas eu lieu.');
+  const res = await itvStockSync(co, b, fr ? 'reception' : 'livraison');
+  b.statut = 'livree'; b.dateLivraison = today(); b.livreLe = nowIso(); b.livrePar = userLabel();
+  itvHist(b, `${fr ? 'Réception' : 'Livraison'} validée${b.signature ? ' — signée par ' + b.signature.nom : ''}${res ? ' — stock ' + res.numero : ''}`);
+  await itvSave('livraisons', b);
+  const c = itvGet('commandes', b.commandeId); if (c){ itvCmdRefresh(c); itvHist(c, `${fr ? 'Réception' : 'Livraison'} ${b.numero} validée`); await itvSave('commandes', c); }
+  audit('interventions', `${fr ? 'Réception' : 'Livraison'} ${b.numero} validée — ${b.tiers}${res ? ' — stock ' + res.numero : ''}`, { module:'interventions', refId:b.id, piece:b.numero });
+  render(); toast(fr ? 'Réception validée.' : 'Livraison validée.');
+}
+function itvBlInvoiceDraft(co, b){
+  const cfg = itvCfg(co), t = tiersById(b.tiersId); if (!t) throw new Error('Client introuvable.');
+  const lignes = (b.lignes||[]).filter(l=>+l.qteLivree > 0).map(l=>({ d:l.nom, q:+l.qteLivree, pu:+l.pu||0, m:round2(l.qteLivree*(+l.pu||0)) }));
+  if (!lignes.some(l=>l.m > 0)) throw new Error('Rien à facturer : prix absents sur la commande.');
+  const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
+  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis un bon de livraison', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: co.assujetti ? co.tva : 0, compte:cfg.comptePieces, compteLibelle:'Ventes de marchandises', compteSource:'manuel',
+    rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai), designation:`Livraison ${b.numero} (commande ${b.commandeNum||''})`, itv:{ type:'livraison', id:b.id, numero:b.numero }, stockFait:true });
+  recalcLines(d, co); return d;
+}
+function pgItvLivraisons(){
+  const co = company(), f = UI.filters.itvl || (UI.filters.itvl = { q:'', sens:'client', s:'ouverts' });
+  const list = itvOf(co, 'livraisons').filter(b=>b.sens === f.sens && (f.s === 'ouverts' ? ['prevue','en_route'].includes(b.statut) : f.s === 'afacturer' ? (b.statut==='livree' && itvFactState(b).etat==='a_facturer') : (!f.s || b.statut === f.s)) && (!f.q || norm([b.numero, b.tiers, b.commandeNum, (b.lignes||[]).map(l=>l.nom).join(' ')].join(' ')).includes(norm(f.q))))
+    .sort((a,b)=>String(b.datePrevue).localeCompare(String(a.datePrevue)) || String(b.numero).localeCompare(String(a.numero)));
+  return pageHead('Livraisons et réceptions', 'Bons de livraison aux clients et réceptions des fournisseurs, avec photos et signature.') + `
+  <section class="card"><div class="row"><div class="seg">${[['client','Livraisons clients'],['fournisseur','Réceptions fournisseurs']].map(([k,l])=>`<button data-act="itv-seg" data-f="itvl.sens" data-v="${k}" class="${f.sens===k?'on':''}">${l}</button>`).join('')}</div>
+    <input data-flt="itvl.q" value="${esc(f.q)}" placeholder="N°, tiers, commande, article" style="flex:1;min-width:180px">
+    <select data-flt="itvl.s" style="width:auto"><option value="ouverts" ${f.s==='ouverts'?'selected':''}>À faire</option>${f.sens==='client'?`<option value="afacturer" ${f.s==='afacturer'?'selected':''}>Livrées à facturer</option>`:''}<option value="" ${!f.s?'selected':''}>Toutes</option>${Object.entries(BL_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div>
+    <p class="muted" style="margin:6px 0 0">Pour créer un bon, ouvrez le bon de commande correspondant (menu Bons de commande).</p></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Prévu le</th><th>${f.sens==='client'?'Client':'Fournisseur'}</th><th>Commande</th><th>${f.sens==='client'?'Livreur':'Réception'}</th><th>Statut</th><th>Photos</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(b=>`<tr><td><strong>${esc(b.numero)}</strong></td><td>${frDate(b.datePrevue)}</td><td>${esc(b.tiers)}</td><td>${esc(b.commandeNum||'')}</td><td>${esc(itvUserName(b.livreurId))}</td><td>${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)}</td><td>${(b.photos||[]).length || ''}${b.signature?' ✍️':''}</td><td><button class="btn ghost sm" data-act="itv-bl-open" data-id="${b.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon.</td></tr>'}</tbody></table></div></section>`;
+}
+
+/* =====================================================================
+   CONTRATS DE MAINTENANCE ET APPAREILS / SITES
+   ===================================================================== */
+let itvTickBusy = false, itvTickAt = 0;
+function itvTick(co){
+  if (itvTickBusy || !can('itv_gerer') || Date.now() - itvTickAt < 60000) return;
+  const cfg = itvCfg(co), lim = addDays(today(), +cfg.avance || 14);
+  const due = itvOf(co, 'contrats').filter(c=>c.statut === 'actif' && c.prochaine && c.prochaine <= lim && (!c.fin || c.prochaine <= c.fin));
+  if (!due.length) return;
+  itvTickBusy = true; itvTickAt = Date.now();
+  itvGenVisits(co).then(n=>{ itvTickBusy = false; if (n){ toast(`${n} visite(s) de maintenance planifiée(s) automatiquement.`); scheduleRender(); } }).catch(()=>{ itvTickBusy = false; });
+}
+async function itvGenVisits(co){
+  const cfg = itvCfg(co), lim = addDays(today(), +cfg.avance || 14); let n = 0;
+  await Store.lock(async ()=>{
+    for (const c of itvOf(co, 'contrats').filter(c=>c.statut === 'actif')){
+      let guard = 0;
+      while (c.prochaine && c.prochaine <= lim && (!c.fin || c.prochaine <= c.fin) && guard++ < 24){
+        const id = `ctr_${c.id}_${c.prochaine.replace(/-/g,'')}`;
+        if (!S.interventions.some(x=>x.id === id) && !(RAW.docs.interventions || {})[id]){
+          const eq = (c.equipIds||[]).map(i=>itvGet('equipements', i)).filter(Boolean);
+          const o = { id, companyId:co.id, numero:nextNumber(co, cfg.prefixe || 'INT', c.prochaine.slice(0,4)), statut:(c.techIds||[]).length ? 'planifiee' : 'demande', urgence:'normale', type:'maintenance', metier:c.metier||'', origine:'contrat',
+            tiersId:c.tiersId, tiers:c.tiers, site:c.site||'', contact:c.contact||'', tel:c.tel||'', equipId:eq.length === 1 ? eq[0].id : '', contratId:c.id, dateDemande:today(),
+            description:`Visite de maintenance préventive — contrat ${c.numero}${c.objet ? ' : ' + c.objet : ''}${eq.length > 1 ? ' — appareils : ' + eq.map(itvEquipLabel).join(' ; ') : ''}`,
+            planif:{ date:c.prochaine, heure:'' }, techIds:(c.techIds||[]).slice(), rapport:{ pieces:[], photos:[] }, historique:[], creeLe:nowIso(), creePar:'Planification automatique' };
+          itvHist(o, `Visite créée automatiquement (contrat ${c.numero})`);
+          S.interventions.push(o); await itvSave('interventions', o); n++;
+        }
+        c.prochaine = addMonths(c.prochaine, +c.frequence || 12);
+      }
+      if (guard) await itvSave('contrats', c);
+    }
+    if (n) await Store.saveCounters(co.id);
+  });
+  if (n) audit('interventions', `${n} visite(s) de maintenance créée(s) depuis les contrats`, { module:'interventions' });
+  return n;
+}
+function itvCtrModal(ex){
+  const co = company(), cfg = itvCfg(co); if (!can('itv_gerer')) return;
+  const c = ex ? clone(ex) : { statut:'actif', debut:today(), frequence:3, prochaine:today(), couvreMo:true, couvreDeplacement:true, couvrePieces:false, redevance:0, periodiciteFact:12, metier:cfg.metiers[0]||'', equipIds:[], techIds:[] };
+  const eqs = itvOf(co, 'equipements');
+  modal(ex ? `Contrat ${esc(ex.numero)}` : 'Nouveau contrat de maintenance', `${itvClientList(co)}
+    <div class="grid"><label class="f"><span>Client</span><input id="k_c" list="dl-itv-cli" value="${esc(c.tiers||'')}"></label>
+      <label class="f"><span>Objet du contrat</span><input id="k_o" value="${esc(c.objet||'')}" placeholder="Ex. entretien des 6 climatiseurs du siège"></label>
+      <label class="f"><span>Métier</span><select id="k_m">${[...new Set([...(cfg.metiers||[]), c.metier].filter(Boolean))].map(m=>`<option ${c.metier===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
+      <label class="f"><span>Site / adresse</span><input id="k_s" value="${esc(c.site||'')}"></label>
+      <label class="f"><span>Contact sur place</span><input id="k_ct" value="${esc(c.contact||'')}"></label><label class="f"><span>Téléphone</span><input id="k_t" type="tel" value="${esc(c.tel||'')}"></label>
+      <label class="f"><span>Début</span><input id="k_d" type="date" value="${esc(c.debut)}"></label><label class="f"><span>Fin (facultative)</span><input id="k_f" type="date" value="${esc(c.fin||'')}"></label>
+      <label class="f"><span>Visites préventives</span><select id="k_fr">${CTR_FREQ.map(([k,l])=>`<option value="${k}" ${+c.frequence===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Prochaine visite</span><input id="k_p" type="date" value="${esc(c.prochaine||'')}"></label>
+      <label class="f"><span>Redevance (montant HT par période facturée)</span><input id="k_r" class="num" type="number" min="0" step="any" value="${esc(c.redevance||0)}"></label>
+      <label class="f"><span>Facturation de la redevance</span><select id="k_pf">${[[1,'Mensuelle'],[3,'Trimestrielle'],[6,'Semestrielle'],[12,'Annuelle']].map(([k,l])=>`<option value="${k}" ${+c.periodiciteFact===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Statut</span><select id="k_st">${[['actif','Actif'],['suspendu','Suspendu'],['termine','Terminé']].map(([k,l])=>`<option value="${k}" ${c.statut===k?'selected':''}>${l}</option>`).join('')}</select></label></div>
+    <h4 style="margin:10px 0 4px">Inclus dans le contrat (non refacturé)</h4>
+    <div class="row" style="gap:14px;flex-wrap:wrap"><label class="check"><input type="checkbox" id="k_cmo" ${c.couvreMo?'checked':''}><span>Main-d’œuvre</span></label><label class="check"><input type="checkbox" id="k_cdep" ${c.couvreDeplacement?'checked':''}><span>Déplacement</span></label><label class="check"><input type="checkbox" id="k_cp" ${c.couvrePieces?'checked':''}><span>Pièces</span></label></div>
+    <h4 style="margin:10px 0 4px">Appareils couverts</h4>${eqs.length ? `<div class="itv-checks">${eqs.map(e=>`<label class="check"><input type="checkbox" name="kEq" value="${e.id}" ${(c.equipIds||[]).includes(e.id)?'checked':''}><span>${esc(itvEquipLabel(e))} <small class="muted">${esc(e.tiers||'')}</small></span></label>`).join('')}</div>` : '<p class="muted">Enregistrez d’abord les appareils dans « Appareils et sites » (facultatif).</p>'}
+    <h4 style="margin:10px 0 4px">Technicien(s) affecté(s) aux visites</h4>${itvTechChecks(co, c.techIds)}`,
+    [{label:'Annuler'},{label:'Enregistrer', kind:'', run: async w=>{
+      const cli = await itvResolveClient(co, val(w,'k_c')); if (!cli.tiersId) throw new Error('Indiquez le client.');
+      const p = val(w,'k_p'), d = val(w,'k_d'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Date de début invalide.');
+      const o = ex ? itvGet('contrats', ex.id) : { id:uid(), companyId:co.id, historique:[], facturations:[], creeLe:nowIso(), creePar:userLabel() };
+      if (!o) throw new Error('Contrat introuvable.');
+      Object.assign(o, { ...cli, objet:val(w,'k_o'), metier:val(w,'k_m'), site:val(w,'k_s'), contact:val(w,'k_ct'), tel:val(w,'k_t'), debut:d, fin:val(w,'k_f'), frequence:+val(w,'k_fr')||12, prochaine:p || d,
+        redevance:+val(w,'k_r')||0, periodiciteFact:+val(w,'k_pf')||12, statut:val(w,'k_st'), couvreMo:w.querySelector('#k_cmo').checked, couvreDeplacement:w.querySelector('#k_cdep').checked, couvrePieces:w.querySelector('#k_cp').checked,
+        equipIds:[...w.querySelectorAll('input[name=kEq]:checked')].map(i=>i.value), techIds:[...w.querySelectorAll('input[name=itvTech]:checked')].map(i=>i.value) });
+      if (o.fin && o.fin < o.debut) throw new Error('La fin du contrat est avant son début.');
+      if (!ex){ o.numero = await itvNumero(co, 'CT'); S.contrats.push(o); itvHist(o, 'Contrat créé'); } else itvHist(o, 'Contrat modifié');
+      await itvSave('contrats', o); audit('interventions', `${ex?'Modification':'Création'} du contrat ${o.numero} — ${o.tiers}`, { module:'interventions', refId:o.id, piece:o.numero });
+      itvTickAt = 0; render(); toast('Contrat enregistré.');
+    }}], { wide:true });
+}
+function itvCtrNextPeriod(c){
+  const deb = c.factureJusquau ? addDays(c.factureJusquau, 1) : c.debut, fin = addDays(addMonths(deb, +c.periodiciteFact || 12), -1);
+  return { debut:deb, fin: c.fin && fin > c.fin ? c.fin : fin };
+}
+function itvCtrInvoiceDraft(co, c){
+  const cfg = itvCfg(co), t = tiersById(c.tiersId); if (!t) throw new Error('Client introuvable.');
+  if (!(+c.redevance > 0)) throw new Error('Indiquez le montant de la redevance dans le contrat.');
+  const p = itvCtrNextPeriod(c); if (c.fin && p.debut > c.fin) throw new Error('Toutes les périodes du contrat sont déjà facturées.');
+  const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
+  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture de contrat de maintenance', date:today(), tiers:t.nom, tiersId:t.id, lignes:[{ d:`Contrat de maintenance ${c.numero}${c.objet ? ' — ' + c.objet : ''} — période du ${frDate(p.debut)} au ${frDate(p.fin)}`, q:1, pu:+c.redevance, m:+c.redevance }],
+    tauxTva: co.assujetti ? co.tva : 0, compte:cfg.compteMo, compteLibelle:'Travaux et prestations de services', compteSource:'manuel', rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai),
+    designation:`Contrat de maintenance ${c.numero}`, itv:{ type:'contrat', id:c.id, numero:c.numero }, itvPeriode:p });
+  recalcLines(d, co); return d;
+}
+function pgItvContrats(){
+  const co = company(), f = UI.filters.itvk || (UI.filters.itvk = { q:'', s:'actif' });
+  itvTick(co);
+  const list = itvOf(co, 'contrats').filter(c=>(!f.s || c.statut === f.s) && (!f.q || norm([c.numero, c.tiers, c.objet, c.site].join(' ')).includes(norm(f.q)))).sort((a,b)=>String(a.prochaine||'9').localeCompare(String(b.prochaine||'9')));
+  return pageHead('Contrats de maintenance', 'Les visites préventives sont créées automatiquement avant chaque échéance et affectées aux techniciens choisis.', can('itv_gerer') ? '<button class="btn" data-act="itv-ctr-new">Nouveau contrat</button>' : '') + `
+  <section class="card"><div class="row"><input data-flt="itvk.q" value="${esc(f.q)}" placeholder="N°, client, objet, site" style="flex:1;min-width:180px"><select data-flt="itvk.s" style="width:auto">${[['actif','Actifs'],['suspendu','Suspendus'],['termine','Terminés'],['','Tous']].map(([k,l])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Client</th><th>Objet</th><th>Visites</th><th>Prochaine visite</th><th>Inclus</th><th class="n">Redevance</th><th>Facturé jusqu’au</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(c=>{ const vis = itvOf(co).filter(x=>x.contratId===c.id); return `<tr><td><strong>${esc(c.numero)}</strong><br>${itvTag({actif:['Actif','good'],suspendu:['Suspendu','warn'],termine:['Terminé','mute']}, c.statut)}</td><td>${esc(c.tiers)}</td><td>${esc(c.objet||'')}<br><small class="muted">${(c.equipIds||[]).length} appareil(s) · ${esc(c.site||'')}</small></td><td>${esc((CTR_FREQ.find(x=>x[0]===+c.frequence)||[0,''])[1])}<br><small class="muted">${vis.filter(x=>x.statut==='terminee').length} faite(s) / ${vis.length}</small></td>
+    <td>${c.statut==='actif' ? frDate(c.prochaine) : '—'}</td><td>${[c.couvreMo&&'Main-d’œuvre', c.couvreDeplacement&&'Déplacement', c.couvrePieces&&'Pièces'].filter(Boolean).join(', ') || '—'}</td><td class="n">${c.redevance ? itvN(c.redevance) : '—'}</td><td>${c.factureJusquau ? frDate(c.factureJusquau) : '—'}</td>
+    <td class="row" style="gap:4px;flex-wrap:nowrap">${can('itv_gerer')?`<button class="btn ghost sm" data-act="itv-ctr-edit" data-id="${c.id}">Modifier</button>`:''}${c.redevance && c.statut==='actif' && (can('factures')||can('valider')) ? `<button class="btn ghost sm" data-act="itv-ctr-bill" data-id="${c.id}">Facturer la période</button>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="9" class="empty">Aucun contrat.</td></tr>'}</tbody></table></div></section>`;
+}
+function itvEqModal(ex){
+  const co = company(); if (!can('itv_gerer')) return;
+  const e = ex ? clone(ex) : { miseService:'' };
+  modal(ex ? 'Modifier l’appareil ou le site' : 'Nouvel appareil ou site', `${itvClientList(co)}<div class="grid">
+    <label class="f"><span>Client</span><input id="e_c" list="dl-itv-cli" value="${esc(e.tiers||'')}"></label>
+    <label class="f"><span>Désignation</span><input id="e_d" value="${esc(e.designation||'')}" placeholder="Ex. Climatiseur split 2 CV, serveur, groupe électrogène"></label>
+    <label class="f"><span>Marque</span><input id="e_ma" value="${esc(e.marque||'')}"></label><label class="f"><span>Modèle</span><input id="e_mo" value="${esc(e.modele||'')}"></label>
+    <label class="f"><span>N° de série</span><input id="e_s" value="${esc(e.serie||'')}"></label><label class="f"><span>Mise en service</span><input id="e_ms" type="date" value="${esc(e.miseService||'')}"></label>
+    <label class="f"><span>Site / adresse</span><input id="e_si" value="${esc(e.site||'')}"></label><label class="f"><span>Emplacement précis</span><input id="e_em" value="${esc(e.emplacement||'')}" placeholder="Bureau 12, salle serveur…"></label>
+    <label class="f"><span>Fin de garantie</span><input id="e_g" type="date" value="${esc(e.garantie||'')}"></label></div>
+    <label class="f"><span>Notes</span><textarea id="e_n" rows="2">${esc(e.notes||'')}</textarea></label>`,
+    [{label:'Annuler'},{label:'Enregistrer', kind:'', run: async w=>{
+      const cli = await itvResolveClient(co, val(w,'e_c')); const des = val(w,'e_d'); if (!des) throw new Error('Indiquez la désignation.');
+      const o = ex ? itvGet('equipements', ex.id) : { id:uid(), companyId:co.id, creeLe:nowIso(), creePar:userLabel() }; if (!o) throw new Error('Appareil introuvable.');
+      Object.assign(o, { ...cli, designation:des, marque:val(w,'e_ma'), modele:val(w,'e_mo'), serie:val(w,'e_s'), miseService:val(w,'e_ms'), site:val(w,'e_si'), emplacement:val(w,'e_em'), garantie:val(w,'e_g'), notes:val(w,'e_n') });
+      if (!ex) S.equipements.push(o);
+      await itvSave('equipements', o); audit('interventions', `${ex?'Modification':'Création'} de l’appareil ${des} — ${o.tiers||''}`, { module:'interventions', refId:o.id });
+      render(); toast('Appareil enregistré.');
+    }}], { wide:true });
+}
+function itvEqView(e){
+  const co = company(), hist = itvOf(co).filter(x=>x.equipId === e.id || (x.contratId && (itvGet('contrats', x.contratId)?.equipIds||[]).includes(e.id) && !x.equipId)).sort((a,b)=>String(b.finLe||b.planif?.date||b.dateDemande||'').localeCompare(String(a.finLe||a.planif?.date||a.dateDemande||'')));
+  const ctrs = itvOf(co, 'contrats').filter(c=>(c.equipIds||[]).includes(e.id));
+  modal(esc(itvEquipLabel(e)), `<p style="margin-top:0"><strong>${esc(e.tiers||'')}</strong> — ${esc(e.site||'')}${e.emplacement?' · '+esc(e.emplacement):''}<br><small class="muted">Mise en service : ${frDate(e.miseService)||'—'} · garantie jusqu’au ${frDate(e.garantie)||'—'}${ctrs.length ? ' · contrat ' + ctrs.map(c=>esc(c.numero)).join(', ') : ''}</small></p>
+    ${e.notes?`<p class="muted">${esc(e.notes)}</p>`:''}
+    <h4>Historique des interventions (${hist.length})</h4>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>N°</th><th>Date</th><th>Type</th><th>Travaux</th><th>Technicien(s)</th><th>Statut</th></tr></thead><tbody>${hist.map(x=>`<tr><td><button class="linkbtn" data-act="itv-open" data-id="${x.id}">${esc(x.numero)}</button></td><td>${frDate(String(x.finLe||x.planif?.date||x.dateDemande||'').slice(0,10))}</td><td>${esc(ITV_TYPES[x.type]||'')}</td><td>${esc(String(x.rapport?.travaux||x.description||'').slice(0,120))}${(x.rapport?.photos||[]).length?` <small class="muted">📷 ${x.rapport.photos.length}</small>`:''}</td><td>${esc(itvTechNames(x))}</td><td>${itvTag(ITV_STATUTS, x.statut)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucune intervention enregistrée.</p>'}`,
+    [{label:'Fermer'}, ...(can('itv_gerer') ? [{label:'Modifier', kind:'secondary', run:()=>{ setTimeout(()=>itvEqModal(e), 0); }}, {label:'Nouvelle demande', kind:'', run:()=>{ setTimeout(()=>itvDemandeModal(null, { equipId:e.id, tiersId:e.tiersId, tiers:e.tiers, site:e.site }), 0); }}] : [])], { wide:true });
+}
+function pgItvEquip(){
+  const co = company(), f = UI.filters.itve || (UI.filters.itve = { q:'' });
+  const list = itvOf(co, 'equipements').filter(e=>!f.q || norm([e.designation, e.marque, e.modele, e.serie, e.tiers, e.site, e.emplacement].join(' ')).includes(norm(f.q))).sort((a,b)=>String(a.tiers).localeCompare(String(b.tiers)) || String(a.designation).localeCompare(String(b.designation)));
+  const nb = id => itvOf(co).filter(x=>x.equipId===id).length;
+  return pageHead('Appareils et sites', 'Le parc suivi chez vos clients, avec l’historique de chaque appareil.', can('itv_gerer') ? '<button class="btn" data-act="itv-eq-new">Nouvel appareil ou site</button>' : '') + `
+  <section class="card"><input data-flt="itve.q" value="${esc(f.q)}" placeholder="Client, appareil, marque, n° de série, site" style="width:100%"></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>Client</th><th>Appareil</th><th>N° de série</th><th>Site</th><th>Dernière intervention</th><th class="n">Interventions</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(e=>`<tr><td>${esc(e.tiers||'')}</td><td><strong>${esc(e.designation)}</strong><br><small class="muted">${esc([e.marque, e.modele].filter(Boolean).join(' '))}</small></td><td>${esc(e.serie||'')}</td><td>${esc(e.site||'')}${e.emplacement?`<br><small class="muted">${esc(e.emplacement)}</small>`:''}</td><td>${frDate(e.derniere)||'—'}</td><td class="n">${nb(e.id)}</td><td><button class="btn ghost sm" data-act="itv-eq-open" data-id="${e.id}">Historique</button></td></tr>`).join('') : '<tr><td colspan="7" class="empty">Aucun appareil enregistré.</td></tr>'}</tbody></table></div></section>`;
+}
+
+/* =====================================================================
+   TABLEAU DE BORD ET PARAMÈTRES
+   ===================================================================== */
+function pgItv(){
+  const co = company(), all = itvOf(co); itvTick(co);
+  const open = all.filter(x=>['demande','planifiee','en_cours'].includes(x.statut));
+  const urg = open.filter(x=>['haute','critique'].includes(x.urgence));
+  const auj = all.filter(x=>x.planif?.date === today() && x.statut !== 'annulee');
+  const retard = all.filter(x=>x.statut === 'planifiee' && (x.planif?.date||'9') < today());
+  const afact = [...all.filter(x=>x.statut==='terminee'), ...itvOf(co, 'livraisons').filter(b=>b.statut==='livree' && b.sens==='client')].filter(x=>itvFactState(x).etat === 'a_facturer');
+  const bls = itvOf(co, 'livraisons').filter(b=>['prevue','en_route'].includes(b.statut));
+  const cmds = itvOf(co, 'commandes').filter(c=>!['livre','annule','brouillon'].includes(c.statut));
+  const prev = itvOf(co, 'contrats').filter(c=>c.statut==='actif' && c.prochaine && c.prochaine <= addDays(today(), 30));
+  const m = today().slice(0,7), doneM = all.filter(x=>x.statut==='terminee' && String(x.finLe||'').slice(0,7) === m);
+  const hM = round2(doneM.reduce((s,x)=>s + itvDur(x.rapport||{}), 0));
+  return pageHead('Interventions', 'Vue d’ensemble des demandes, du planning, des livraisons et des contrats.', can('itv_gerer') ? '<button class="btn" data-act="itv-new">Nouvelle demande</button>' : '') + `
+  <div class="kpis">${kpi('Demandes ouvertes', `${open.length}`, `${all.filter(x=>x.statut==='demande').length} à planifier`, 'itv_demandes', open.length?'hot':'')}${kpi('Urgentes', `${urg.length}`, 'haute ou critique', 'itv_demandes', urg.length?'hot':'')}${kpi('Prévues aujourd’hui', `${auj.length}`, `${retard.length} en retard`, 'itv_planning')}${kpi('Terminées ce mois', `${doneM.length}`, `${itvN(hM)} h passées`, 'itv_demandes')}
+  ${kpi('À facturer', `${afact.length}`, 'interventions et livraisons', 'itv_demandes', afact.length?'hot':'')}${kpi('Livraisons à faire', `${bls.length}`, `${cmds.length} commande(s) en cours`, 'itv_livraisons')}${kpi('Visites de contrat (30 j)', `${prev.length}`, `${itvOf(co,'contrats').filter(c=>c.statut==='actif').length} contrat(s) actif(s)`, 'itv_contrats')}</div>
+  ${urg.length ? `<section class="card"><h2>Urgences à traiter</h2><div class="tablewrap"><table><thead><tr><th>N°</th><th>Client / site</th><th>Métier</th><th>Urgence</th><th>Statut</th><th>Prévue le</th><th>Technicien(s)</th><th></th></tr></thead><tbody>${urg.map(itvRow).join('')}</tbody></table></div></section>` : ''}
+  <section class="card"><h2>Aujourd’hui</h2>${auj.length ? `<div class="tablewrap"><table><thead><tr><th>N°</th><th>Client / site</th><th>Métier</th><th>Urgence</th><th>Statut</th><th>Prévue le</th><th>Technicien(s)</th><th></th></tr></thead><tbody>${auj.sort((a,b)=>String(a.planif.heure||'').localeCompare(String(b.planif.heure||''))).map(itvRow).join('')}</tbody></table></div>` : '<p class="muted">Aucune intervention prévue aujourd’hui.</p>'}</section>
+  ${afact.length && (can('factures')||can('valider')) ? `<section class="card"><h2>Terminées, pas encore facturées</h2><ul>${afact.slice(0,12).map(x=>`<li>${x.kind==='bl' ? `<button class="linkbtn" data-act="itv-bl-open" data-id="${x.id}">${esc(x.numero)}</button>` : `<button class="linkbtn" data-act="itv-open" data-id="${x.id}">${esc(x.numero)}</button>`} — ${esc(x.kind==='bl' ? x.tiers : itvClientNom(x))}</li>`).join('')}</ul></section>` : ''}`;
+}
+function psItv(){
+  const co = company(), ad = can('parametres'), c = itvCfg(co), dis = ad ? '' : 'disabled';
+  const n = (k, l, step='any') => `<label class="f"><span>${l}</span><input class="num" type="number" min="0" step="${step}" data-bind="co.interventions.${k}" value="${esc(c[k])}" ${dis}></label>`;
+  const t = (k, l) => `<label class="f"><span>${l}</span><input data-bind="co.interventions.${k}" value="${esc(c[k]||'')}" ${dis}></label>`;
+  return `<section class="card">${secHead('Interventions','Tarifs utilisés pour la facture en un clic, comptes de produits et numérotation des bons.')}
+    <div class="grid">${n('tauxHoraire', `Taux horaire de main-d’œuvre (HT, ${esc(co.devise)})`)}${n('deplacement', `Forfait de déplacement (HT, ${esc(co.devise)})`)}${n('avance','Créer les visites de contrat (jours avant)', '1')}${n('maxPhotos','Photos par bon (maximum)', '1')}
+    ${t('compteMo','Compte de produits : main-d’œuvre et déplacement')}${t('comptePieces','Compte de produits : pièces et marchandises')}
+    ${t('prefixe','Préfixe des interventions')}${t('prefixeCmd','Préfixe des bons de commande')}${t('prefixeBl','Préfixe des bons de livraison')}${t('prefixeRec','Préfixe des bons de réception')}</div>
+    <label class="f"><span>Métiers de vos techniciens (séparés par des virgules)</span><input data-bind="co.interventions.metiers" data-list="1" value="${esc((c.metiers||[]).join(', '))}" ${dis}></label>
+    <p class="muted">Pour qu’un salarié voie ses interventions sur son téléphone, donnez-lui le profil « Technicien d’intervention » dans Utilisateurs / accès. Les pièces sortent du stock si le module Stock est activé.</p></section>`;
+}
+
+/* ---------- actions ---------- */
+document.addEventListener('click', async e=>{
+  const b = e.target.closest('[data-act^="itv-"]'); if (!b) return;
+  const act = b.dataset.act, co = company(); if (!co) return;
+  const X = () => itvGet('interventions', b.dataset.id || UI.itvId);
+  try{ switch (act){
+    case 'itv-new': itvDemandeModal(null); break;
+    case 'itv-edit': { const x = X(); if (x) itvDemandeModal(x); break; }
+    case 'itv-open': $('.modal-back')?.remove(); UI.itvId = b.dataset.id; UI.route = 'itv_fiche'; UI.navOpen = false; render(); window.scrollTo(0,0); break;
+    case 'itv-plan': { const x = X(); if (x) itvPlanModal(x); break; }
+    case 'itv-start': { const x = X(); if (x) await itvStart(x); break; }
+    case 'itv-close': { const x = X(); if (!x) break; const r = x.rapport || {}; const warn = [!r.signature && 'le client n’a pas signé', !(r.photos||[]).length && 'aucune photo'].filter(Boolean);
+      confirmModal('Clôturer l’intervention ?', `${warn.length ? '<strong>Attention : ' + esc(warn.join(' et ')) + '.</strong><br>' : ''}Temps retenu : ${itvN(itvDur(r))} h. ${(r.pieces||[]).some(p=>p.art) && stockOn(co.id) ? 'Les pièces liées au stock vont sortir du stock.' : ''}`, 'Clôturer', async ()=>{ await itvClose(x); }, ''); break; }
+    case 'itv-reopen': { const x = X(); if (!x || !can('itv_gerer')) break; confirmModal('Rouvrir l’intervention ?', 'Le bon redevient modifiable. À la nouvelle clôture, seules les différences de pièces seront sorties ou remises en stock.', 'Rouvrir', async ()=>{ const o = X(); o.statut = 'en_cours'; delete o.facture; itvHist(o, 'Intervention rouverte'); await itvSave('interventions', o); audit('interventions', `Réouverture de ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero }); render(); }, ''); break; }
+    case 'itv-cancel': { const x = X(); if (!x || !can('itv_gerer')) break; confirmModal(`Annuler ${esc(x.numero)} ?`, 'L’intervention reste dans l’historique avec le statut « Annulée ».', 'Annuler l’intervention', async ()=>{ const o = X(); o.statut = 'annulee'; itvHist(o, 'Intervention annulée'); await itvSave('interventions', o); audit('interventions', `Annulation de ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero }); render(); }); break; }
+    case 'itv-bill': { const x = X(); if (x) itvBillModal(x, 'interventions'); break; }
+    case 'itv-print': { const x = X(); if (x) await itvPrint(x); break; }
+    case 'itv-piece-add': { const x = X(); if (!x || !itvCanEdit(x)) break; (x.rapport.pieces = x.rapport.pieces || []).push({ id:uid(), art:'', nom:'', qte:1, pu:0 }); await itvSave('interventions', x); render(); break; }
+    case 'itv-piece-del': { const x = X(); if (!x || !itvCanEdit(x)) break; x.rapport.pieces.splice(+b.dataset.i, 1); await itvSave('interventions', x); render(); break; }
+    case 'itv-sign': { const x = X(); if (!x || !itvCanEdit(x)) break; itvSignModal('Signature du client', x.contact || itvClientNom(x), async sig=>{ const o = X(); o.rapport.signature = sig; itvHist(o, `Bon signé par ${sig.nom}`); await itvSave('interventions', o); render(); toast('Signature enregistrée.'); }); break; }
+    case 'itv-photo-view': { const k = b.dataset.k, o = itvGet(k, b.dataset.id); if (!o) break; const list = k === 'interventions' ? o.rapport?.photos : o.photos, p = list?.[+b.dataset.i]; if (!p) break;
+      const edit = k === 'interventions' ? itvCanEdit(o) && ['planifiee','en_cours'].includes(o.statut) : itvBlCanDo(o) && ['prevue','en_route'].includes(o.statut);
+      const reopen = () => { if (k === 'livraisons') setTimeout(()=>itvBlView(o), 0); };
+      modal(esc(p.legende || 'Photo'), `${justifHtml(p.j, 'width:100%;max-height:70vh;object-fit:contain;border-radius:8px')}<p class="muted">${esc(frDateTime(p.ts))} · ${esc(p.by||'')}</p>${edit ? `<label class="f"><span>Légende</span><input id="phL" value="${esc(p.legende||'')}"></label>` : ''}`,
+        [{label:'Fermer', run:()=>{ reopen(); }}, ...(edit ? [{label:'Supprimer la photo', kind:'ghost', run: async ()=>{ list.splice(+b.dataset.i, 1); itvHist(o, 'Photo retirée'); await itvSave(k, o); render(); reopen(); }}, {label:'Enregistrer la légende', kind:'', run: async w=>{ p.legende = val(w, 'phL'); await itvSave(k, o); render(); reopen(); }}] : [])], { wide:true });
+      break; }
+    case 'itv-week': { const f = UI.filters.itvp || (UI.filters.itvp = { w:itvWeekStart(), t:'' }); f.w = +b.dataset.d ? addDays(f.w, +b.dataset.d) : itvWeekStart(); render(); break; }
+    case 'itv-seg': { const [a, k] = b.dataset.f.split('.'); (UI.filters[a] = UI.filters[a] || {})[k] = b.dataset.v; if (UI.filters[a].s === 'afacturer' && b.dataset.v === 'fournisseur') UI.filters[a].s = 'ouverts'; render(); break; }
+    case 'itv-cmd-new': itvCmdModal(null, b.dataset.s); break;
+    case 'itv-cmd-open': { const c = itvGet('commandes', b.dataset.id); if (c) itvCmdView(c); break; }
+    case 'itv-cmd-st': { const c = itvGet('commandes', b.dataset.id); if (!c || !can('itv_gerer')) break; const s = b.dataset.s; c.statut = s; itvHist(c, `Statut : ${CMD_STATUTS[s][0]}`); await itvSave('commandes', c); audit('interventions', `Bon de commande ${c.numero} : ${CMD_STATUTS[s][0]}`, { module:'interventions', refId:c.id, piece:c.numero }); render(); itvCmdView(c); break; }
+    case 'itv-bl-new': { const c = itvGet('commandes', b.dataset.id); if (c) itvBlNewModal(c); break; }
+    case 'itv-bl-open': { const x = itvGet('livraisons', b.dataset.id); if (x) itvBlView(x); break; }
+    case 'itv-bl-sign': { const x = itvGet('livraisons', b.dataset.id); if (!x || !itvBlCanDo(x)) break; const keep = {}; document.querySelectorAll('.modal .bl-q').forEach(i=>{ keep[i.closest('tr').dataset.i] = i.value; }); const res = $('#bl_res')?.value;
+      itvSignModal(x.sens === 'fournisseur' ? 'Signature de la réception' : 'Signature du client', x.tiers, async sig=>{ const o = itvGet('livraisons', x.id); o.signature = sig; Object.entries(keep).forEach(([i, v])=>{ if (o.lignes[+i]) o.lignes[+i].qteLivree = parseFloat(v); }); if (res !== undefined) o.reserves = res; itvHist(o, `Signé par ${sig.nom}`); await itvSave('livraisons', o); render(); setTimeout(()=>itvBlView(o), 0); }); break; }
+    case 'itv-ctr-new': itvCtrModal(null); break;
+    case 'itv-ctr-edit': { const c = itvGet('contrats', b.dataset.id); if (c) itvCtrModal(c); break; }
+    case 'itv-ctr-bill': { const c = itvGet('contrats', b.dataset.id); if (c) itvBillModal(c, 'contrats'); break; }
+    case 'itv-eq-new': itvEqModal(null); break;
+    case 'itv-eq-open': { const x = itvGet('equipements', b.dataset.id); if (x) itvEqView(x); break; }
+  } }catch(err){ toast(err.message || String(err), true); }
+});
+/* saisie du bon : enregistrée au fil de l’eau (fonctionne aussi hors connexion, envoyée au retour du réseau) */
+document.addEventListener('change', async e=>{
+  const el = e.target; if (!el || !el.closest) return;
+  try{
+    if (el.dataset && el.dataset.itvPhoto){
+      const k = el.dataset.itvPhoto, o = itvGet(k, el.dataset.id), co = company(); if (!o || !el.files?.length) return;
+      const okEdit = k === 'interventions' ? itvCanEdit(o) : itvBlCanDo(o); if (!okEdit) return;
+      const list = k === 'interventions' ? (o.rapport.photos = o.rapport.photos || []) : (o.photos = o.photos || []);
+      if (list.length >= itvCfg(co).maxPhotos) throw new Error('Nombre maximum de photos atteint.');
+      const lbl = el.closest('label'); if (lbl) lbl.classList.add('busy');
+      toast('Envoi de la photo…');
+      const quand = k === 'interventions' ? ($('#itvPhQ')?.value || 'autre') : 'livraison';
+      const j = await itvUploadPhoto(co, el.files[0], `${o.numero} — ${new Date().toLocaleString('fr-FR')}`);
+      const cur = itvGet(k, o.id), l2 = k === 'interventions' ? (cur.rapport.photos = cur.rapport.photos || []) : (cur.photos = cur.photos || []);
+      l2.push({ j, legende:'', quand, ts:nowIso(), by:userLabel() });
+      if (k === 'livraisons'){ const keep = {}; document.querySelectorAll('.modal .bl-q').forEach(i=>{ keep[i.closest('tr').dataset.i] = i.value; }); Object.entries(keep).forEach(([i, v])=>{ if (cur.lignes[+i]) cur.lignes[+i].qteLivree = parseFloat(v); }); const res = $('#bl_res')?.value; if (res !== undefined) cur.reserves = res; }
+      itvHist(cur, 'Photo ajoutée'); await itvSave(k, cur);
+      if (k === 'livraisons'){ $('.modal-back')?.remove(); render(); itvBlView(cur); } else render();
+      toast('Photo enregistrée.');
+      return;
+    }
+    const f = el.dataset && el.dataset.ivf, pk = el.dataset && el.dataset.ivp;
+    if (!f && !pk) return;
+    const o = itvGet('interventions', UI.itvId); if (!o || !itvCanEdit(o) || !['planifiee','en_cours'].includes(o.statut)) return;
+    o.rapport = o.rapport || { pieces:[], photos:[] };
+    if (f){
+      const k = f.split('.')[1]; let v = el.type === 'checkbox' ? el.checked : el.value;
+      if (el.type === 'number') v = el.value === '' ? '' : (parseFloat(el.value) || 0);
+      o.rapport[k] = v;
+    } else {
+      const p = o.rapport.pieces[+el.closest('tr').dataset.pi]; if (!p) return;
+      if (pk === 'art'){ const a = articleById(el.value); p.art = a ? a.id : ''; if (a){ p.nom = a.nom; p.pu = +a.prixVente || p.pu || 0; } }
+      else p[pk] = pk === 'nom' ? el.value : (parseFloat(el.value) || 0);
+    }
+    if (o.statut === 'planifiee' && f){ o.statut = 'en_cours'; o.debutLe = o.debutLe || nowIso(); itvHist(o, 'Saisie du bon commencée'); }
+    await itvSave('interventions', o);
+    if (pk === 'art' || el.type === 'checkbox' || /heures|debut|fin/.test(f||'')) render();
+    else if (typeof flashSaved === 'function') flashSaved();
+  }catch(err){ toast(err.message || String(err), true); }
+});
+
 const MENU = [
   { t:'Tableau de bord', i:'home', rs:[['dashboard','Tableau de bord']] },
   { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
@@ -10725,6 +11619,7 @@ const MENU = [
   { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Inventaire'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
   { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
+  { t:'Interventions', i:'wrench', b:['itv_mes','itv_demandes'], rs:[['itv','Vue d’ensemble'],['itv_mes','Mes interventions'],['itv_demandes','Demandes'],['itv_planning','Planning'],['itv_commandes','Bons de commande'],['itv_livraisons','Livraisons'],['itv_contrats','Contrats'],['itv_equip','Appareils et sites']] },
   { t:'Flotte', i:'truck', rs:[['flotte','Vue d’ensemble'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Carburant, entretien…'],['flotte_rapports','Rentabilité']] },
   { sep:true },
   { t:'Rapports', i:'chart', rs:[['rapports','Rapports']] },
@@ -10755,7 +11650,7 @@ function pageTabs(){
 }
 function navGroups(){
   const groups = [{ g:'', items:[] }];
-  NAV.forEach(n=>{ if (n.g) groups.push({ g:n.g, items:[] }); else if (can(n.p)) groups[groups.length - 1].items.push(n); });
+  NAV.forEach(n=>{ if (n.g) groups.push({ g:n.g, items:[] }); else if (can(n.p) && !n.hide) groups[groups.length - 1].items.push(n); });
   return groups.filter(gr=>gr.items.length);
 }
 function navHtml(badge){
