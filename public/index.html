@@ -426,7 +426,19 @@ fieldset.rzone .seg{ margin-bottom:10px; }
       limit: n => query(collPath, { ...opts, limit:n }),
       orderBy: (f, dir) => query(collPath, { ...opts, orderBy:f, dir:dir || 'asc' }),
       doc: id => docRef(collPath + '/' + encSeg(id)),
-      get: async () => snapColl(await api('GET', `/api/coll?path=${enc(collPath)}${opts.limit ? '&limit=' + opts.limit : ''}${opts.orderBy ? `&orderBy=${enc(opts.orderBy)}&dir=${opts.dir}` : ''}`)),
+      get: async () => {
+        const base = `/api/coll?path=${enc(collPath)}`;
+        if (opts.orderBy) return snapColl(await api('GET', `${base}${opts.limit ? '&limit=' + opts.limit : ''}&orderBy=${enc(opts.orderBy)}&dir=${opts.dir}`));
+        /* sans tri : toute la collection est chargée, page par page (la limite demandée ne sert que de taille de page) */
+        const size = Math.min(Math.max(+opts.limit || 1000, 1), 1000); let docs = [], after = '';
+        for (let i = 0; i < 1000; i++){
+          const j = await api('GET', `${base}&limit=${size}${after ? '&after=' + enc(after) : ''}`);
+          docs = docs.concat(j.docs || []);
+          if (!j.next || j.next === after) break;
+          after = j.next;
+        }
+        return snapColl({ docs });
+      },
       onSnapshot(cb, onErr){ return listen({ kind:'coll', path:collPath, run: async () => cb(await this.get()), onErr }); }
     };
   }
