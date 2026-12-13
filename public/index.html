@@ -4018,6 +4018,7 @@ async function faSignupServer(d){
   const u = { id:uid(), login:d.login, nom:full };
   const co = newCompany(d.coNom, d.pays);
   co.modules = faModules(d.act); co.secteur = d.act; co.tel = d.coTel;
+  Object.assign(co, d.ident || {});
   co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[d.act] || 'services';
   co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
   co.acces = { [u.id]:{ role:'admin_ent' } };
@@ -4087,6 +4088,7 @@ function faPwdRules(pwd, login){
     login: !!pwd && !(l.length >= 3 && n.includes(l)),
     common: !!pwd && !(pwd.length < 16 && COMMON_PWD.some(w=>n.includes(w))) && !/(.)\1{3,}/.test(pwd) && !/(0123|1234|2345|3456|4567|5678|6789|abcd)/i.test(pwd) };
 }
+const FA_FORMES = [['SARL','SARL'],['SARLU','SARLU'],['SA','SA'],['SAS','SAS'],['SASU','SASU'],['EI','Entreprise individuelle'],['GIE','GIE'],['SCS','SCS'],['Association','Association'],['Autre','Autre']];
 function faSignupPage(){
   if (pzPlat().defaults.inscriptions === false){
     faShell(`<h1 class="fa-h">Inscriptions fermées</h1><p class="fa-sub">Les nouvelles inscriptions sont momentanément fermées par l’éditeur de la plateforme. <a href="#" data-info="contact">Contactez le support</a>.</p><p class="fa-alt">Déjà un compte ? <a href="#" data-fa-go="login">Se connecter</a></p>`);
@@ -4110,7 +4112,12 @@ function faSignupPage(){
       <label class="f"><span>Nom de l’entreprise</span><input id="sgCo" autocomplete="organization" maxlength="80"></label>
       <div class="fa-g2"><label class="f"><span>Type d’activité</span><select id="sgAct"><option value="">Choisir…</option>${FA_ACTIVITES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
         <label class="f"><span>Pays</span><select id="sgPays">${Object.entries(COUNTRIES).map(([k, c])=>`<option value="${k}" ${k==='CI'?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label></div>
-      <label class="f"><span>Numéro de téléphone de l’entreprise</span><input id="sgCoTel" type="tel" autocomplete="off" maxlength="30"></label>
+      <div class="fa-g2"><label class="f"><span>Forme juridique</span><select id="sgForme"><option value="">Choisir…</option>${FA_FORMES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+        <label class="f"><span>Numéro RCCM</span><input id="sgRccm" autocomplete="off" maxlength="40" placeholder="ex. CI-ABJ-2024-B-12345"><small class="fa-hint">Facultatif pour une association.</small></label></div>
+      <div class="fa-g2"><label class="f"><span>Adresse du siège</span><input id="sgAdr" autocomplete="street-address" maxlength="120" placeholder="Rue, quartier"></label>
+        <label class="f"><span>Ville</span><input id="sgVille" autocomplete="address-level2" maxlength="60"></label></div>
+      <div class="fa-g2"><label class="f"><span>E-mail de l’entreprise</span><input id="sgCoMail" type="email" autocomplete="off" maxlength="120" placeholder="contact@entreprise.com"></label>
+        <label class="f"><span>Numéro de téléphone de l’entreprise</span><input id="sgCoTel" type="tel" autocomplete="off" maxlength="30"></label></div>
       <label class="pz-hp" aria-hidden="true">Site web <input id="sgSite" tabindex="-1" autocomplete="off"></label>
       <label class="check fa-cgu"><input type="checkbox" id="sgCgu"><span>J’accepte les <a href="#" data-info="cgu">conditions d’utilisation</a> et la <a href="#" data-info="conf">politique de confidentialité</a>, et je certifie être habilité(e) à créer l’espace de cette entreprise.</span></label>
       <div id="sgErr" aria-live="assertive"></div>
@@ -4170,6 +4177,7 @@ async function faSignupSubmit(){
   const nom = v('sgNom').slice(0, 60), prenom = v('sgPrenom').slice(0, 60), email = v('sgMail').toLowerCase(), tel = v('sgTel').slice(0, 30);
   const login = v('sgLogin').toLowerCase(), pwd = w.querySelector('#sgPwd').value, pwd2 = w.querySelector('#sgPwd2').value;
   const coNom = v('sgCo').slice(0, 80), act = v('sgAct'), pays = COUNTRIES[v('sgPays')] ? v('sgPays') : 'CI', coTel = v('sgCoTel').slice(0, 30);
+  const forme = v('sgForme'), rccm = v('sgRccm').slice(0, 40), adresse = v('sgAdr').slice(0, 120), ville = v('sgVille').slice(0, 60), coMail = v('sgCoMail').toLowerCase().slice(0, 120);
   /* protections contre les inscriptions automatisées ou abusives (reprises de l’inscription existante) */
   if (v('sgSite') || Date.now() - FA.opened < 3000) return fail('Inscription refusée. Réessayez dans quelques secondes.');
   const lim = (()=>{ try{ return JSON.parse(localStorage.getItem('pz_signups') || '[]').filter(t=>Date.now() - t < 86400000); }catch(e){ return []; } })();
@@ -4188,12 +4196,17 @@ async function faSignupSubmit(){
   if (coNom.length < 3) return fail('Indiquez le nom de l’entreprise (3 caractères au moins).', 'sgCo');
   if (Object.values(pzPlat().orgs).some(o=>norm(o.nom) === norm(coNom))) return fail('Un espace porte déjà ce nom. Si c’est le vôtre, connectez-vous ; sinon précisez le nom (ville, quartier…).', 'sgCo');
   if (!act) return fail('Choisissez le type d’activité de l’entreprise.', 'sgAct');
+  if (!FA_FORMES.some(([k])=>k === forme)) return fail('Choisissez la forme juridique de l’entreprise.', 'sgForme');
+  if (forme !== 'Association' && rccm.length < 4) return fail('Indiquez le numéro RCCM de l’entreprise.', 'sgRccm');
+  if (adresse.length < 3) return fail('Indiquez l’adresse du siège de l’entreprise.', 'sgAdr');
+  if (!ville) return fail('Indiquez la ville du siège.', 'sgVille');
+  if (!pzEmailOk(coMail)) return fail('Adresse e-mail de l’entreprise invalide.', 'sgCoMail');
   if (coTel && !/^[+0-9 ().-]{6,30}$/.test(coTel)) return fail('Numéro de téléphone de l’entreprise invalide.', 'sgCoTel');
   if (!w.querySelector('#sgCgu').checked) return fail('Vous devez accepter les conditions d’utilisation et la politique de confidentialité.', 'sgCgu');
   FA.busy = true; $('#sgErr').innerHTML = ''; if (btn){ btn.disabled = true; btn.textContent = 'Création de votre espace…'; }
   let u;
   if (srvOn()){
-    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel }); }
+    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel, ident:{ forme, rccm, adresse, ville, email:coMail } }); }
     catch(e){ return fail(e.message || String(e), e.field); }
   }
   else try{
@@ -4202,6 +4215,7 @@ async function faSignupSubmit(){
     await setPassword(u, pwd);
     const co = newCompany(coNom, pays);
     co.modules = faModules(act); co.secteur = act; co.tel = coTel;
+    Object.assign(co, { forme, rccm, adresse, ville, email:coMail });
     co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[act] || 'services';
     co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
     co.acces = { [u.id]:{ role:'admin_ent' } }; u.acces = { [co.id]:'admin_ent' }; u.orgId = co.id;
@@ -4240,7 +4254,7 @@ function faDonePage(){
     <h2 class="fa-h2">Prochaine étape</h2>
     <ol class="fa-steps"><li><span><strong>Accédez à votre espace</strong> avec le bouton ci-dessous (la prochaine fois : identifiant ou e-mail et mot de passe).</span></li>
       <li><span><strong>Créez vos départements et les comptes de votre équipe</strong> dans Personnel, avec les droits adaptés à chacun.</span></li>
-      <li><span><strong>Complétez la fiche de l’entreprise</strong> (adresse, NCC, RCCM, logo) dans Paramètres.</span></li></ol>
+      <li><span><strong>Complétez la fiche de l’entreprise</strong> (NCC, centre des impôts, logo) dans Paramètres.</span></li></ol>
     <div id="lgErr" aria-live="assertive"></div>
     <button type="button" class="btn" data-act="fa-enter" style="margin-top:14px">Accéder à mon espace</button>`);
 }
@@ -7697,34 +7711,46 @@ const HELP_FAQ = [
   ['Comment éviter de perdre mes données ?', 'Faites des sauvegardes régulières et gardez-en une copie hors de l’appareil (clé USB, autre stockage de votre choix).'],
   ['La proposition automatique de compte est-elle toujours exacte ?', 'Non. C’est une aide à la saisie : le compte et le traitement fiscal doivent être vérifiés par l’utilisateur ou par son comptable.']
 ];
+/* Identité de l’éditeur : à renseigner uniquement avec les informations fournies par l’éditeur. Un champ vide n’est pas affiché. */
+const EDITEUR_FINAREA = { editeur:'', forme:'', rccm:'', ncc:'', siege:'', directeur:'' };
+function legalEditeur(){
+  const L = EDITEUR_FINAREA, p = [];
+  p.push(L.editeur || 'FINAREA');
+  if (L.forme) p.push(L.forme);
+  if (L.rccm) p.push('immatriculée au RCCM sous le numéro ' + L.rccm);
+  if (L.ncc) p.push('numéro de compte contribuable ' + L.ncc);
+  if (L.siege) p.push('dont le siège est situé ' + L.siege);
+  return p.join(', ');
+}
+const HEBERGEMENT = 'Vercel Inc. (hébergement du site et du serveur) et Neon (base de données PostgreSQL), avec des serveurs situés aux États-Unis (côte Est)';
 const CGU_ARTICLES = [
-  ['Objet', 'Les présentes conditions d’utilisation (« CGU ») encadrent l’accès et l’utilisation du logiciel FINAREA, outil de gestion comptable et de gestion d’activité destiné aux entreprises et organisations.'],
-  ['Éditeur', 'FINAREA est édité par [raison sociale, forme juridique, numéro RCCM et adresse de l’éditeur : À COMPLÉTER]. Contact : ' + SUPPORT.mail + ' — ' + SUPPORT.tel + '.'],
+  ['Objet', 'Les présentes conditions générales d’utilisation (« CGU ») encadrent l’accès et l’utilisation du logiciel FINAREA, outil en ligne de gestion comptable et de gestion d’activité destiné aux entreprises, établissements et organisations.'],
+  ['Éditeur et hébergement', 'FINAREA est édité par ' + legalEditeur() + '.' + (EDITEUR_FINAREA.directeur ? ' Directeur de la publication : ' + EDITEUR_FINAREA.directeur + '.' : '') + ' Contact : ' + SUPPORT.mail + ', ' + SUPPORT.tel + '. Le service est hébergé par ' + HEBERGEMENT + '.'],
   ['Acceptation', 'L’utilisation de FINAREA implique l’acceptation des présentes CGU. Si vous les refusez, n’utilisez pas le logiciel.'],
-  ['Accès et comptes', 'L’accès se fait par un compte personnel. Une demande de création de compte doit être validée par un administrateur, qui attribue le rôle et les entreprises accessibles. L’identifiant et le mot de passe sont personnels et ne doivent pas être partagés.'],
-  ['Obligations de l’utilisateur', 'L’utilisateur s’engage à fournir des informations exactes, à conserver la confidentialité de ses accès, à ne pas contourner les protections du logiciel et à ne pas l’utiliser à des fins illicites. Il est responsable des données qu’il saisit.'],
+  ['Accès et comptes', 'L’accès se fait par un compte personnel, protégé par un identifiant et un mot de passe. Selon le réglage de l’organisation, un nouveau compte peut devoir être activé par un administrateur, qui attribue le rôle et les entreprises accessibles. L’identifiant et le mot de passe sont personnels et ne doivent pas être partagés. Le même compte permet de se connecter depuis n’importe quel ordinateur, tablette ou téléphone.'],
+  ['Obligations de l’utilisateur', 'L’utilisateur s’engage à fournir des informations exactes, à garder ses accès confidentiels, à ne pas contourner les protections du logiciel et à ne pas l’utiliser à des fins illicites. Il est responsable des données qu’il saisit.'],
   ['Responsabilité de l’administrateur', 'L’administrateur d’une organisation décide des accès accordés à ses collaborateurs et de leurs droits. Il est responsable de leur bonne attribution et de la désactivation des comptes qui n’ont plus lieu d’être.'],
-  ['Données saisies et sauvegardes', 'Les données saisies appartiennent à l’utilisateur ou à son organisation. Elles sont conservées sur l’appareil utilisé : il appartient à l’utilisateur d’effectuer des sauvegardes régulières. L’éditeur ne peut pas restaurer des données qui n’ont pas été sauvegardées.'],
+  ['Données saisies et sauvegardes', 'Les données saisies appartiennent à l’utilisateur ou à son organisation. Elles sont enregistrées sur le serveur de FINAREA, ce qui permet de les retrouver depuis tous les appareils et de les partager entre les membres autorisés d’une même organisation. Le serveur garde un historique des versions précédentes de certains documents. L’utilisateur reste invité à exporter régulièrement une sauvegarde et à en conserver une copie hors de FINAREA.'],
   ['Propositions automatiques et exactitude comptable', 'Les propositions de FINAREA (reconnaissance de documents, suggestion de comptes OHADA/SYSCOHADA, calculs) sont des aides. Elles doivent être vérifiées par l’utilisateur ou son comptable avant validation. FINAREA ne remplace pas un professionnel de la comptabilité ni un conseil fiscal ou juridique.'],
-  ['Données de santé (module clinique)', 'Le module clinique peut contenir des données de santé, qui sont des données sensibles. L’établissement qui les saisit est responsable de leur traitement, du respect du secret médical et de la limitation des accès aux seules personnes autorisées.'],
+  ['Données de santé (module clinique)', 'Le module clinique peut contenir des données de santé, qui sont des données sensibles. L’établissement qui les saisit est responsable de leur traitement, du respect du secret médical, des formalités qui lui incombent auprès de l’autorité de protection des données et de la limitation des accès aux seules personnes autorisées.'],
   ['Propriété intellectuelle', 'Le logiciel, son nom, son logo et son contenu sont protégés. L’utilisateur reçoit un droit d’usage personnel, non exclusif et non transférable ; toute copie, revente ou ingénierie inverse non autorisée est interdite.'],
-  ['Disponibilité et évolutions', 'L’éditeur s’efforce d’offrir un logiciel fiable mais ne garantit pas une disponibilité continue ni l’absence d’erreurs. Le logiciel peut évoluer ; les fonctions peuvent être modifiées ou retirées.'],
-  ['Limitation de responsabilité', 'Dans la limite permise par la loi, l’éditeur n’est pas responsable des pertes de données non sauvegardées, des erreurs de saisie ou d’interprétation, ni des conséquences d’une décision prise sur la base d’une proposition non vérifiée. [Étendue exacte de la limitation : À VALIDER PAR UN JURISTE.]'],
+  ['Disponibilité et évolutions', 'L’éditeur s’efforce d’offrir un service fiable mais ne garantit pas une disponibilité continue ni l’absence d’erreurs. Le service dépend d’une connexion à Internet. Le logiciel peut évoluer ; des fonctions peuvent être modifiées ou retirées.'],
+  ['Limitation de responsabilité', 'Dans la limite permise par la loi, l’éditeur n’est pas responsable des erreurs de saisie ou d’interprétation, des conséquences d’une décision prise sur la base d’une proposition non vérifiée, ni des pertes de données dues à une utilisation non conforme, à un accès frauduleux rendu possible par l’utilisateur ou à un événement extérieur à l’éditeur.'],
   ['Suspension', 'L’accès d’un compte peut être suspendu en cas de non-respect des CGU ou de risque pour la sécurité des données.'],
   ['Modification des CGU', 'Les CGU peuvent être mises à jour. La date de dernière mise à jour figure en tête de page. L’usage après mise à jour vaut acceptation de la nouvelle version.'],
-  ['Droit applicable et litiges', 'Les CGU sont soumises au droit applicable en République de Côte d’Ivoire. En cas de litige, les parties recherchent d’abord une solution amiable ; à défaut, les juridictions ivoiriennes compétentes seront saisies. [Juridiction précise : À VALIDER.]'],
+  ['Droit applicable et litiges', 'Les CGU sont soumises au droit de la République de Côte d’Ivoire. En cas de litige, les parties recherchent d’abord une solution amiable ; à défaut, les juridictions ivoiriennes compétentes seront saisies.'],
   ['Contact', 'Pour toute question : ' + SUPPORT.mail + ' ou ' + SUPPORT.tel + '.']
 ];
 const PRIV_SECTIONS = [
-  ['Responsable du traitement', 'Chaque organisation qui utilise FINAREA est responsable des données qu’elle y saisit. L’éditeur est [identité de l’éditeur : À COMPLÉTER]. Contact pour les questions de données personnelles : ' + SUPPORT.mail + '.'],
-  ['Données concernées', 'Comptes utilisateurs : nom, identifiant, rôle, empreinte du mot de passe (le mot de passe lui-même n’est pas conservé en clair), dates de connexion et journal d’activité. Données métier saisies par l’organisation : clients, fournisseurs, factures, écritures, stock, salariés si la paie est utilisée. Module clinique : identité et dossier des patients, consultations, examens, prescriptions et paiements (données de santé, sensibles).'],
-  ['Finalités', 'Fournir le logiciel : authentification, gestion des droits, tenue de la comptabilité et des opérations, traçabilité des actions, édition de documents (factures, reçus).'],
-  ['Où sont conservées les données', 'Dans le navigateur de l’appareil de l’utilisateur (stockage local et IndexedDB, y compris les fichiers archivés, chiffrés). Avec « Se souvenir de moi », une clé personnelle non exportable est aussi conservée sur l’appareil, jamais le mot de passe. Les données ne sont pas transmises à l’éditeur par le logiciel lui-même. Un transfert vers un autre appareil se fait par un fichier chiffré que l’utilisateur déplace lui-même. [Si un hébergement partagé en ligne est utilisé : indiquer le prestataire et le pays — À COMPLÉTER.]'],
-  ['Mesures de protection prévues dans le logiciel', 'Mots de passe stockés sous forme d’empreinte, limitation des tentatives de connexion, droits d’accès par rôle, cloisonnement et chiffrement des données par entreprise lorsqu’il est activé, journal d’activité et scellement des pièces comptables. Ces mesures réduisent les risques mais ne les suppriment pas ; la protection de l’appareil lui-même reste de la responsabilité de l’utilisateur.'],
-  ['Partage', 'Les données ne sont pas vendues. Elles ne sont accessibles qu’aux utilisateurs autorisés de l’organisation. Une communication à des tiers n’a lieu que si l’organisation l’organise elle-même (ex. envoi d’une facture) ou si la loi l’impose. [Éventuels prestataires : À COMPLÉTER.]'],
-  ['Durée de conservation', 'Les données restent sur l’appareil tant que l’utilisateur ne les supprime pas. La durée de conservation des pièces comptables et des dossiers médicaux relève des obligations légales de l’organisation. [Durées à fixer : À VALIDER PAR UN JURISTE.]'],
-  ['Vos droits', 'Conformément à la loi ivoirienne n° 2013-450 du 19 juin 2013 relative à la protection des données à caractère personnel, vous pouvez demander l’accès, la rectification ou la suppression de vos données et vous opposer à leur traitement pour motif légitime. Adressez votre demande à ' + SUPPORT.mail + '. Vous pouvez aussi saisir l’autorité de protection compétente (ARTCI).'],
-  ['Cookies et stockage local', 'FINAREA utilise le stockage local du navigateur pour enregistrer vos données et votre session ; il n’est pas utilisé à des fins publicitaires. [Vérifier avant publication : éventuels services tiers chargés par la page — À VALIDER.]'],
+  ['Responsable du traitement', 'Chaque organisation qui utilise FINAREA est responsable des données qu’elle y saisit sur ses clients, fournisseurs, salariés ou patients. L’éditeur, ' + legalEditeur() + ', est responsable des données des comptes utilisateurs et du fonctionnement du service. Contact pour les questions de données personnelles : ' + SUPPORT.mail + '.'],
+  ['Données concernées', 'Comptes utilisateurs : nom, identifiant, adresse e-mail, rôle, empreinte du mot de passe (le mot de passe lui-même n’est jamais conservé), dates de connexion et journal d’activité. Données techniques de connexion : adresse IP et type de navigateur, enregistrés avec chaque session. Données saisies par l’organisation : clients, fournisseurs, factures, écritures, stock, salariés si la paie est utilisée. Module clinique : identité et dossier des patients, consultations, examens, prescriptions et paiements (données de santé, sensibles).'],
+  ['Finalités', 'Fournir le service : authentification, sécurité des comptes (limitation des tentatives de connexion), gestion des droits, tenue de la comptabilité et des opérations, partage entre les membres autorisés d’une organisation, traçabilité des actions, édition de documents (factures, reçus).'],
+  ['Où sont conservées les données', 'Les comptes et les données saisies sont enregistrés sur le serveur de FINAREA, hébergé par ' + HEBERGEMENT + '. Les données sont donc transférées et conservées hors de Côte d’Ivoire. Le navigateur de l’utilisateur garde aussi les éléments nécessaires à son fonctionnement (session, réglages).'],
+  ['Mesures de protection', 'Connexion chiffrée (HTTPS), mots de passe conservés sous forme d’empreinte, session protégée par un cookie inaccessible aux scripts de la page, limitation et blocage des tentatives de connexion, droits d’accès par rôle, journal d’activité et scellement des pièces comptables. Lorsque l’administrateur active le chiffrement, les données de chaque entreprise sont chiffrées dans le navigateur avant d’être envoyées au serveur. Ces mesures réduisent les risques mais ne les suppriment pas ; la protection de l’appareil et des accès reste de la responsabilité de l’utilisateur.'],
+  ['Partage et prestataires', 'Les données ne sont pas vendues. Elles ne sont accessibles qu’aux utilisateurs autorisés de l’organisation. Les prestataires techniques suivants les traitent pour le compte de l’éditeur : Vercel (hébergement) et Neon (base de données). Pour afficher la page, le navigateur charge aussi des polices de caractères depuis Google Fonts et des bibliothèques depuis cdnjs (Cloudflare), qui reçoivent l’adresse IP du visiteur. Une communication à d’autres tiers n’a lieu que si l’organisation l’organise elle-même (ex. envoi d’une facture) ou si la loi l’impose.'],
+  ['Durée de conservation', 'Les données saisies sont conservées tant que l’organisation utilise FINAREA et ne les supprime pas. Les sessions expirées et les liens de réinitialisation périmés sont supprimés automatiquement. La durée de conservation des pièces comptables et des dossiers médicaux relève des obligations légales de chaque organisation (par exemple dix ans pour les pièces comptables selon le droit comptable OHADA).'],
+  ['Vos droits', 'Conformément à la loi ivoirienne n° 2013-450 du 19 juin 2013 relative à la protection des données à caractère personnel, vous pouvez demander l’accès, la rectification ou la suppression de vos données et vous opposer à leur traitement pour motif légitime. Adressez votre demande à ' + SUPPORT.mail + '. Pour les données saisies par une organisation (client, salarié, patient), adressez-vous d’abord à cette organisation. Vous pouvez aussi saisir l’autorité de protection compétente (ARTCI).'],
+  ['Cookies et stockage local', 'FINAREA utilise un seul cookie, nécessaire à la connexion (cookie de session), et le stockage local du navigateur pour son fonctionnement. Aucun cookie publicitaire ni outil de mesure d’audience n’est utilisé.'],
   ['Mise à jour', 'Cette politique peut évoluer. La date de dernière mise à jour figure en tête de page.']
 ];
 const infoNorm = s => String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -7761,9 +7787,8 @@ function infoBody(){
     <label>Message<textarea id="cfM" rows="5" placeholder="Décrivez votre demande ou le problème rencontré"></textarea></label><div id="cfErr"></div>
     <button class="in-b big" id="cfGo" type="button">Préparer l’e-mail</button></form>`;
   const list = (arr, num) => arr.map(([a,b],i)=>`<h3>${num ? 'Article ' + (i+1) + ' — ' : ''}${esc(a)}</h3><p>${esc(b)}</p>`).join('');
-  const warn = `<div class="in-note">Texte de travail : les mentions entre crochets « À COMPLÉTER » ou « À VALIDER » doivent être renseignées ou validées par l’éditeur et, de préférence, un juriste avant diffusion.</div>`;
-  if (t==='cgu') return `<h1>Conditions générales d’utilisation</h1><p class="in-sub">Dernière mise à jour : ${SUPPORT.maj}</p>${warn}${list(CGU_ARTICLES, true)}`;
-  return `<h1>Politique de confidentialité</h1><p class="in-sub">Dernière mise à jour : ${SUPPORT.maj}</p>${warn}${list(PRIV_SECTIONS, false)}`;
+  if (t==='cgu') return `<h1>Conditions générales d’utilisation</h1><p class="in-sub">Dernière mise à jour : ${SUPPORT.maj}</p>${list(CGU_ARTICLES, true)}`;
+  return `<h1>Politique de confidentialité</h1><p class="in-sub">Dernière mise à jour : ${SUPPORT.maj}</p>${list(PRIV_SECTIONS, false)}`;
 }
 function infoDraw(first){
   let w = document.getElementById('fnInfo');
