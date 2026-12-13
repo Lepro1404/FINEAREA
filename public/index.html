@@ -6100,7 +6100,28 @@ const CLI_SVC = { accueil:['Accueil','clinique_accueil'], medecin:['Service méd
    jamais celles créées sur ce poste. Le navigateur n’autorise le son qu’après un premier clic sur la page. */
 const CliSound = { seen:null, key:'', ctx:null, local:new Set() };
 function cliAudio(){ try{ const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; CliSound.ctx = CliSound.ctx || new AC(); if (CliSound.ctx.state === 'suspended') CliSound.ctx.resume(); return CliSound.ctx; }catch(e){ return null; } }
-document.addEventListener('pointerdown', ()=>{ if (!CliSound.ctx || CliSound.ctx.state === 'suspended') cliAudio(); }, { passive:true });
+document.addEventListener('pointerdown', ()=>{ if (!CliSound.ctx || CliSound.ctx.state === 'suspended') cliAudio(); cliAskNotif(); }, { passive:true });
+/* Notification du navigateur : visible même quand Finarea n’est pas à l’écran (autre onglet, fenêtre réduite).
+   L’autorisation est demandée une seule fois, au premier clic d’un compte qui a le droit médical.
+   Le message ne contient que le numéro du dossier, jamais le nom du patient ni une donnée médicale. */
+function cliAskNotif(){
+  try{
+    if (CliSound.asked || !('Notification' in window) || Notification.permission !== 'default') return;
+    if (!currentUser() || !company() || !can('clinique_medical')) return;
+    CliSound.asked = true; const r = Notification.requestPermission(); if (r && r.catch) r.catch(()=>{});
+  }catch(e){}
+}
+function cliDesktopNotif(list){
+  try{
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // déjà devant l’écran : le carillon suffit
+    list.slice(0, 3).forEach(n=>{
+      const w = new Notification('Nouveau patient en attente', { body: n.ref ? 'Dossier ' + n.ref + ' · Finarea Clinique' : 'Finarea Clinique', tag: 'finarea-' + n.id });
+      w.onclick = ()=>{ try{ window.focus(); w.close(); }catch(e){} };
+    });
+    if (list.length > 3) new Notification('Finarea Clinique', { body: (list.length - 3) + ' autre(s) patient(s) en attente', tag: 'finarea-plus' });
+  }catch(e){}
+}
 function cliBeep(){
   const ctx = cliAudio(); if (!ctx) return;
   try{ [[880, 0], [660, 0.22], [880, 0.6], [660, 0.82]].forEach(([f, t])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = ctx.currentTime + t;
@@ -6113,7 +6134,7 @@ function cliSoundCheck(){
     const key = u.id + '|' + co.id, ns = cliNotifs(co).filter(n=>n.service==='medecin' && n.type==='patient_attente' && !n.lu && !cliNotifDone(n));
     if (!CliSound.seen || CliSound.key !== key){ CliSound.key = key; CliSound.seen = new Set(ns.map(n=>n.id)); return; }   // première lecture : pas de son pour l’existant
     const fresh = ns.filter(n=>!CliSound.seen.has(n.id) && !CliSound.local.has(n.id)); ns.forEach(n=>CliSound.seen.add(n.id));
-    if (fresh.length && can('clinique_medical')) cliBeep();
+    if (fresh.length && can('clinique_medical')) { cliBeep(); cliDesktopNotif(fresh); }
   }catch(e){}
 }
 function cliNotify(service, type, ref, prio='normale', extra){
