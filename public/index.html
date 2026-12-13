@@ -231,7 +231,9 @@ td input, td select{ padding:5px 7px; }
 .sensbar.unsure{ background:var(--warn-soft); color:var(--warn); }
 .sensbar .parties{ flex:1; min-width:220px; }
 .ic-body{ display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; padding:var(--pad); }
-@media (max-width:1100px){ .ic-body{ grid-template-columns:1fr; } }
+@media (max-width:1100px){ .ic-body{ grid-template-columns:minmax(0,1fr); } }
+.ic-body > *{ min-width:0; }
+@media (max-width:600px){ .ic-body{ padding:12px; } .ic-form .grid{ grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); } .ic-form select{ max-width:100%; min-width:0 !important; } }
 .ic-form .grid{ grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
 .ic-form label.f{ margin-bottom:8px; }
 .ic-side table{ font-size:.88em; }
@@ -2999,7 +3001,7 @@ function cardHtml(d){
   const tiersBlock = t
     ? `<div class="alert good" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Fiche ${role} <strong>${esc(t.code)} ${esc(t.nom)}</strong>${t.ncc?` · NCC ${esc(t.ncc)}`:''}<span class="spacer"></span><button class="btn ghost sm" data-act="tiers-unlink">Changer</button></div>`
     : `<div class="alert ${d.tiers?'danger':'info'}" style="display:grid;gap:8px">${d.tiers?`<div><strong>Nouveau ${role} : ${esc(d.tiers)}</strong> — ce tiers n’existe pas encore dans votre base.</div>`:`<div>Choisissez le ${role}.</div>`}
-        <div class="row">${d.tiers && can('tiers')?`<button class="btn sm" data-act="tiers-create">Créer la fiche ${role}</button>`:''}
+        <div class="row">${can('tiers')?`<button class="btn sm" data-act="tiers-create">${d.tiers?`Créer la fiche ${role}`:`Nouveau ${role}`}</button>`:`<small class="muted">Le ${role} doit d’abord être créé dans ${role==='client'?'Clients':'Fournisseurs'} par une personne autorisée.</small>`}
         ${fiches.length?`<select data-f="tiersLink" style="width:auto;min-width:200px"><option value="">Associer à une fiche existante…</option>${fiches.map(f=>`<option value="${f.id}">${esc(f.code)} ${esc(f.nom)}</option>`).join('')}</select>`:''}</div></div>`;
   const withArt = d.emise && stockOn(co.id) && articlesOf(co).length;
   const lignesEdit = d.emise ? `<div class="tablewrap" style="margin-bottom:8px"><table><thead><tr>${withArt?'<th>Article en stock</th>':''}<th>Désignation</th><th class="n">Qté</th><th class="n">P.U. HT</th><th class="n">Montant HT</th><th></th></tr></thead><tbody>
@@ -3408,7 +3410,7 @@ function psEntreprise(){
   return `<section class="card">${secHead('Identité de l’entreprise','Ces informations servent à reconnaître vos factures (vente ou achat) : saisissez-les exactement comme sur vos documents.')}
     <div class="grid">${inp(c+'.nom','Raison sociale',co.nom)}${inp(c+'.sigle','Sigle / nom commercial',co.sigle)}
     ${sel(c+'.forme','Forme juridique',co.forme,[['SARL','SARL'],['SARLU','SARLU'],['SA','SA'],['SAS','SAS'],['SASU','SASU'],['EI','Entreprise individuelle'],['GIE','GIE'],['SCS','SCS'],['Association','Association'],['Autre','Autre']])}
-    ${inp(c+'.ncc','N° compte contribuable (NCC)',co.ncc)}${inp(c+'.rccm','RCCM',co.rccm)}${inp(c+'.centre','Centre des impôts',co.centre)}
+    ${inp(c+'.ncc','N° compte contribuable (NCC)',co.ncc,'placeholder="facultatif"')}${inp(c+'.rccm','RCCM',co.rccm)}${inp(c+'.capitalSocial','Capital social',co.capitalSocial,'placeholder="facultatif, ex. 1 000 000 FCFA"')}${inp(c+'.centre','Centre des impôts',co.centre)}
     ${inp(c+'.tel','Téléphone',co.tel)}${inp(c+'.email','E-mail',co.email,'type="email"')}${inp(c+'.site','Site internet',co.site)}</div>
     <div class="grid" style="margin-top:10px">${inp(c+'.adresse','Adresse',co.adresse)}${inp(c+'.ville','Ville / boîte postale',co.ville)}</div>
     <div style="margin-top:10px">${inp(c+'.alias','Autres noms figurant sur vos factures (séparés par des virgules)',co.alias,'placeholder="ex : KD, Koffi Distribution"')}</div></section>
@@ -4126,6 +4128,8 @@ function faSignupPage(){
         <label class="f"><span>Pays</span><select id="sgPays">${Object.entries(COUNTRIES).map(([k, c])=>`<option value="${k}" ${k==='CI'?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label></div>
       <div class="fa-g2"><label class="f"><span>Forme juridique</span><select id="sgForme"><option value="">Choisir…</option>${FA_FORMES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
         <label class="f"><span>Numéro RCCM</span><input id="sgRccm" autocomplete="off" maxlength="40" placeholder="ex. CI-ABJ-2024-B-12345"><small class="fa-hint">Facultatif pour une association.</small></label></div>
+      <div class="fa-g2"><label class="f"><span>N° compte contribuable (NCC)</span><input id="sgNcc" autocomplete="off" maxlength="30" placeholder="facultatif"></label>
+        <label class="f"><span>Capital social</span><input id="sgCapital" autocomplete="off" maxlength="40" placeholder="facultatif, ex. 1 000 000 FCFA"></label></div>
       <div class="fa-g2"><label class="f"><span>Adresse du siège</span><input id="sgAdr" autocomplete="street-address" maxlength="120" placeholder="Rue, quartier"></label>
         <label class="f"><span>Ville</span><input id="sgVille" autocomplete="address-level2" maxlength="60"></label></div>
       <div class="fa-g2"><label class="f"><span>E-mail de l’entreprise</span><input id="sgCoMail" type="email" autocomplete="off" maxlength="120" placeholder="contact@entreprise.com"></label>
@@ -4189,7 +4193,7 @@ async function faSignupSubmit(){
   const nom = v('sgNom').slice(0, 60), prenom = v('sgPrenom').slice(0, 60), email = v('sgMail').toLowerCase(), tel = v('sgTel').slice(0, 30);
   const login = v('sgLogin').toLowerCase(), pwd = w.querySelector('#sgPwd').value, pwd2 = w.querySelector('#sgPwd2').value;
   const coNom = v('sgCo').slice(0, 80), act = v('sgAct'), pays = COUNTRIES[v('sgPays')] ? v('sgPays') : 'CI', coTel = v('sgCoTel').slice(0, 30);
-  const forme = v('sgForme'), rccm = v('sgRccm').slice(0, 40), adresse = v('sgAdr').slice(0, 120), ville = v('sgVille').slice(0, 60), coMail = v('sgCoMail').toLowerCase().slice(0, 120);
+  const forme = v('sgForme'), rccm = v('sgRccm').slice(0, 40), ncc = v('sgNcc').slice(0, 30), capitalSocial = v('sgCapital').slice(0, 40), adresse = v('sgAdr').slice(0, 120), ville = v('sgVille').slice(0, 60), coMail = v('sgCoMail').toLowerCase().slice(0, 120);
   /* protections contre les inscriptions automatisées ou abusives (reprises de l’inscription existante) */
   if (v('sgSite') || Date.now() - FA.opened < 3000) return fail('Inscription refusée. Réessayez dans quelques secondes.');
   const lim = (()=>{ try{ return JSON.parse(localStorage.getItem('pz_signups') || '[]').filter(t=>Date.now() - t < 86400000); }catch(e){ return []; } })();
@@ -4218,7 +4222,7 @@ async function faSignupSubmit(){
   FA.busy = true; $('#sgErr').innerHTML = ''; if (btn){ btn.disabled = true; btn.textContent = 'Création de votre espace…'; }
   let u;
   if (srvOn()){
-    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel, ident:{ forme, rccm, adresse, ville, email:coMail } }); }
+    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel, ident:{ forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail } }); }
     catch(e){ return fail(e.message || String(e), e.field); }
   }
   else try{
@@ -4227,7 +4231,7 @@ async function faSignupSubmit(){
     await setPassword(u, pwd);
     const co = newCompany(coNom, pays);
     co.modules = faModules(act); co.secteur = act; co.tel = coTel;
-    Object.assign(co, { forme, rccm, adresse, ville, email:coMail });
+    Object.assign(co, { forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail });
     co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[act] || 'services';
     co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
     co.acces = { [u.id]:{ role:'admin_ent' } }; u.acces = { [co.id]:'admin_ent' }; u.orgId = co.id;
@@ -5960,7 +5964,7 @@ function pdfHeader(doc, co, title, sub, W){
   const rgb = hexRgb(themeOf(co).principale);
   doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text(pdfTxt(co.nom), x, 15);
   doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(80);
-  const lines = [ [co.adresse, co.ville].filter(Boolean).join(', '), [co.tel?`Tél. ${co.tel}`:'', co.email].filter(Boolean).join('  '), [co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:''].filter(Boolean).join('  ') ].filter(Boolean);
+  const lines = [ [co.adresse, co.ville].filter(Boolean).join(', '), [co.tel?`Tél. ${co.tel}`:'', co.email].filter(Boolean).join('  '), [co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.capitalSocial?`Capital ${co.capitalSocial}`:''].filter(Boolean).join('  ') ].filter(Boolean);
   lines.forEach((l,i)=>doc.text(pdfTxt(l), x, 20 + i*4));
   doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.setTextColor(...rgb); doc.text(pdfTxt(title), W-14, 15, {align:'right'});
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(40); sub.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 21 + i*4.5, {align:'right'}));
@@ -6023,7 +6027,7 @@ async function facturePdf(rec, save){
     const blocks = [co.facture.conditions, co.facture.mentions, co.facture.afficherBanque && (co.banque.nom||co.banque.rib||co.banque.iban) ? `Règlement par virement : ${[co.banque.nom, co.banque.titulaire, co.banque.rib?'RIB '+co.banque.rib:'', co.banque.iban?'IBAN '+co.banque.iban:'', co.banque.swift?'SWIFT '+co.banque.swift:''].filter(Boolean).join(' - ')}` : ''].filter(Boolean);
     blocks.forEach(b=>{ const tx = doc.splitTextToSize(pdfTxt(b), W-28); doc.text(tx, 14, y); y += tx.length*4 + 2; });
     doc.setFontSize(7); doc.setTextColor(110);
-    const foot = [co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impôts ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
+    const foot = [co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.capitalSocial?`Capital social ${co.capitalSocial}`:'', co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impôts ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
     doc.text(doc.splitTextToSize(pdfTxt(foot), W-28), W/2, H-12, {align:'center'});
     if (rec.hash) doc.text(pdfTxt(`Pièce comptable ${rec.piece} - empreinte ${String(rec.hash).slice(0,16)}`), W/2, H-6, {align:'center'});
     if (save === false) return doc;
@@ -6367,16 +6371,17 @@ function pgCliPatients(){
   </tbody></table></div></section>`;
 }
 function cliPatientModal(ex){
-  const co = company(), ro = !can('clinique_accueil'), p = ex ? clone(ex) : { id:uid(), companyId:co.id, nom:'', prenoms:'', sexe:'F', dob:'', tel:'', adresse:'', urgNom:'', urgTel:'', assureur:'', assuranceNum:'' };
+  const co = company(), ro = !can('clinique_accueil'), p = ex ? clone(ex) : { id:uid(), companyId:co.id, nom:'', prenoms:'', sexe:'', dob:'', tel:'', adresse:'', urgNom:'', urgTel:'', assureur:'', assuranceNum:'' };
   const F = (k, l, t='text') => `<label class="f"><span>${l}</span><input id="pf_${k}" type="${t}" value="${esc(p[k]??'')}" ${ro?'disabled':''}></label>`;
   const ks = ex && can('clinique_medical') ? cliKs(co).filter(k=>k.patientId===ex.id).sort((a,b)=>b.date.localeCompare(a.date)) : [];
   modal(ex ? `Dossier ${esc(ex.numero)} — ${esc(cliFull(ex))}` : 'Nouveau patient', `<div class="grid">${F('nom','Nom')}${F('prenoms','Prénoms')}
-    <label class="f"><span>Sexe</span><select id="pf_sexe" ${ro?'disabled':''}><option value="F" ${p.sexe==='F'?'selected':''}>Féminin</option><option value="M" ${p.sexe==='M'?'selected':''}>Masculin</option></select></label>${F('dob','Date de naissance','date')}${F('tel','Téléphone','tel')}${F('adresse','Adresse')}${F('urgNom','Contact d’urgence (nom)')}${F('urgTel','Contact d’urgence (téléphone)','tel')}${F('assureur','Organisme d’assurance')}${F('assuranceNum','N° d’assuré')}</div>
+    <label class="f"><span>Sexe</span><select id="pf_sexe" ${ro?'disabled':''}><option value="" ${p.sexe?'':'selected'}>Choisir…</option><option value="F" ${p.sexe==='F'?'selected':''}>Féminin</option><option value="M" ${p.sexe==='M'?'selected':''}>Masculin</option></select></label>${F('dob','Date de naissance','date')}${F('tel','Téléphone','tel')}${F('adresse','Adresse')}${F('urgNom','Contact d’urgence (nom)')}${F('urgTel','Contact d’urgence (téléphone)','tel')}${F('assureur','Organisme d’assurance')}${F('assuranceNum','N° d’assuré')}</div>
     ${ex ? `<p class="muted">Âge calculé : ${esc(cliAge(p.dob))||'—'} ans · créé le ${esc(frDateTime(ex.createdAt))} par ${esc(ex.createdBy||'—')}</p>` : ro ? '' : `<label class="check"><input type="checkbox" id="pf_force"><span>C’est bien une autre personne (créer malgré un dossier similaire)</span></label>`}
     ${ks.length ? `<h3>Historique des consultations</h3><div class="tablewrap"><table><thead><tr><th>Date</th><th>N°</th><th>Diagnostic</th><th>Statut</th><th></th></tr></thead><tbody>${ks.map(k=>`<tr><td>${frDate(k.date)}</td><td>${esc(k.numero)}</td><td>${esc(k.diagnostic||'—')}</td><td>${k.statut==='terminee'?'Terminée':'En cours'}</td><td><button class="btn ghost sm" data-act="cl-kopen" data-id="${k.id}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : ''}`,
     [{label: ro?'Fermer':'Annuler'}, ...(ro?[]:[{label: ex?'Enregistrer':'Créer le dossier', kind:'', run: w=>{
       const d = {}; ['nom','prenoms','sexe','dob','tel','adresse','urgNom','urgTel','assureur','assuranceNum'].forEach(k=>d[k] = val(w,'pf_'+k));
       if (!d.nom || !d.prenoms) throw new Error('Nom et prénoms obligatoires.');
+      if (d.sexe !== 'F' && d.sexe !== 'M') throw new Error('Choisissez le sexe du patient.');
       if (d.dob && d.dob > today()) throw new Error('La date de naissance ne peut pas être dans le futur.');
       const dups = cliDups(co, d, ex?.id);
       if (dups.length && !(w.querySelector('#pf_force')?.checked) && !ex) throw new Error(`Dossier similaire déjà enregistré : ${dups.slice(0,3).map(x=>cliFull(x)+' ('+x.numero+')').join(', ')}. Ouvrez-le depuis la liste, ou cochez « C’est bien une autre personne ».`);
@@ -7374,7 +7379,7 @@ function drawModel(doc, rec, co, sp, T, t){
   const blocks = [rec.rConditions ?? co.facture.conditions, co.facture.mentions, co.facture.afficherBanque && (co.banque.nom||co.banque.rib||co.banque.iban) ? `Règlement par virement : ${[co.banque.nom, co.banque.titulaire, co.banque.rib?'RIB '+co.banque.rib:'', co.banque.iban?'IBAN '+co.banque.iban:'', co.banque.swift?'SWIFT '+co.banque.swift:''].filter(Boolean).join(' - ')}` : ''].filter(Boolean);
   blocks.forEach(b=>{ const tx3 = doc.splitTextToSize(pdfTxt(b), W-28); doc.text(tx3, 14, y); y += tx3.length*4 + 2; });
   doc.setFontSize(7); doc.setTextColor(110);
-  const foot = [sp.pied, co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impots ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
+  const foot = [sp.pied, co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.capitalSocial?`Capital social ${co.capitalSocial}`:'', co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impots ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
   doc.text(doc.splitTextToSize(pdfTxt(foot), W-28), W/2, H-12, { align:'center' });
   if (rec.hash) doc.text(pdfTxt(`Pièce comptable ${rec.piece} - empreinte ${String(rec.hash).slice(0,16)}`), W/2, H-6, { align:'center' });
 }
