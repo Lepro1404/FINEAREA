@@ -2749,6 +2749,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {g:'Rapports et analyses'},
   {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
   {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
+  {r:'immos', t:'Immobilisations et provisions', i:'list', p:'compta'},
   {r:'paie_etats', t:'États de paie', i:'list', p:'paie_voir'},
   {r:'stock_rapports', t:'Rapports de stock', i:'book', p:'stock_voir'},
   {r:'flotte_rapports', t:'Rentabilité', i:'book', p:'flotte_voir'},
@@ -2817,7 +2818,7 @@ function render(){
   document.body.classList.remove('login');
   if (!allowedRoute(UI.route)) UI.route = firstRoute() || 'dashboard';
   renderShell();
-  const pages = { dashboard:pgDashboard, notifications:pgNotifications, factures:pgFactures, gestion:pgGestion, archives:pgArchives, compta:pgCompta, caisse:pgCaisse, bons_e:()=>pgBons('E'), bons_s:()=>pgBons('S'), banques:pgBanques, journal:pgJournal, controles:pgControles, clients:()=>pgTiers('client'), fournisseurs:()=>pgTiers('fournisseur'), rapports:pgRapports,
+  const pages = { dashboard:pgDashboard, notifications:pgNotifications, factures:pgFactures, gestion:pgGestion, archives:pgArchives, compta:pgCompta, caisse:pgCaisse, bons_e:()=>pgBons('E'), bons_s:()=>pgBons('S'), banques:pgBanques, journal:pgJournal, controles:pgControles, immos:pgImmos, clients:()=>pgTiers('client'), fournisseurs:()=>pgTiers('fournisseur'), rapports:pgRapports,
     paie:pgPaie, salaries:pgSalaries, paie_etats:pgPaieEtats, paie_params:pgPaieParams, parametres:pgParametres, utilisateurs:pgUtilisateurs, maintenance:pgMaintenance,
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
@@ -3656,6 +3657,158 @@ document.addEventListener('change', async e=>{
   await Store.saveCompany(co); audit('parametres', `Clôture trimestrielle automatique : ${co.cloture.auto ? 'activée, ' + co.cloture.delai + ' jours après le trimestre' : 'désactivée'}`, { companyId:co.id });
   toast('Réglage de clôture enregistré.'); render();
 });
+/* =====================================================================
+   IMMOBILISATIONS, AMORTISSEMENTS ET PROVISIONS (SYSCOHADA révisé)
+   • Registre tenu seul : chaque débit d’un compte 21 à 24 d’une pièce validée devient une immobilisation.
+   • Amortissement linéaire au prorata du temps (jours), dotations 6812 / 6813, amortissements 28xx.
+   • Provisions pour créances clients douteuses : 6594 / 491, reprises 7594.
+   • Les écritures sont calculées seules et passées après un clic de contrôle (écritures d’inventaire).
+   ===================================================================== */
+const IMMO_DUREES = [['211',5],['212',5],['213',3],['217',5],['231',20],['232',20],['233',20],['234',10],['235',10],['237',10],['238',10],['239',0],
+  ['241',5],['242',5],['243',5],['2441',10],['2442',5],['2443',5],['2444',3],['2445',5],['2446',5],['244',5],['245',4],['246',5],['247',5],['248',5],['249',0]];
+function immoDureeDef(c){
+  c = String(c||'');
+  if (/^(214|215|216|218|219|22|25|26|27)/.test(c)) return 0;          // non amortissables (marques, fonds, terrains, avances…)
+  let best = null; IMMO_DUREES.forEach(([p, d])=>{ if (c.startsWith(p) && (!best || p.length > best[0].length)) best = [p, d]; });
+  return best ? best[1] : 5;
+}
+const immoAmortCompte = c => '28' + String(c).slice(1,3);
+const immoDotCompte = c => String(c)[1] === '1' ? '6812' : '6813';
+function immosOf(co){
+  const P = co.immos || {}, out = [];
+  recordsOf(co).forEach(r=>{
+    if (r.kind === 'an' || r.kind === 'extourne' || isCancelled(r)) return;
+    (r.groupes||[]).forEach((g, gi)=>g.lines.forEach((l, li)=>{
+      if (!/^2[1-4]/.test(String(l.compte)) || !(+l.debit > 0)) return;
+      const key = `${r.id}:${gi}:${li}`, p = P[key] || {};
+      out.push({ key, compte:String(l.compte), libelle:p.libelle || l.libelle || accountName(l, co), piece:g.piece, date:r.date, valeur:round2(+l.debit),
+        debut:p.debut || r.date, duree:p.duree ?? immoDureeDef(l.compte), sortie:p.sortie || '', anterieur:+p.anterieur || 0 });
+    }));
+  });
+  Object.entries(P).forEach(([key, p])=>{ if (p.manuel) out.push({ key, manuel:true, compte:String(p.compte), libelle:p.libelle || '', piece:'', date:p.date, valeur:round2(+p.valeur||0),
+    debut:p.debut || p.date, duree:p.duree ?? immoDureeDef(p.compte), sortie:p.sortie || '', anterieur:+p.anterieur || 0 }); });
+  return out.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+}
+function immoCum(a, date){                                               // amortissement théorique cumulé à une date
+  if (!(+a.duree > 0) || !date || !a.debut || date < a.debut) return 0;
+  const end = a.sortie && a.sortie < date ? a.sortie : date;
+  return round2(Math.min(a.valeur, a.valeur * (daysBetween(a.debut, end) + 1) / (a.duree * 365)));
+}
+function metaSum(co, field, key, until, from){                            // montants déjà passés par Finarea (dotations, provisions)
+  let s = 0;
+  recordsOf(co).forEach(r=>{ const m = r.meta && r.meta[field]; if (!m || m[key] === undefined || isCancelled(r) || r.kind==='extourne') return; if (until && r.date > until) return; if (from && r.date < from) return; s += +m[key] || 0; });
+  return round2(s);
+}
+function dotationsProposal(co){
+  const date = today() < co.exFin ? today() : co.exFin, veille = addDays(co.exDebut, -1);
+  const rows = immosOf(co).map(a=>{
+    const cum = immoCum(a, date), avant = immoCum(a, veille);
+    const passeEx = metaSum(co, 'dot', a.key, date, co.exDebut), passeAvant = metaSum(co, 'dot', a.key, veille) + a.anterieur;
+    const aPasser = Math.max(0, round2(cum - avant - passeEx));
+    const retard = round2(Math.max(0, avant - passeAvant));
+    const totalPasse = round2(passeAvant + passeEx);
+    return { ...a, cum, aPasser, retard, vnc:round2(a.valeur - totalPasse), totalPasse };
+  });
+  return { date, rows, total:round2(rows.reduce((s,x)=>s+x.aPasser,0)), retard:round2(rows.reduce((s,x)=>s+x.retard,0)) };
+}
+async function postDotations(co){
+  if (!can('valider')) throw new Error('Vous n’avez pas le droit de valider des écritures.');
+  const P = dotationsProposal(co), rows = P.rows.filter(x=>x.aPasser >= 1);
+  if (!rows.length) throw new Error('Aucune dotation à passer à cette date.');
+  const lines = [], dot = {};
+  rows.forEach(x=>{
+    const lib = `Dotation amortissement ${x.libelle}`.slice(0,90);
+    lines.push({ compte:immoDotCompte(x.compte), libelle:lib, debit:x.aPasser, credit:0 }, { compte:immoAmortCompte(x.compte), libelle:lib, debit:0, credit:x.aPasser });
+    dot[x.key] = x.aPasser;
+  });
+  return commitOp(co, { kind:'od', nature:'amortissement', date:P.date, montant:P.total, libelle:`Dotations aux amortissements au ${frDate(P.date)}`, meta:{ dot },
+    groupes:[{ jkey:'od', journal:co.journaux.od.nom, code:co.journaux.od.code, lines }] });
+}
+function provisionsProposal(co){
+  const C = co.provisions || {}, jours = +C.jours || 180, taux = C.taux ?? 50, out = [];
+  invoicesOf(co).forEach(i=>{
+    const T = TYPES[i.type]; if (!T || T.sens !== 'V' || !T.suivi) return;
+    const exist = metaSum(co, 'prov', i.id);
+    const annule = isCancelled(i), p = annule ? { reste:0 } : payInfo(i, co);
+    if (p.reste <= 0.5){ if (exist > 0) out.push({ inv:i, reprise:true, exist, montant:exist, retard:0, base:0 }); return; }
+    const retard = daysBetween(p.due || i.date, today()), ratio = +i.ttc > 0 ? (+i.ht || +i.ttc) / +i.ttc : 1;
+    const base = round2(p.reste * ratio), pct = C.taux_par?.[i.id] ?? (retard >= jours ? taux : 0);
+    const cible = round2(base * pct / 100), diff = round2(cible - exist);
+    if (Math.abs(diff) >= 1 || exist > 0 || retard >= jours) out.push({ inv:i, reprise:diff < 0, exist, montant:Math.abs(diff), retard, base, pct, reste:p.reste });
+  });
+  return out.sort((a,b)=>b.retard - a.retard);
+}
+async function postProvisions(co, ids){
+  if (!can('valider')) throw new Error('Vous n’avez pas le droit de valider des écritures.');
+  const rows = provisionsProposal(co).filter(x=>x.montant >= 1 && (!ids || ids.includes(x.inv.id)));
+  if (!rows.length) throw new Error('Aucune provision à passer.');
+  const lines = [], prov = {}, date = today() < co.exFin ? today() : co.exFin;
+  rows.forEach(x=>{
+    const t = x.inv.tiers || 'client', n = x.inv.numero || x.inv.piece;
+    if (x.reprise){ const lib = `Reprise provision ${t} fact. ${n}`.slice(0,90); lines.push({ compte:'491', libelle:lib, debit:x.montant, credit:0 }, { compte:'7594', libelle:lib, debit:0, credit:x.montant }); prov[x.inv.id] = -x.montant; }
+    else { const lib = `Provision créance douteuse ${t} fact. ${n}`.slice(0,90); lines.push({ compte:'6594', libelle:lib, debit:x.montant, credit:0 }, { compte:'491', libelle:lib, debit:0, credit:x.montant }); prov[x.inv.id] = x.montant; }
+  });
+  const tot = round2(rows.reduce((s,x)=>s+x.montant,0));
+  return commitOp(co, { kind:'od', nature:'provision', date, montant:tot, libelle:`Provisions et reprises sur créances clients au ${frDate(date)}`, meta:{ prov },
+    groupes:[{ jkey:'od', journal:co.journaux.od.nom, code:co.journaux.od.code, lines }] });
+}
+function immoAddModal(){
+  const co = company();
+  modal('Ajouter une immobilisation existante', `<p class="muted" style="margin-top:0">Pour un bien acquis avant l’utilisation de Finarea (sa valeur figure déjà dans vos à-nouveaux ou votre capital d’ouverture).</p>
+    <div class="grid g2"><label class="f"><span>Compte (21 à 24)</span><input id="imC" placeholder="2441"></label><label class="f"><span>Libellé</span><input id="imL" placeholder="Mobilier de bureau"></label>
+    <label class="f"><span>Date de mise en service</span><input type="date" id="imD"></label><label class="f"><span>Valeur d’origine (HT)</span><input type="number" id="imV" min="0"></label>
+    <label class="f"><span>Durée (années, 0 = non amortissable)</span><input type="number" id="imN" min="0" max="50"></label><label class="f"><span>Amortissements déjà passés avant Finarea</span><input type="number" id="imA" min="0" value="0"></label></div>`,
+    [{label:'Annuler'},{label:'Ajouter', run: async w=>{
+      const c = val(w,'imC').trim(), v = +val(w,'imV'), d = val(w,'imD');
+      if (!/^2[1-4]\d*$/.test(c) || !validCompte(c)) throw new Error('Indiquez un compte d’immobilisation de 21 à 24 (par exemple 2441).');
+      if (!d) throw new Error('Indiquez la date de mise en service.'); if (!(v > 0)) throw new Error('Indiquez la valeur d’origine.');
+      const n = val(w,'imN') === '' ? immoDureeDef(c) : Math.max(0, +val(w,'imN'));
+      co.immos = co.immos || {}; co.immos['m_' + uid()] = { manuel:true, compte:c, libelle:val(w,'imL') || planLabel(c), date:d, debut:d, valeur:round2(v), duree:n, anterieur:round2(+val(w,'imA')||0) };
+      await Store.saveCompany(co); audit('parametres', `Immobilisation ajoutée au registre : ${c} ${fmt(v)} ${co.devise}`, { companyId:co.id }); render();
+    }}]);
+}
+document.addEventListener('change', async e=>{
+  const el = e.target.closest('[data-immo]'); if (!el) return;
+  const co = company(); if (!co || !can('valider')) return;
+  const key = el.dataset.immo, f = el.dataset.f; co.immos = co.immos || {}; const p = co.immos[key] || (co.immos[key] = {});
+  let v = el.value; if (f === 'duree' || f === 'anterieur') v = Math.max(0, +v || 0);
+  if (v === '' && f !== 'sortie') delete p[f]; else p[f] = v;
+  await Store.saveCompany(co); render();
+});
+document.addEventListener('change', async e=>{
+  const el = e.target.closest('[data-prov]'); if (!el) return;
+  const co = company(); if (!co || !can('valider')) return;
+  co.provisions = co.provisions || {}; const f = el.dataset.prov;
+  if (f === 'jours') co.provisions.jours = Math.max(1, Math.round(+el.value || 180));
+  else if (f === 'taux') co.provisions.taux = Math.min(100, Math.max(0, +el.value || 0));
+  else { co.provisions.taux_par = co.provisions.taux_par || {}; co.provisions.taux_par[f] = Math.min(100, Math.max(0, +el.value || 0)); }
+  await Store.saveCompany(co); render();
+});
+function pgImmos(){
+  const co = company(), D = dotationsProposal(co), PR = provisionsProposal(co), ok = can('valider'), C = co.provisions || {};
+  const inp = (x, f, type, v, w) => ok ? `<input type="${type}" data-immo="${esc(x.key)}" data-f="${f}" value="${esc(v)}" style="width:${w}">` : esc(v);
+  const reg = D.rows.length ? `<div class="tablewrap"><table><thead><tr><th>Compte</th><th>Libellé</th><th>Pièce</th><th>Mise en service</th><th class="n">Valeur</th><th class="n">Durée (ans)</th><th class="n">Amort. passés</th><th class="n">VNC</th><th class="n">À passer</th><th>Sortie</th></tr></thead><tbody>
+    ${D.rows.map(x=>`<tr><td>${esc(x.compte)}</td><td>${ok ? `<input data-immo="${esc(x.key)}" data-f="libelle" value="${esc(x.libelle)}" style="min-width:200px">` : esc(x.libelle)}</td><td>${esc(x.piece || 'reprise')}</td>
+      <td>${inp(x,'debut','date',x.debut,'140px')}</td><td class="n">${fmt(x.valeur)}</td><td class="n">${inp(x,'duree','number',x.duree,'70px')}</td>
+      <td class="n">${fmt(x.totalPasse)}${x.retard ? `<br><span class="tag warn">retard ${fmt(x.retard)}</span>` : ''}</td><td class="n">${fmt(x.vnc)}</td><td class="n"><strong>${x.aPasser ? fmt(x.aPasser) : ''}</strong></td>
+      <td>${inp(x,'sortie','date',x.sortie,'140px')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucune immobilisation : elles apparaissent ici dès qu’une pièce validée débite un compte 21 à 24.</p>';
+  const prov = PR.length ? `<div class="tablewrap"><table><thead><tr><th></th><th>Client</th><th>Facture</th><th class="n">Retard (jours)</th><th class="n">Reste dû HT</th><th class="n">Taux</th><th class="n">Déjà provisionné</th><th class="n">Écriture</th></tr></thead><tbody>
+    ${PR.map(x=>`<tr><td>${x.montant >= 1 ? `<input type="checkbox" class="provSel" value="${esc(x.inv.id)}" checked>` : ''}</td><td>${esc(x.inv.tiers||'')}</td><td>${esc(x.inv.numero||x.inv.piece)}</td><td class="n">${x.retard||''}</td><td class="n">${x.base ? fmt(x.base) : 'payée'}</td>
+      <td class="n">${x.reprise && !x.base ? '' : ok ? `<input type="number" min="0" max="100" data-prov="${esc(x.inv.id)}" value="${x.pct}" style="width:64px"> %` : x.pct + ' %'}</td><td class="n">${fmt(x.exist)}</td>
+      <td class="n">${x.montant >= 1 ? (x.reprise ? 'Reprise ' : 'Dotation ') + fmt(x.montant) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucune créance client en retard.</p>';
+  return pageHead('Immobilisations et provisions', 'Registre des immobilisations, amortissements et provisions calculés seuls à partir des écritures validées.') + `
+  <section class="card"><div class="row"><h2 style="margin:0">Registre des immobilisations</h2><span class="spacer"></span>${ok?'<button class="btn secondary" data-act="immo-add">Ajouter une immobilisation existante</button>':''}</div>
+    <p class="lead">Amortissement linéaire au prorata du temps. Les durées sont proposées selon l’usage ; ajustez-les à votre politique d’amortissement validée par votre expert-comptable. Les terrains, le fonds commercial et les avances ne s’amortissent pas (durée 0).</p>
+    ${reg}
+    ${D.retard ? `<div class="alert warn">Des amortissements d’exercices passés n’ont pas été comptabilisés (${fmt(D.retard)} ${esc(co.devise)}). Si c’est le cas, indiquez-les sur la ligne de l’immobilisation ou voyez avec votre expert-comptable comment les régulariser.</div>` : ''}
+    ${ok ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="immo-dot" ${D.total >= 1 ? '' : 'disabled'}>Passer les dotations au ${frDate(D.date)} : ${fmt(D.total)} ${esc(co.devise)}</button></div>` : ''}
+  </section>
+  <section class="card"><h2>Provisions pour créances clients douteuses</h2>
+    <p class="lead">Les factures clients impayées depuis plus de ${ok ? `<input type="number" min="1" data-prov="jours" value="${+C.jours||180}" style="width:70px">` : (+C.jours||180)} jours sont provisionnées à ${ok ? `<input type="number" min="0" max="100" data-prov="taux" value="${C.taux ?? 50}" style="width:64px">` : (C.taux ?? 50)} % du montant hors taxes restant dû. Une facture payée ou annulée fait l’objet d’une reprise. Adaptez le taux de chaque client selon le risque réel.</p>
+    ${prov}
+    ${ok && PR.some(x=>x.montant >= 1) ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="prov-post">Passer les provisions cochées</button></div>` : ''}
+  </section>`;
+}
 function pgRapports(){
   const co = company(), sub = UI.sub.rapports || 'etats';
   const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
@@ -5373,6 +5526,12 @@ function runControls(co){
   const cp = [];
   recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (!validCompte(l.compte)) cp.push(`${g.piece} : compte « ${l.compte} » invalide`); else if (/^5/.test(l.compte) && !l.t && !LEGACY_TRESO.some(k=>co.comptes[k]===l.compte) && g.jkey!=='od' && g.jkey!=='an') cp.push(`${g.piece} : compte ${l.compte} mouvementé hors journal financier`); })));
   add('Comptes', 'danger', cp.slice(0,30), 'Tous les comptes utilisés sont valides.');
+  if (today() >= addDays(co.exFin, -31)){
+    const D = dotationsProposal(co), inv = [];
+    if (D.total >= 1) inv.push(`Dotations aux amortissements à passer : ${fmt(D.total)} ${co.devise} (Comptabilité > Immobilisations).`);
+    const pv = provisionsProposal(co).filter(x=>x.montant >= 1); if (pv.length) inv.push(`${pv.length} provision(s) ou reprise(s) sur créances clients à examiner (Comptabilité > Immobilisations).`);
+    add('Écritures d’inventaire', 'warn', inv, 'Amortissements et provisions à jour pour la fin d’exercice.');
+  }
   const hp = new Set(); recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (validCompte(l.compte) && !planStrict(l.compte)) hp.add(String(l.compte)); })));
   add('Plan de comptes SYSCOHADA', 'warn', [...hp].slice(0,30).map(c=>`Compte ${c} : le compte à 3 chiffres ${c.slice(0,3)} n’existe pas dans le plan SYSCOHADA révisé`), 'Tous les comptes utilisés suivent le plan SYSCOHADA révisé.');
   const fa = [];
@@ -9418,6 +9577,9 @@ document.addEventListener('click', async e=>{
   case 'csv-journal': exportJournal(); break;
   case 'csv-etats': exportEtats(); break;
   case 'lock-period': lockModal(); break;
+  case 'immo-add': immoAddModal(); break;
+  case 'immo-dot': { const co = company(), D = dotationsProposal(co); modal('Passer les dotations aux amortissements', `<p>Écriture de ${fmt(D.total)} ${esc(co.devise)} datée du ${frDate(D.date)} (comptes 6812 / 6813 au débit, 28 au crédit), pour ${D.rows.filter(x=>x.aPasser >= 1).length} immobilisation(s). Vérifiez les durées avant de valider.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postDotations(co); toast(`Dotations passées : pièce ${r.piece}.`); render(); }}]); break; }
+  case 'prov-post': { const co = company(), ids = $$('.provSel').filter(x=>x.checked).map(x=>x.value); if (!ids.length){ toast('Cochez au moins une facture.', true); break; } modal('Passer les provisions', `<p>${ids.length} facture(s) cochée(s). Les dotations vont en 6594 / 491, les reprises en 491 / 7594.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postProvisions(co, ids); toast(`Provisions passées : pièce ${r.piece}.`); render(); }}]); break; }
   case 'close-ex': closeExerciseModal(); break;
   case 'print': window.print(); break;
   case 'sage-open': sageModal(); break;
@@ -10178,7 +10340,7 @@ const MENU = [
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
   { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation'],['fne','FNE']] },
   { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques']] },
-  { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['controles','Contrôles']] },
+  { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Immobilisations'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
   { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
   { t:'Flotte', i:'truck', rs:[['flotte','Vue d’ensemble'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Carburant, entretien…'],['flotte_rapports','Rentabilité']] },
