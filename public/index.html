@@ -692,7 +692,7 @@ function montantLettres(n, dev){
    ===================================================================== */
 let S = emptyState();
 function emptyState(){ return { prefs:defaultPrefs(), securite:{loginActif:false}, roles:defaultRoles(), users:[], companies:[], currentCompany:null,
-  drafts:[], records:[], tiers:[], audit:[], counters:{}, logos:{}, salaries:[], paies:[], keyring:{}, recovery:null, articles:[], inventaires:[], stockmv:[], vehicules:[], conducteurs:[], flotteops:[], patients:[], consultations:[], notifications:[], labo:[], pharma:[], lots:[], prestations:[], platform:{} }; }
+  drafts:[], records:[], tiers:[], audit:[], counters:{}, logos:{}, salaries:[], paies:[], keyring:{}, recovery:null, articles:[], inventaires:[], stockmv:[], vehicules:[], conducteurs:[], flotteops:[], patients:[], consultations:[], notifications:[], labo:[], pharma:[], lots:[], prestations:[], releves:[], platform:{} }; }
 const UI = { route:'dashboard', sub:{}, pset:'entreprise', filters:{}, open:{}, previews:{}, ready:false, navOpen:false, importSens:'auto', session:null, company:null };
 const FILES = new Map();
 const SESSION_ID = uid();
@@ -994,7 +994,7 @@ async function decObj(cid, x){
    ===================================================================== */
 const RAW = { meta:null, docs:{} };
 const LS_KEY4 = 'ohada_compta_v4';
-const COLLS = ['entreprises','compteurs','logos','tiers','drafts','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations'];
+const COLLS = ['entreprises','compteurs','logos','tiers','drafts','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'];
 const BUCKETS = ['pieces','audit','stockmv','flotteops'];
 const Store = {
   mode:'local', db:null, root:null, chains:{}, localTimer:null, unsubs:[], userCap:null, assets:null, sys:false, coSaved:{}, inLock:0,
@@ -1081,6 +1081,8 @@ const Store = {
   appendAudit(ev){ this.putItem('audit', ev.day, ev.id, ev, ev.companyId).catch(()=>{}); },
   saveArticle(a){ return this.putDoc('articles', a.id, a, a.companyId); },
   saveInventaire(x){ return this.putDoc('inventaires', x.id, x, x.companyId); },
+  saveReleve(x){ return this.putDoc('releves', x.id, x, x.companyId); },
+  deleteReleve(id){ return this.delDoc('releves', id); },
   deleteInventaire(id){ return this.delDoc('inventaires', id); },
   appendStockMv(m){ return this.putItem('stockmv', m.bucket, m.id, m, m.companyId); },
   saveVehicule(v){ return this.putDoc('vehicules', v.id, v, v.companyId); },
@@ -1148,7 +1150,7 @@ const SYNC_PERM = ['sealed','invalid_argument','quota_exceeded','transform_error
 const syncTransient = e => !SYNC_PERM.includes(e && e.code);
 function tmo(p, ms = 25000){ let t; return Promise.race([p, new Promise((_, rej)=>{ t = setTimeout(()=>rej({ code:'timeout', message:'Délai dépassé' }), ms); })]).finally(()=>clearTimeout(t)); }
 const SYNC_LABELS = { entreprises:'Fiche entreprise', compteurs:'Numérotation', logos:'Logo', tiers:'Client / fournisseur', drafts:'Pièce en préparation', salaries:'Salarié', paies:'Paie',
-  articles:'Article', inventaires:'Inventaire', vehicules:'Véhicule', conducteurs:'Conducteur', patients:'Dossier patient', consultations:'Consultation', notifications:'Notification', labo:'Demande de laboratoire', pharma:'Ordonnance ou vente', lots:'Lot de médicaments', prestations:'Prestation à facturer', pieces:'Pièce validée', stockmv:'Mouvement de stock', flotteops:'Opération de flotte', audit:'Journal d’audit' };
+  articles:'Article', inventaires:'Inventaire', vehicules:'Véhicule', conducteurs:'Conducteur', patients:'Dossier patient', consultations:'Consultation', notifications:'Notification', labo:'Demande de laboratoire', pharma:'Ordonnance ou vente', lots:'Lot de médicaments', prestations:'Prestation à facturer', releves:'Relevé bancaire', pieces:'Pièce validée', stockmv:'Mouvement de stock', flotteops:'Opération de flotte', audit:'Journal d’audit' };
 const SYNC_STATES = { attente:'En attente', encours:'En cours', erreur:'Erreur', conflit:'Conflit' };
 function syncSave(abandon){
   const k = SYNC_KEY + ':' + SESSION_ID, list = [...Sync.pend.values()];
@@ -1444,7 +1446,7 @@ function finishLoad(){
 /* --- lecture de la base et déchiffrement des seules entreprises autorisées --- */
 /* cloisonnement par module : les données d'un module ne sont déchiffrées en mémoire
    que pour les entreprises où l'utilisateur a le droit de consultation correspondant */
-const COLL_PERM = { pieces:['gestion','rapports','caisse','compta','paie_voir','stock_voir'], drafts:['factures','gestion','caisse','bons'], salaries:'paie_voir', paies:'paie_voir', articles:'stock_voir', inventaires:'stock_voir', stockmv:'stock_voir', vehicules:'flotte_voir', conducteurs:'flotte_voir', flotteops:'flotte_voir', patients:'clinique_voir', consultations:'clinique_medical', notifications:'clinique_voir', labo:['clinique_labo','clinique_medical'], pharma:['clinique_pharma','clinique_medical'], lots:'clinique_pharma', prestations:['clinique_caisse','clinique_labo','clinique_medical','clinique_pharma'] };
+const COLL_PERM = { pieces:['gestion','rapports','caisse','compta','paie_voir','stock_voir'], drafts:['factures','gestion','caisse','bons'], salaries:'paie_voir', paies:'paie_voir', articles:'stock_voir', inventaires:'stock_voir', stockmv:'stock_voir', vehicules:'flotte_voir', conducteurs:'flotte_voir', flotteops:'flotte_voir', patients:'clinique_voir', consultations:'clinique_medical', notifications:'clinique_voir', labo:['clinique_labo','clinique_medical'], pharma:['clinique_pharma','clinique_medical'], lots:'clinique_pharma', prestations:['clinique_caisse','clinique_labo','clinique_medical','clinique_pharma'], releves:['compta','caisse'] };
 function okFor(coll, ok){ const p = COLL_PERM[coll]; return p ? new Set([...ok].filter(c=>[].concat(p).some(x=>can(x, c)))) : ok; }
 async function decodeAll(opts={}){
   const u = currentUser(), keep = { prefs:S.prefs, securite:S.securite, roles:S.roles, users:S.users, keyring:S.keyring, recovery:S.recovery, platform:S.platform };
@@ -1461,7 +1463,7 @@ async function decodeAll(opts={}){
   Store.coSaved = pre;
   const dec = async coll => { const okc = okFor(coll, ok), out = []; for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){ const cid = doc.companyId || id; if (!okc.has(cid)) continue; const o = await decObj(cid, doc); if (o) out.push(o); } return out; };
   S.tiers = await dec('tiers'); S.drafts = await dec('drafts'); S.salaries = await dec('salaries'); S.paies = await dec('paies');
-  S.articles = await dec('articles'); S.inventaires = await dec('inventaires'); S.vehicules = await dec('vehicules'); S.conducteurs = await dec('conducteurs'); S.patients = await dec('patients'); S.consultations = await dec('consultations'); S.notifications = await dec('notifications'); S.labo = await dec('labo'); S.pharma = await dec('pharma'); S.lots = await dec('lots'); S.prestations = await dec('prestations');
+  S.articles = await dec('articles'); S.inventaires = await dec('inventaires'); S.vehicules = await dec('vehicules'); S.conducteurs = await dec('conducteurs'); S.patients = await dec('patients'); S.consultations = await dec('consultations'); S.notifications = await dec('notifications'); S.labo = await dec('labo'); S.pharma = await dec('pharma'); S.lots = await dec('lots'); S.prestations = await dec('prestations'); S.releves = await dec('releves');
   for (const [id, doc] of Object.entries(RAW.docs.compteurs || {})){ const cid = doc.companyId || id; if (ok.has(cid)){ const o = await decObj(cid, doc); if (o) S.counters[id] = o; } }
   for (const [id, doc] of Object.entries(RAW.docs.logos || {})){ const cid = doc.companyId || id; if (ok.has(cid)){ const o = await decObj(cid, doc); if (o) S.logos[id] = o; } }
   S.records = await decBucket('pieces', okFor('pieces', ok)); S.stockmv = await decBucket('stockmv', okFor('stockmv', ok)); S.flotteops = await decBucket('flotteops', okFor('flotteops', ok));
@@ -1608,7 +1610,7 @@ function subscribeLive(){
       const ok = new Set(S.companies.map(c=>c.id));
       const dec = async coll => { const okc = okFor(coll, ok), out = []; for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){ const cid = doc.companyId || id; if (okc.has(cid)){ const o = await decObj(cid, doc); if (o) out.push(o); } } return out; };
       for (const c of dirty){
-        if (['tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations'].includes(c)) S[c] = await dec(c);
+        if (['tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'].includes(c)) S[c] = await dec(c);
         else if (c === 'drafts'){ const editing = captureEditing(); S.drafts = await dec('drafts'); restoreEditing(editing); }
         else if (c === 'pieces'){ const recs = await decBucket('pieces', okFor('pieces', ok)); if (recs.length >= S.records.length) S.records = recs; }
         else if (c === 'stockmv'){ const l = await decBucket('stockmv', okFor('stockmv', ok)); if (l.length >= S.stockmv.length) S.stockmv = l; }
@@ -2750,6 +2752,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
   {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
   {r:'immos', t:'Immobilisations et provisions', i:'list', p:'compta'},
+  {r:'rappro', t:'Rapprochement bancaire', i:'cash', p:'compta'},
   {r:'paie_etats', t:'États de paie', i:'list', p:'paie_voir'},
   {r:'stock_rapports', t:'Rapports de stock', i:'book', p:'stock_voir'},
   {r:'flotte_rapports', t:'Rentabilité', i:'book', p:'flotte_voir'},
@@ -2818,7 +2821,7 @@ function render(){
   document.body.classList.remove('login');
   if (!allowedRoute(UI.route)) UI.route = firstRoute() || 'dashboard';
   renderShell();
-  const pages = { dashboard:pgDashboard, notifications:pgNotifications, factures:pgFactures, gestion:pgGestion, archives:pgArchives, compta:pgCompta, caisse:pgCaisse, bons_e:()=>pgBons('E'), bons_s:()=>pgBons('S'), banques:pgBanques, journal:pgJournal, controles:pgControles, immos:pgImmos, clients:()=>pgTiers('client'), fournisseurs:()=>pgTiers('fournisseur'), rapports:pgRapports,
+  const pages = { dashboard:pgDashboard, notifications:pgNotifications, factures:pgFactures, gestion:pgGestion, archives:pgArchives, compta:pgCompta, caisse:pgCaisse, bons_e:()=>pgBons('E'), bons_s:()=>pgBons('S'), banques:pgBanques, journal:pgJournal, controles:pgControles, immos:pgImmos, rappro:pgRappro, clients:()=>pgTiers('client'), fournisseurs:()=>pgTiers('fournisseur'), rapports:pgRapports,
     paie:pgPaie, salaries:pgSalaries, paie_etats:pgPaieEtats, paie_params:pgPaieParams, parametres:pgParametres, utilisateurs:pgUtilisateurs, maintenance:pgMaintenance,
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
@@ -3809,6 +3812,295 @@ function pgImmos(){
     ${ok && PR.some(x=>x.montant >= 1) ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="prov-post">Passer les provisions cochées</button></div>` : ''}
   </section>`;
 }
+/* =====================================================================
+   RAPPROCHEMENT BANCAIRE ET LETTRAGE
+   • Import du relevé (CSV, Excel) avec choix des colonnes, mémorisé par banque.
+   • Pointage automatique : même montant, date proche, libellé ressemblant.
+   • Cas douteux proposés à confirmer ; lignes sans écriture : écriture proposée
+     (règlement de facture, frais bancaires, tiers connu, compte d’attente 471).
+   • État de rapprochement à une date, export et impression.
+   ===================================================================== */
+const relevesOf = (co, k) => S.releves.filter(r=>r.companyId===co.id && (!k || r.jkey===k));
+const rpNorm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+const RP_STOP = new Set(['VIR','VIREMENT','DE','DU','LA','LE','LES','DES','PAR','POUR','SUR','AU','AUX','RECU','EMIS','SEPA','CB','CARTE','PAIEMENT','REGLEMENT','ENCAISSEMENT','FACT','FACTURE','REF','NO','NUM','ET','EN','A','OPERATION']);
+const rpTokens = s => rpNorm(s).split(' ').filter(t=>t.length >= 3 && !RP_STOP.has(t) || /^\d{3,}$/.test(t));
+function rpSim(a, b){ const A = new Set(rpTokens(a)), B = rpTokens(b); if (!A.size || !B.length) return 0; let n = 0; B.forEach(t=>{ if (A.has(t)) n++; }); return n / Math.min(A.size, new Set(B).size); }
+/* ---------- lecture du fichier ---------- */
+function rpDecode(buf){ try{ return new TextDecoder('utf-8', { fatal:true }).decode(buf); } catch(e){ return new TextDecoder('windows-1252').decode(buf); } }
+function rpCsv(text){
+  const first = text.split(/\r?\n/).slice(0,10).join('\n'), cnt = c => (first.match(new RegExp('\\' + c, 'g'))||[]).length;
+  const sep = [';', '\t', ','].sort((a,b)=>cnt(b)-cnt(a))[0];
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if (q){ if (ch === '"'){ if (text[i+1] === '"'){ cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"') q = true; else if (ch === sep){ row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r'){ if (ch === '\r' && text[i+1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length){ row.push(cell); rows.push(row); }
+  return rows.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c));
+}
+async function rpReadFile(file){
+  if (/\.(xlsx|xls|ods)$/i.test(file.name)){
+    await loadScript(CDN.xlsx);
+    const wb = XLSX.read(await file.arrayBuffer(), { type:'array', cellDates:true });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws, { header:1, raw:true, blankrows:false, defval:'' }).map(r=>r.map(c=>c instanceof Date ? c.toISOString().slice(0,10) : c));
+  }
+  return rpCsv(rpDecode(await file.arrayBuffer()));
+}
+function rpDate(v){
+  if (v === '' || v === null || v === undefined) return '';
+  if (typeof v === 'number' && v > 20000 && v < 80000){ const d = new Date(Date.UTC(1899, 11, 30) + v * 86400000); return d.toISOString().slice(0,10); }
+  const s = String(v).trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))){ const y = m[3].length === 2 ? '20' + m[3] : m[3]; if (+m[2] > 12) return ''; return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; }
+  return '';
+}
+function rpNum(v){
+  if (typeof v === 'number') return v;
+  let s = String(v||'').trim(); if (!s) return 0;
+  const neg = /^\(.*\)$/.test(s) || /^-|-$/.test(s) || /\bD(EBIT)?$/i.test(s);
+  s = s.replace(/[^\d,.\-]/g, '').replace(/-/g, '');
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g,'').replace(',', '.') : s.replace(/,/g,'');
+  else if (s.includes(',')) s = /,\d{1,2}$/.test(s) ? s.replace(',', '.') : s.replace(/,/g, '');
+  else if ((s.match(/\./g)||[]).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+  const n = parseFloat(s) || 0; return neg ? -n : n;
+}
+const RP_FIELDS = [['date','Date de l’opération'],['libelle','Libellé'],['debit','Débit (sorties)'],['credit','Crédit (entrées)'],['montant','Montant signé (si une seule colonne)'],['ref','Référence (facultatif)'],['solde','Solde (facultatif)']];
+function rpGuess(rows){
+  const hi = rows.slice(0,15).findIndex(r=>r.filter(c=>/date|libell|d[ée]bit|cr[ée]dit|montant|op[ée]ration/i.test(String(c))).length >= 2);
+  const head = hi >= 0 ? rows[hi].map(c=>String(c)) : [], find = re => head.findIndex(h=>re.test(h));
+  const dc = find(/date.*op|^date$|date/i), lc = find(/libell|d[ée]signation|description|motif|d[ée]tail/i);
+  const g = { header:hi, date:dc, libelle:lc >= 0 ? lc : head.findIndex((h,i)=>i !== dc && /op[ée]ration/i.test(h)), debit:find(/d[ée]bit|retrait|sortie/i),
+    credit:find(/cr[ée]dit|versement|entr[ée]e|d[ée]p[ôo]t/i), montant:find(/montant|amount/i), ref:find(/r[ée]f|n[°o]|ch[èe]que|pi[èe]ce/i), solde:find(/solde|balance/i) };
+  if (g.debit >= 0 || g.credit >= 0) g.montant = -1;
+  return g;
+}
+function rpParse(rows, map){
+  const out = [], start = map.header >= 0 ? map.header + 1 : 0, cell = (r, k) => map[k] >= 0 ? r[map[k]] : '';
+  rows.slice(start).forEach(r=>{
+    const date = rpDate(cell(r,'date')), lib = String(cell(r,'libelle')||'').trim();
+    let m = map.montant >= 0 ? rpNum(cell(r,'montant')) : round2(Math.abs(rpNum(cell(r,'credit'))) - Math.abs(rpNum(cell(r,'debit'))));
+    m = round2(m);
+    if (!date || !m || /^(ancien |nouveau )?solde|^total/i.test(lib)) return;
+    out.push({ id:uid(), date, libelle:lib.slice(0,140), ref:String(cell(r,'ref')||'').slice(0,40), montant:m, solde: map.solde >= 0 && cell(r,'solde') !== '' ? round2(rpNum(cell(r,'solde'))) : null, match:null });
+  });
+  return out;
+}
+/* ---------- écritures du journal de banque ---------- */
+function rpBookLines(co, k){
+  const out = [];
+  recordsOf(co).forEach(r=>{
+    if (r.kind === 'an') return;
+    if (isCancelled(r) || (r.kind === 'extourne' && S.records.some(x=>x.id === r.refId))) return;   // pièce annulée et son annulation se neutralisent
+    (r.groupes||[]).forEach((g, gi)=>g.lines.forEach((l, li)=>{
+      if (!isTresoLine(l, co, k)) return;
+      const m = round2((+l.debit||0) - (+l.credit||0)); if (!m) return;
+      out.push({ key:`${r.id}:${gi}:${li}`, recId:r.id, date:r.date, montant:m, piece:g.piece, libelle:[r.libelle||r.motif||l.libelle, r.tiers||r.beneficiaire, r.reference, r.numero, r.cheque?.numero].filter(Boolean).join(' ') });
+    }));
+  });
+  return out;
+}
+function rpMatchedKeys(co, k){ const s = new Set(); relevesOf(co, k).forEach(rv=>rv.lignes.forEach(l=>{ if (l.match) s.add(l.match.key); })); return s; }
+function rpCandidates(co, k, line, book, used){
+  return book.filter(b=>!used.has(b.key) && Math.abs(b.montant - line.montant) < 0.01 && Math.abs(daysBetween(b.date, line.date)) <= 15)
+    .map(b=>{ const d = Math.abs(daysBetween(b.date, line.date)), sim = rpSim(line.libelle + ' ' + line.ref, b.libelle); return { ...b, d, sim, score:Math.round(100 - d * 4 + sim * 40) }; })
+    .sort((a,b)=>b.score - a.score);
+}
+/* pointage automatique : renvoie le nombre de lignes pointées */
+function rpAutoMatch(co, k){
+  const book = rpBookLines(co, k), used = rpMatchedKeys(co, k); let n = 0; const touched = new Set();
+  for (let pass = 0; pass < 2; pass++){
+    relevesOf(co, k).forEach(rv=>rv.lignes.forEach(l=>{
+      if (l.match) return;
+      const c = rpCandidates(co, k, l, book, used); if (!c.length) return;
+      const best = c[0], second = c[1];
+      const sure = pass === 0 ? (best.d <= 3 && (!second || second.score < best.score - 10)) : (best.score >= 70 && (!second || second.score < best.score - 15));
+      if (!sure) return;
+      l.match = { key:best.key, recId:best.recId, auto:true, at:nowIso() }; used.add(best.key); touched.add(rv); n++;
+    }));
+  }
+  touched.forEach(rv=>Store.saveReleve(rv));
+  return n;
+}
+/* ---------- écriture proposée pour une ligne du relevé sans écriture ---------- */
+const RP_FRAIS = [[/agios|int[ée]r[êe]ts? d[ée]biteurs/i, '674', 'Agios et intérêts bancaires'], [/int[ée]r[êe]ts? cr[ée]diteurs|r[ée]mun[ée]ration du compte/i, '771', 'Intérêts reçus'],
+  [/frais|commission|tenue de compte|cotisation|abonnement|sms|carte|package|taf|tob|timbre/i, '631', 'Frais bancaires']];
+function rpProposal(co, line){
+  const L = rpNorm(line.libelle + ' ' + line.ref), sens = line.montant > 0 ? 'V' : 'A';
+  // facture ouverte du même montant
+  const invs = invoicesOf(co).filter(i=>TYPES[i.type]?.sens === sens && TYPES[i.type]?.suivi && !isCancelled(i));
+  const open = invs.map(i=>({ i, p:payInfo(i, co) })).filter(x=>x.p.reste > 0.5 && Math.abs(x.p.reste - Math.abs(line.montant)) < 1);
+  const named = open.filter(x=>(x.i.numero && L.includes(rpNorm(x.i.numero))) || rpSim(line.libelle, x.i.tiers) >= .5);
+  const pick = named.length === 1 ? named[0] : open.length === 1 ? open[0] : null;
+  if (pick) return { type:'facture', invoiceId:pick.i.id, compte:'', libelle:`${sens==='V'?'Encaissement':'Règlement'} fact. ${pick.i.numero} ${pick.i.tiers}`.slice(0,70), sur:named.length === 1 };
+  for (const [re, c, lib] of RP_FRAIS) if (re.test(line.libelle)) return { type:'compte', compte:c, libelle:`${lib} : ${line.libelle}`.slice(0,70), sur:true };
+  const t = S.tiers.filter(x=>x.companyId === co.id && x.nom && rpSim(line.libelle, x.nom) >= .5)[0];
+  if (t){ const role = t.role === 'fournisseur' || (t.role !== 'client' && line.montant < 0) ? 'fournisseur' : 'client'; return { type:'compte', compte:tiersAccountFor(t, role, co), tiersId:t.id, libelle:`${line.montant > 0 ? 'Reçu de' : 'Payé à'} ${t.nom}`.slice(0,70), sur:false }; }
+  const rule = (co.regles||[]).find(r=>r.sens === sens && String(r.mots||'').split(/[,;]/).map(x=>rpNorm(x)).filter(Boolean).some(m=>L.includes(m)));
+  if (rule) return { type:'compte', compte:rule.compte, libelle:`${rule.libelle} : ${line.libelle}`.slice(0,70), sur:false };
+  return { type:'compte', compte:'471', libelle:`À identifier : ${line.libelle}`.slice(0,70), sur:false };
+}
+async function rpCreate(co, k, rv, line, prop){
+  let rec;
+  if (prop.type === 'facture'){
+    const inv = S.records.find(r=>r.id === prop.invoiceId); if (!inv) throw new Error('Facture introuvable.');
+    rec = await payInvoice(inv, { journal:k, date:line.date, montant:Math.abs(line.montant), reference:('Relevé ' + (line.ref || line.libelle)).slice(0,60) });
+  } else {
+    const c = String(prop.compte||'').trim(); if (!validCompte(c)) throw new Error(`Compte « ${c} » invalide pour la ligne du ${frDate(line.date)}.`);
+    const dir = line.montant > 0 ? 'E' : 'S', m = Math.abs(line.montant);
+    rec = await commitOp(co, { kind:'od', nature:'banque', date:line.date, montant:m, libelle:prop.libelle, motif:prop.libelle, reference:line.ref || '', treso:k, dir,
+      groupes:[tresoGroup(co, k, dir, m, prop.libelle, [{ compte:c, libelle:prop.libelle, montant:m, ...(prop.tiersId ? { tiersId:prop.tiersId } : {}) }])] });
+  }
+  const gi = rec.groupes.findIndex(g=>g.lines.some(l=>isTresoLine(l, co, k))), li = gi >= 0 ? rec.groupes[gi].lines.findIndex(l=>isTresoLine(l, co, k)) : -1;
+  line.match = { key:`${rec.id}:${gi}:${li}`, recId:rec.id, auto:false, created:true, at:nowIso() };
+  await Store.saveReleve(rv);
+  return rec;
+}
+/* ---------- état de rapprochement ---------- */
+function rpEtat(co, k, date){
+  const J = co.journaux[k], ini = J.releveInitial || null;
+  const lines = relevesOf(co, k).flatMap(rv=>rv.lignes).filter(l=>l.date <= date);
+  const withSolde = lines.filter(l=>l.solde !== null && l.solde !== undefined).sort((a,b)=>a.date.localeCompare(b.date));
+  let banque = null, source = '';
+  if (ini && ini.date <= date){ banque = round2(+ini.montant + lines.filter(l=>l.date > ini.date).reduce((s,l)=>s + l.montant, 0)); source = `solde de départ du ${frDate(ini.date)} et lignes importées`; }
+  else if (withSolde.length){ banque = withSolde[withSolde.length-1].solde; source = 'colonne solde du relevé'; }
+  const used = rpMatchedKeys(co, k), book = rpBookLines(co, k).filter(b=>b.date <= date && !used.has(b.key) && (!ini || b.date > addDays(ini.date, -60)));
+  const relNon = lines.filter(l=>!l.match);
+  const compta = tresoSolde(co, k, date);
+  const bookD = book.filter(b=>b.montant > 0), bookC = book.filter(b=>b.montant < 0), relC = relNon.filter(l=>l.montant > 0), relD = relNon.filter(l=>l.montant < 0);
+  const sum = (a, f) => round2(a.reduce((s,x)=>s + f(x), 0));
+  const banqueAjuste = banque === null ? null : round2(banque + sum(bookD, x=>x.montant) + sum(bookC, x=>x.montant));
+  const comptaAjuste = round2(compta + sum(relC, x=>x.montant) + sum(relD, x=>x.montant));
+  return { date, banque, source, compta, bookD, bookC, relC, relD, banqueAjuste, comptaAjuste, ecart: banqueAjuste === null ? null : round2(banqueAjuste - comptaAjuste) };
+}
+function exportRappro(co, k, E){
+  const rows = [['Solde du relevé', '', '', csvN(E.banque ?? '')]];
+  E.bookD.forEach(b=>rows.push(['Encaissement comptabilisé non encore sur le relevé', frDate(b.date), csvQ(b.piece + ' ' + b.libelle), csvN(b.montant)]));
+  E.bookC.forEach(b=>rows.push(['Paiement comptabilisé non encore sur le relevé', frDate(b.date), csvQ(b.piece + ' ' + b.libelle), csvN(b.montant)]));
+  rows.push(['Solde du relevé rectifié', '', '', csvN(E.banqueAjuste ?? '')], ['Solde comptable', '', '', csvN(E.compta)]);
+  E.relC.forEach(l=>rows.push(['Crédit du relevé non comptabilisé', frDate(l.date), csvQ(l.libelle), csvN(l.montant)]));
+  E.relD.forEach(l=>rows.push(['Débit du relevé non comptabilisé', frDate(l.date), csvQ(l.libelle), csvN(l.montant)]));
+  rows.push(['Solde comptable rectifié', '', '', csvN(E.comptaAjuste)], ['Écart', '', '', csvN(E.ecart ?? '')]);
+  csv(`rapprochement_${slug(co.journaux[k].nom)}_${E.date}.csv`, ['Rubrique','Date','Libellé','Montant'], rows.map(r=>r.map(x=>typeof x === 'string' && !x.startsWith('"') ? csvQ(x) : x)));
+}
+/* ---------- import ---------- */
+function rpImportModal(file){
+  const co = company(), k = UI.sub.rappro_j;
+  rpReadFile(file).then(rows=>{
+    if (!rows.length) return toast('Fichier vide ou illisible.', true);
+    const J = co.journaux[k], saved = J.releveMap, g = saved && saved.nb === (rows[saved.header]||[]).length ? saved : rpGuess(rows);
+    const head = g.header >= 0 ? rows[g.header] : rows[0].map((_,i)=>'Colonne ' + (i+1)), ncol = Math.max(...rows.slice(0,30).map(r=>r.length));
+    const opts = sel => `<option value="-1">—</option>` + Array.from({length:ncol}, (_,i)=>`<option value="${i}" ${sel===i?'selected':''}>${esc(String(head[i] ?? ('Colonne ' + (i+1))).slice(0,30) || 'Colonne ' + (i+1))}</option>`).join('');
+    const prev = rows.slice(Math.max(g.header,0), Math.max(g.header,0) + 6);
+    modal(`Importer le relevé — ${esc(J.nom)}`, `<p class="muted" style="margin-top:0">${esc(file.name)} : ${rows.length} ligne(s). Vérifiez les colonnes ; ce choix est retenu pour les prochains relevés de cette banque.</p>
+      <div class="tablewrap" style="max-height:180px"><table><tbody>${prev.map(r=>`<tr>${Array.from({length:ncol},(_,i)=>`<td>${esc(String(r[i] ?? '').slice(0,24))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="grid g3" style="margin-top:10px"><label class="f"><span>Ligne des titres</span><input type="number" id="rpH" min="0" value="${g.header + 1}"></label>
+      ${RP_FIELDS.map(([f,l])=>`<label class="f"><span>${l}</span><select id="rp_${f}">${opts(g[f])}</select></label>`).join('')}</div>
+      ${J.releveInitial ? '' : `<label class="f"><span>Solde du relevé avant la première ligne (facultatif, pour l’état de rapprochement)</span><input type="number" id="rpIni" step="any"></label>`}`,
+      [{label:'Annuler'},{label:'Importer et rapprocher', run: async w=>{
+        const map = { header:(+val(w,'rpH') || 0) - 1 }; RP_FIELDS.forEach(([f])=>{ map[f] = +val(w,'rp_' + f); });
+        if (map.date < 0) throw new Error('Choisissez la colonne de la date.');
+        if (map.montant < 0 && map.debit < 0 && map.credit < 0) throw new Error('Choisissez la colonne du montant, ou celles du débit et du crédit.');
+        const lignes = rpParse(rows, map); if (!lignes.length) throw new Error('Aucune opération lisible avec ces colonnes : vérifiez la date et les montants.');
+        const seen = new Set(relevesOf(co, k).flatMap(rv=>rv.lignes).map(l=>`${l.date}|${l.montant}|${rpNorm(l.libelle)}`));
+        const neuves = lignes.filter(l=>{ const f = `${l.date}|${l.montant}|${rpNorm(l.libelle)}`; if (seen.has(f)) return false; seen.add(f); return true; });
+        J.releveMap = { ...map, nb:(rows[map.header]||[]).length };
+        const iniV = w.querySelector('#rpIni')?.value;
+        if (iniV !== undefined && iniV !== '' && neuves.length){ const d0 = neuves.map(l=>l.date).sort()[0]; J.releveInitial = { date:addDays(d0, -1), montant:round2(+iniV) }; }
+        await Store.saveCompany(co);
+        if (!neuves.length) throw new Error('Toutes ces opérations sont déjà importées.');
+        const u = currentUser(), rv = { id:uid(), companyId:co.id, jkey:k, nom:file.name.slice(0,80), importedAt:nowIso(), importedBy:u?.nom || u?.login || '', lignes:neuves };
+        S.releves.push(rv); await Store.saveReleve(rv);
+        const n = rpAutoMatch(co, k);
+        audit('import', `Relevé ${J.nom} importé : ${neuves.length} opération(s), ${n} rapprochée(s) automatiquement`, { companyId:co.id });
+        toast(`${neuves.length} opération(s) importée(s), ${n} rapprochée(s) automatiquement.${lignes.length > neuves.length ? ` ${lignes.length - neuves.length} doublon(s) ignoré(s).` : ''}`); render();
+      }}], { wide:true });
+  }).catch(e=>toast(e.message || 'Lecture du fichier impossible.', true));
+}
+function pgRappro(){
+  const co = company(), banks = journalsOf(co, ['banque','mobile']);
+  if (!banks.length) return pageHead('Rapprochement bancaire', '') + '<section class="card"><p>Aucun journal de banque actif : ajoutez-en un dans Paramètres › Journaux.</p></section>';
+  const k = banks.some(j=>j.id === UI.sub.rappro_j) ? UI.sub.rappro_j : (UI.sub.rappro_j = banks[0].id), J = co.journaux[k], ok = can('valider');
+  const book = rpBookLines(co, k), bookBy = Object.fromEntries(book.map(b=>[b.key, b])), used = rpMatchedKeys(co, k);
+  const all = relevesOf(co, k).flatMap(rv=>rv.lignes.map(l=>({ rv, l }))).sort((a,b)=>b.l.date.localeCompare(a.l.date));
+  const todo = all.filter(x=>!x.l.match), done = all.filter(x=>x.l.match);
+  const dmax = all.length ? all.map(x=>x.l.date).sort().pop() : today(), D = (UI.filters.rp && UI.filters.rp.date) || dmax, E = rpEtat(co, k, D);
+  const sel = `<select id="rpJ" style="width:auto">${banks.map(j=>`<option value="${esc(j.id)}" ${j.id===k?'selected':''}>${esc(j.code)} – ${esc(j.nom)}</option>`).join('')}</select>`;
+  const rowTodo = ({ rv, l }) => {
+    const c = rpCandidates(co, k, l, book, used).slice(0,3), p = c.length ? null : rpProposal(co, l), id = rv.id + '|' + l.id;
+    return `<tr><td>${frDate(l.date)}</td><td>${esc(l.libelle)}${l.ref ? `<br><small class="muted">${esc(l.ref)}</small>` : ''}</td><td class="n ${l.montant<0?'neg':''}">${fmt(l.montant)}</td><td>
+      ${c.length ? c.map(x=>`<div class="row" style="gap:6px;margin:2px 0"><span>${esc(x.piece)} du ${frDate(x.date)} · ${esc(x.libelle.slice(0,50))}</span>${ok?`<button class="btn small secondary" data-act="rp-match" data-id="${esc(id)}" data-k="${esc(x.key)}">Confirmer</button>`:''}</div>`).join('')
+        : ok ? `<div class="row" style="gap:6px"><label><input type="checkbox" class="rpSel" value="${esc(id)}" ${p.sur?'checked':''}></label>
+          ${p.type === 'facture' ? `<span>${esc(p.libelle)}</span><input type="hidden" class="rpAcc" data-id="${esc(id)}" value="">` : `<input class="rpAcc" data-id="${esc(id)}" value="${esc(p.compte)}" style="width:90px" title="Compte de contrepartie"><input class="rpLib" data-id="${esc(id)}" value="${esc(p.libelle)}" style="min-width:220px">`}</div>`
+        : '<span class="muted">Sans écriture</span>'}</td></tr>`;
+  };
+  const etat = E.banque === null ? `<p class="muted">Indiquez le solde du relevé pour obtenir l’état complet.</p>` : '';
+  const li = (lbl, arr, f) => arr.length ? `<tr><td colspan="2"><strong>${lbl}</strong></td><td></td></tr>` + arr.map(x=>`<tr><td>${frDate(x.date)}</td><td>${esc(f(x))}</td><td class="n">${fmt(x.montant)}</td></tr>`).join('') : '';
+  return pageHead('Rapprochement bancaire', 'Importez le relevé de la banque : Finarea pointe seul les opérations déjà comptabilisées et propose l’écriture des autres.') + `
+  <section class="card"><div class="row">${sel}<span class="spacer"></span>
+    ${ok ? `<label class="btn">Importer un relevé (Excel ou CSV)<input type="file" id="rpFile" accept=".csv,.txt,.xlsx,.xls,.ods" hidden></label><button class="btn secondary" data-act="rp-auto">Relancer le rapprochement automatique</button>` : ''}</div>
+    <div class="kpis" style="margin-top:10px">${kpi('Opérations importées', `${all.length}`, `${relevesOf(co,k).length} relevé(s)`)}${kpi('Rapprochées', `${done.length}`, '')}${kpi('À traiter', `${todo.length}`, '', '', todo.length?'hot':'')}${kpi('Écart de rapprochement', E.ecart === null ? '—' : fmt(E.ecart), `au ${frDate(D)}`, '', E.ecart ? 'hot' : '')}</div>
+  </section>
+  ${todo.length ? `<section class="card"><h2>À traiter (${todo.length})</h2><p class="lead">Avec des propositions : confirmez la bonne écriture. Sans écriture : cochez les lignes, ajustez le compte si besoin, puis créez les écritures. 471 = compte d’attente à régulariser.</p>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé du relevé</th><th class="n">Montant</th><th>Écriture</th></tr></thead><tbody>${todo.map(rowTodo).join('')}</tbody></table></div>
+    ${ok ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="rp-create">Créer les écritures cochées</button></div>` : ''}</section>` : ''}
+  <section class="card"><div class="row"><h2 style="margin:0">État de rapprochement</h2><span class="spacer"></span><label class="f" style="width:auto"><span>Au</span><input type="date" data-flt="rp.date" value="${esc(D)}"></label>
+    ${ok ? `<button class="btn secondary" data-act="rp-solde">Solde de départ du relevé</button>` : ''}<button class="btn secondary" data-act="rp-csv">Exporter</button><button class="btn secondary" data-act="print">Imprimer</button></div>
+    ${etat}<div class="tablewrap" style="margin-top:8px"><table><tbody>
+    <tr><td colspan="2"><strong>Solde du relevé bancaire</strong> <small class="muted">${esc(E.source)}</small></td><td class="n"><strong>${E.banque === null ? '—' : fmt(E.banque)}</strong></td></tr>
+    ${li('+ Encaissements comptabilisés, pas encore sur le relevé', E.bookD, x=>x.piece + ' ' + x.libelle)}${li('− Paiements comptabilisés, pas encore sur le relevé', E.bookC, x=>x.piece + ' ' + x.libelle)}
+    <tr><td colspan="2"><strong>Solde du relevé rectifié</strong></td><td class="n"><strong>${E.banqueAjuste === null ? '—' : fmt(E.banqueAjuste)}</strong></td></tr>
+    <tr><td colspan="2"><strong>Solde comptable (${esc(jCompte(co, k))})</strong></td><td class="n"><strong>${fmt(E.compta)}</strong></td></tr>
+    ${li('+ Crédits du relevé non comptabilisés', E.relC, x=>x.libelle)}${li('− Débits du relevé non comptabilisés', E.relD, x=>x.libelle)}
+    <tr><td colspan="2"><strong>Solde comptable rectifié</strong></td><td class="n"><strong>${fmt(E.comptaAjuste)}</strong></td></tr>
+    <tr><td colspan="2"><strong>Écart</strong></td><td class="n"><strong>${E.ecart === null ? '—' : fmt(E.ecart)}</strong></td></tr></tbody></table></div>
+    ${E.ecart ? `<div class="alert warn">L’écart doit être nul. Cherchez une opération oubliée, saisie deux fois ou avec un montant différent.</div>` : ''}</section>
+  ${relevesOf(co, k).length ? `<section class="card"><h2>Relevés importés</h2><div class="tablewrap"><table><thead><tr><th>Fichier</th><th>Importé le</th><th>Par</th><th class="n">Opérations</th><th class="n">Rapprochées</th><th></th></tr></thead><tbody>
+    ${relevesOf(co, k).slice().reverse().map(rv=>`<tr><td>${esc(rv.nom)}</td><td>${frDate(String(rv.importedAt).slice(0,10))}</td><td>${esc(rv.importedBy||'')}</td><td class="n">${rv.lignes.length}</td><td class="n">${rv.lignes.filter(l=>l.match).length}</td><td>${ok?`<button class="btn small secondary" data-act="rp-del" data-id="${esc(rv.id)}">Retirer</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+  ${done.length ? `<section class="card"><h2>Rapprochées (${done.length})</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé du relevé</th><th class="n">Montant</th><th>Pièce</th><th></th></tr></thead><tbody>
+    ${done.slice(0,200).map(({rv,l})=>{ const b = bookBy[l.match.key]; return `<tr><td>${frDate(l.date)}</td><td>${esc(l.libelle)}</td><td class="n">${fmt(l.montant)}</td><td>${b ? esc(b.piece) : '<span class="tag warn">pièce annulée</span>'} ${l.match.created ? '<small class="muted">créée</small>' : l.match.auto ? '<small class="muted">auto</small>' : ''}</td><td>${ok?`<button class="btn small secondary" data-act="rp-unmatch" data-id="${esc(rv.id+'|'+l.id)}">Dépointer</button>`:''}</td></tr>`; }).join('')}</tbody></table></div></section>` : ''}`;
+}
+function rpFind(id){ const [rid, lid] = String(id).split('|'), rv = S.releves.find(r=>r.id === rid); return rv ? { rv, l:rv.lignes.find(x=>x.id === lid) } : {}; }
+document.addEventListener('change', e=>{
+  if (e.target.id === 'rpFile' && e.target.files[0]){ rpImportModal(e.target.files[0]); e.target.value = ''; }
+  else if (e.target.id === 'rpJ'){ UI.sub.rappro_j = e.target.value; UI.filters.rp = {}; render(); }
+});
+async function rpAction(act, el){
+  const co = company(), k = UI.sub.rappro_j;
+  if (act === 'rp-auto'){ const n = rpAutoMatch(co, k); toast(n ? `${n} opération(s) rapprochée(s).` : 'Aucune nouvelle opération rapprochée automatiquement.'); render(); }
+  else if (act === 'rp-match'){ const { rv, l } = rpFind(el.dataset.id); if (!l) return; const b = rpBookLines(co, k).find(x=>x.key === el.dataset.k); if (!b || rpMatchedKeys(co, k).has(b.key)) return toast('Écriture déjà rapprochée.', true);
+    l.match = { key:b.key, recId:b.recId, auto:false, at:nowIso(), by:userLabel() }; await Store.saveReleve(rv); render(); }
+  else if (act === 'rp-del'){ const rv = S.releves.find(r=>r.id === el.dataset.id); if (!rv) return;
+    modal('Retirer ce relevé', `<p>Le relevé « ${esc(rv.nom)} » (${rv.lignes.length} opération(s)) sera retiré du rapprochement. Les écritures déjà créées restent dans la comptabilité.</p>`,
+      [{label:'Annuler'},{label:'Retirer le relevé', kind:'danger', run: async ()=>{ S.releves = S.releves.filter(r=>r.id !== rv.id); await Store.deleteReleve(rv.id); audit('suppression', `Relevé bancaire retiré : ${rv.nom}`, { companyId:co.id }); render(); }}]); }
+  else if (act === 'rp-unmatch'){ const { rv, l } = rpFind(el.dataset.id); if (!l) return; l.match = null; await Store.saveReleve(rv); render(); }
+  else if (act === 'rp-csv'){ if (!can('exporter')) throw new Error('Export non autorisé pour votre profil (droit « Exporter »).'); const D = (UI.filters.rp && UI.filters.rp.date) || relevesOf(co, k).flatMap(rv=>rv.lignes).map(l=>l.date).sort().pop() || today(); exportRappro(co, k, rpEtat(co, k, D)); }
+  else if (act === 'rp-solde'){ const J = co.journaux[k], ini = J.releveInitial || {};
+    modal('Solde de départ du relevé', `<p class="muted" style="margin-top:0">Solde affiché par la banque à une date, avant les opérations importées. Il sert à calculer le solde du relevé dans l’état de rapprochement.</p><div class="grid g2"><label class="f"><span>Date</span><input type="date" id="rsD" value="${esc(ini.date||'')}"></label><label class="f"><span>Solde (positif = en votre faveur)</span><input type="number" step="any" id="rsM" value="${ini.montant ?? ''}"></label></div>`,
+      [{label:'Annuler'},{label:'Enregistrer', run: async w=>{ const d = val(w,'rsD'), m = val(w,'rsM'); if (!d || m === '') throw new Error('Indiquez la date et le solde.'); J.releveInitial = { date:d, montant:round2(+m) }; await Store.saveCompany(co); render(); }}]); }
+  else if (act === 'rp-create'){
+    const ids = $$('.rpSel').filter(x=>x.checked).map(x=>x.value); if (!ids.length) return toast('Cochez au moins une ligne.', true);
+    const items = ids.map(id=>{ const { rv, l } = rpFind(id), p = rpProposal(co, l), acc = $(`.rpAcc[data-id="${CSS.escape(id)}"]`), lib = $(`.rpLib[data-id="${CSS.escape(id)}"]`);
+      if (p.type !== 'facture'){ if (acc && acc.value.trim() !== p.compte){ p.compte = acc.value.trim(); delete p.tiersId; } if (lib && lib.value.trim()) p.libelle = lib.value.trim().slice(0,70); }
+      return { rv, l, p }; });
+    modal('Créer les écritures', `<p>${items.length} écriture(s) seront validées dans le journal ${esc(co.journaux[k].code)}, à la date de chaque opération du relevé :</p><ul>${items.map(x=>`<li>${frDate(x.l.date)} · ${fmt(x.l.montant)} · ${x.p.type === 'facture' ? esc(x.p.libelle) : `compte ${esc(x.p.compte)} – ${esc(x.p.libelle)}`}</li>`).join('')}</ul>`,
+      [{label:'Annuler'},{label:'Valider les écritures', run: async ()=>{ let n = 0; for (const x of items){ if (x.l.match) continue; await rpCreate(co, k, x.rv, x.l, x.p); n++; } toast(`${n} écriture(s) créée(s) et rapprochée(s).`); render(); }}], { wide:true });
+  }
+}
+/* ---------- lettrage automatique des comptes clients et fournisseurs ---------- */
+function lettrage(co){
+  const map = {}, cnt = {}, code = n => { let s = ''; n++; while (n > 0){ const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+  invoicesOf(co).filter(i=>TYPES[i.type]?.suivi && !isCancelled(i)).sort((a,b)=>(a.validatedAt||'').localeCompare(b.validatedAt||'')).forEach(i=>{
+    const p = payInfo(i, co); if (p.reste > 0.5 || !(p.paye > 0)) return;
+    const acc = (i.groupes[0]?.lines.find(l=>l.tiersId !== undefined) || {}).compte || '';
+    const n = cnt[acc] = (cnt[acc] ?? -1) + 1, L = code(n);
+    map[i.id] = L; paymentsOf(i).forEach(r=>{ map[r.id] = L; });
+  });
+  return map;
+}
 function pgRapports(){
   const co = company(), sub = UI.sub.rapports || 'etats';
   const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
@@ -3830,10 +4122,10 @@ function pgRapports(){
   } else if (sub === 'grandlivre'){
     const comptes = [...new Set(lines.map(e=>e.l.compte))].sort();
     const cpt = f.compte && comptes.includes(f.compte) ? f.compte : comptes[0];
-    let s = 0; const rows = lines.filter(e=>e.l.compte===cpt);
+    let s = 0; const rows = lines.filter(e=>e.l.compte===cpt), tiersCpt = [co.comptes.client, co.comptes.fournisseur].some(x=>x && String(cpt).startsWith(x)), LT = tiersCpt ? lettrage(co) : {};
     body = period + `<section class="card"><div class="row"><h2 style="margin:0">Grand livre</h2><span class="spacer"></span><select data-flt="rap.compte" style="width:auto">${comptes.map(c=>`<option value="${esc(c)}" ${c===cpt?'selected':''}>${esc(c)} – ${esc(accountName({compte:c, libelle:(lines.find(e=>e.l.compte===c)||{l:{}}).l.libelle||''}, co))}</option>`).join('')}</select></div>
-      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
-      ${rows.map(({r,g,l})=>{ s += l.debit - l.credit; return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td><td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(s)} ${s>=0?'D':'C'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune écriture.</td></tr>'}
+      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th>${tiersCpt?'<th>Let.</th>':''}<th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
+      ${rows.map(({r,g,l})=>{ s += l.debit - l.credit; return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td>${tiersCpt?`<td>${esc(LT[r.id]||'')}</td>`:''}<td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(s)} ${s>=0?'D':'C'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune écriture.</td></tr>'}
       </tbody></table></div></section>`;
   } else if (sub === 'agee'){
     const block = sens => {
@@ -4872,7 +5164,7 @@ const RESET_PHRASE_FULL = 'RÉINITIALISER LE LOGICIEL';
 const RESET_GUARD = { fails:0, lockUntil:0 };
 const RESET_LABELS = { entreprises:'Fiche et paramètres de l’entreprise', compteurs:'Numérotations', logos:'Logo', tiers:'Clients et fournisseurs',
   pieces:'Pièces validées : factures, achats, écritures, journaux, caisse, banques, paie', drafts:'Brouillons et pièces en attente', salaries:'Salariés', paies:'Paies',
-  articles:'Articles', stockmv:'Mouvements de stock', inventaires:'Inventaires', vehicules:'Véhicules et motos', conducteurs:'Conducteurs', patients:'Dossiers patients', consultations:'Consultations', notifications:'Notifications internes', labo:'Examens de laboratoire', pharma:'Ordonnances et ventes de pharmacie', lots:'Lots de médicaments', prestations:'Prestations et facturation clinique',
+  articles:'Articles', stockmv:'Mouvements de stock', inventaires:'Inventaires', vehicules:'Véhicules et motos', conducteurs:'Conducteurs', patients:'Dossiers patients', consultations:'Consultations', notifications:'Notifications internes', labo:'Examens de laboratoire', pharma:'Ordonnances et ventes de pharmacie', lots:'Lots de médicaments', prestations:'Prestations et facturation clinique', releves:'Relevés bancaires',
   flotteops:'Carburant, entretien, dépenses et recettes de flotte', audit:'Événements du journal d’audit' };
 
 /* --- contrôle d’autorisation, appelé par TOUTES les fonctions sensibles --- */
@@ -4948,7 +5240,7 @@ async function wipeCompanies(cids, keepShell, what){
   }
   for (const [k, e] of [...Sync.pend]) if (e.cid && set.has(e.cid)) Sync.pend.delete(k); syncSave();
   // 3. mémoire
-  ['tiers','drafts','records','salaries','paies','articles','inventaires','stockmv','vehicules','conducteurs','flotteops','patients','consultations','notifications','labo','pharma','lots','prestations','audit'].forEach(k=>{ S[k] = S[k].filter(x=>!set.has(x.companyId)); });
+  ['tiers','drafts','records','salaries','paies','articles','inventaires','stockmv','vehicules','conducteurs','flotteops','patients','consultations','notifications','labo','pharma','lots','prestations','releves','audit'].forEach(k=>{ S[k] = S[k].filter(x=>!set.has(x.companyId)); });
   cids.forEach(cid=>{ delete S.counters[cid]; delete S.logos[cid]; delete Store.coSaved[cid]; });
   // 4. pièces justificatives stockées avec l’outil
   if (Store.assets && typeof Store.assets.delete === 'function') for (const id of assetIds){ try{ await Store.assets.delete(id); }catch(e){} }
@@ -8431,7 +8723,7 @@ async function exportBackupWith(pwd){
   const G = isAdminG(currentUser());
   const data = JSON.stringify({ app:'assistant-comptable-ohada', v:4, exporte:nowIso(), prefs:S.prefs, roles:S.roles, companies:S.companies.map(c=>{ const x = clone(c); delete x.cles; return x; }), users: G ? S.users.map(u=>{ const x = {...u}; ['pub','priv','hash','salt','kdf','iter'].forEach(k=>delete x[k]); return x; }) : [],
     drafts:S.drafts.map(storableDraft), records:S.records, tiers:S.tiers, audit:S.audit.filter(e=>e.companyId), counters:S.counters, logos:S.logos, salaries:S.salaries, paies:S.paies,
-    articles:S.articles, inventaires:S.inventaires, stockmv:S.stockmv, vehicules:S.vehicules, conducteurs:S.conducteurs, flotteops:S.flotteops, patients:S.patients, consultations:S.consultations, notifications:S.notifications, labo:S.labo, pharma:S.pharma, lots:S.lots, prestations:S.prestations, pieces:await collectPieces() }, null, 1);
+    articles:S.articles, inventaires:S.inventaires, stockmv:S.stockmv, vehicules:S.vehicules, conducteurs:S.conducteurs, flotteops:S.flotteops, patients:S.patients, consultations:S.consultations, notifications:S.notifications, labo:S.labo, pharma:S.pharma, lots:S.lots, prestations:S.prestations, releves:S.releves, pieces:await collectPieces() }, null, 1);
   const out = await sealBackup(data, pwd);
   const ok = await saveFile(`sauvegarde_compta_ohada_${today()}.json`, out, 'application/json');
   if (!ok){ toast('Sauvegarde non enregistrée (téléchargement refusé ou impossible).', true); return false; }
@@ -9578,6 +9870,7 @@ document.addEventListener('click', async e=>{
   case 'csv-etats': exportEtats(); break;
   case 'lock-period': lockModal(); break;
   case 'immo-add': immoAddModal(); break;
+  case 'rp-auto': case 'rp-del': case 'rp-match': case 'rp-unmatch': case 'rp-csv': case 'rp-solde': case 'rp-create': await rpAction(act, b); break;
   case 'immo-dot': { const co = company(), D = dotationsProposal(co); modal('Passer les dotations aux amortissements', `<p>Écriture de ${fmt(D.total)} ${esc(co.devise)} datée du ${frDate(D.date)} (comptes 6812 / 6813 au débit, 28 au crédit), pour ${D.rows.filter(x=>x.aPasser >= 1).length} immobilisation(s). Vérifiez les durées avant de valider.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postDotations(co); toast(`Dotations passées : pièce ${r.piece}.`); render(); }}]); break; }
   case 'prov-post': { const co = company(), ids = $$('.provSel').filter(x=>x.checked).map(x=>x.value); if (!ids.length){ toast('Cochez au moins une facture.', true); break; } modal('Passer les provisions', `<p>${ids.length} facture(s) cochée(s). Les dotations vont en 6594 / 491, les reprises en 491 / 7594.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postProvisions(co, ids); toast(`Provisions passées : pièce ${r.piece}.`); render(); }}]); break; }
   case 'close-ex': closeExerciseModal(); break;
@@ -9617,7 +9910,7 @@ document.addEventListener('click', async e=>{
       audit('parametres', `Suppression de l’entreprise ${c.nom}`, { companyId:'', module:'entreprises' });
       for (const coll of COLLS) Object.entries(RAW.docs[coll] || {}).forEach(([id, d])=>{ if ((d.companyId || id) === c.id) Store.delDoc(coll, id); });
       S.companies = S.companies.filter(x=>x.id!==c.id);
-      ['drafts','tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations'].forEach(k=>{ S[k] = S[k].filter(x=>x.companyId!==c.id); });
+      ['drafts','tiers','salaries','paies','articles','inventaires','vehicules','conducteurs','patients','consultations','notifications','labo','pharma','lots','prestations','releves'].forEach(k=>{ S[k] = S[k].filter(x=>x.companyId!==c.id); });
       delete S.keyring[c.id]; if (S.currentCompany===c.id) S.currentCompany = null; saveSession(); Store.saveMeta(); render(); }); break; }
 
   /* stock */
@@ -10339,7 +10632,7 @@ const MENU = [
   { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
   { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation'],['fne','FNE']] },
-  { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques']] },
+  { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques'],['rappro','Rapprochement bancaire']] },
   { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Immobilisations'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
   { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
