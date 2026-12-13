@@ -7684,7 +7684,7 @@ const HELP_GUIDES = [
   { id:'fact', t:'Factures, clients et fournisseurs', k:'facture facturation client fournisseur tiers paiement encaissement avoir annuler', items:[
     ['Créer et valider une facture', 'Menu Factures : renseignez le tiers, les lignes et la date, puis validez. Une facture validée est numérotée et scellée : elle ne se modifie plus.'],
     ['Enregistrer un paiement', 'Depuis la facture, utilisez « Encaisser » (ou « Payer » pour un fournisseur). Vous pouvez répartir le règlement sur plusieurs modes. Le montant ne peut pas dépasser le reste à payer.'],
-    ['Archives des factures', 'Le menu « Archives des factures » regroupe toutes les factures, avec recherche (numéro, tiers, montant, période), filtres (achat, vente, avoir, statut) et les actions Voir, Télécharger et Imprimer. Le fichier importé d’origine et le PDF des factures émises y sont conservés sur l’appareil ; faites des sauvegardes pour les conserver aussi hors de l’appareil.'],
+    ['Archives des factures', 'Le menu « Archives des factures » regroupe toutes les factures, avec recherche (numéro, tiers, montant, période), filtres (achat, vente, avoir, statut) et les actions Voir, Télécharger et Imprimer. Le fichier importé d’origine et le PDF des factures émises y sont conservés et accessibles depuis tous vos appareils ; faites aussi des sauvegardes régulières pour en garder une copie hors de FINAREA.'],
     ['Modèles de facture', 'En cliquant sur « Nouvelle facture client », choisissez le type puis un modèle. Vous pouvez changer de modèle pendant la saisie et afficher un aperçu. Paramètres > Documents : modèle par défaut, personnalisation, import et export de modèles. Un modèle ne change jamais les calculs ni la numérotation.'],
     ['Annuler une facture', 'L’annulation se fait par une écriture inverse (extourne) avec un motif. La pièce d’origine est conservée pour la traçabilité.'] ]},
   { id:'compta', t:'Comptabilité et journal', k:'journal écriture compte plan comptable syscohada ohada balance grand livre', items:[
@@ -7700,15 +7700,15 @@ const HELP_GUIDES = [
     ['Caisse clinique', 'Le caissier regroupe les prestations d’un patient en une facture, applique une remise justifiée, déduit une avance et encaisse en un ou plusieurs paiements. Un reçu PDF peut être téléchargé.'] ]},
   { id:'sec', t:'Utilisateurs, droits et sauvegarde', k:'utilisateur droit permission rôle sauvegarde export import backup sécurité', items:[
     ['Créer un utilisateur et lui donner un rôle', 'Menu Utilisateurs (administrateur) : créez le compte, choisissez le rôle et les entreprises accessibles. Chacun ne voit que ce que son rôle autorise.'],
-    ['Sauvegarder vos données', 'Exportez régulièrement une sauvegarde et conservez-la hors de l’appareil. FINAREA vous le rappelle à la connexion. Sans sauvegarde, une perte de l’appareil ou du navigateur peut entraîner une perte de données.'] ]}
+    ['Sauvegarder vos données', 'Vos données sont enregistrées sur le serveur FINAREA. Exportez quand même régulièrement une sauvegarde et conservez-la hors de FINAREA : elle vous protège en cas d’erreur de saisie, de suppression ou de problème d’accès. FINAREA vous le rappelle à la connexion.'] ]}
 ];
 const HELP_FAQ = [
-  ['Pourquoi mes données ne s’affichent-elles pas sur un autre appareil ?', 'Elles sont enregistrées dans le navigateur de l’appareil utilisé. Utilisez le transfert d’espace (« Transférer vers un autre appareil » puis « Récupérer mon espace »).'],
+  ['Pourquoi mes données ne s’affichent-elles pas sur un autre appareil ?', 'Vos données sont enregistrées sur le serveur FINAREA : connectez-vous sur l’autre appareil avec le même identifiant et le même mot de passe, à la même adresse. Si elles n’apparaissent toujours pas, vérifiez la connexion Internet, puis vérifiez que vous êtes dans la bonne entreprise et que votre rôle donne accès à ces menus. Sinon, contactez le support.'],
   ['Mon compte est créé mais je ne peux pas me connecter.', 'Votre compte attend l’activation par un administrateur. Contactez-le pour qu’il l’active et vous donne accès à une entreprise.'],
   ['Pourquoi ne puis-je pas modifier une facture validée ?', 'Pour garantir la fiabilité de la comptabilité, une pièce validée est scellée. Corrigez-la en l’annulant (écriture inverse) puis en saisissant une nouvelle pièce.'],
   ['Un paiement est refusé : que faire ?', 'Vérifiez que le montant ne dépasse pas le reste à payer, que le mode est choisi et, pour le mobile money, que l’opérateur est indiqué.'],
   ['Je ne vois pas certains menus.', 'Les menus dépendent de votre rôle et des modules activés pour l’entreprise. Demandez à un administrateur d’ajuster vos droits.'],
-  ['Comment éviter de perdre mes données ?', 'Faites des sauvegardes régulières et gardez-en une copie hors de l’appareil (clé USB, autre stockage de votre choix).'],
+  ['Comment éviter de perdre mes données ?', 'Vos données sont enregistrées sur le serveur FINAREA. Faites aussi des sauvegardes régulières et gardez-en une copie hors de FINAREA (clé USB, autre stockage de votre choix).'],
   ['La proposition automatique de compte est-elle toujours exacte ?', 'Non. C’est une aide à la saisie : le compte et le traitement fiscal doivent être vérifiés par l’utilisateur ou par son comptable.']
 ];
 /* Identité de l’éditeur : à renseigner uniquement avec les informations fournies par l’éditeur. Un champ vide n’est pas affiché. */
