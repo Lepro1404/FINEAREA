@@ -766,11 +766,11 @@ async function checkPassword(u, pwd){
   if (u.kdf === 'pbkdf2-sha256') return safeEq(await pbkdf2Hex(pwd, u.salt, u.iter || PWD_ITER), u.hash);
   return safeEq(hashPwd(u.salt, pwd), u.hash);
 }
-const PWD_HINT = '12 caractères minimum, avec au moins 3 types parmi : minuscules, majuscules, chiffres, symboles.';
+const PWD_HINT = '8 caractères minimum, avec au moins 3 types parmi : minuscules, majuscules, chiffres, symboles.';
 const COMMON_PWD = ['password','motdepasse','azerty','qwerty','123456','bienvenue','soleil','comptab','abidjan','entreprise','admin','ohada','bonjour'];
 function pwdProblem(pwd, login){
   pwd = String(pwd || '');
-  if (pwd.length < 12) return 'Mot de passe : 12 caractères minimum.';
+  if (pwd.length < 8) return 'Mot de passe : 8 caractères minimum.';
   if ([/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r=>r.test(pwd)).length < 3) return 'Mot de passe : mélangez au moins 3 types de caractères parmi minuscules, majuscules, chiffres et symboles.';
   const n = norm(pwd).replace(/ /g,''), l = norm(login||'').replace(/ /g,'');
   if (l.length >= 3 && n.includes(l)) return 'Le mot de passe ne doit pas contenir l’identifiant.';
@@ -3960,7 +3960,7 @@ function faResetPage(){
       <label class="f"><span>Nouveau mot de passe</span>${faPwField('rsPwd', 'new-password')}</label>
       <label class="f"><span>Confirmation du mot de passe</span><input id="rsPwd2" type="password" autocomplete="new-password"><small class="fa-hint" id="rsPwd2H"></small></label>
       <div class="fa-meter" aria-hidden="true"><i id="rsMeter"></i></div>
-      <ul class="fa-rules" id="rsRules"><li data-r="len">12 caractères minimum</li><li data-r="mix">3 types : minuscules, majuscules, chiffres, symboles</li><li data-r="common">Ni mot courant ni suite (1234, aaaa)</li></ul>
+      <ul class="fa-rules" id="rsRules"><li data-r="len">8 caractères minimum</li><li data-r="mix">3 types : minuscules, majuscules, chiffres, symboles</li><li data-r="common">Ni mot courant ni suite (1234, aaaa)</li></ul>
       <div id="rsErr" aria-live="assertive"></div>
       <button type="button" class="btn" data-act="fa-reset">Enregistrer le nouveau mot de passe</button>
     </form>
@@ -4084,7 +4084,7 @@ function faForgotSubmit(){
 /* ---------- création de compte ---------- */
 function faPwdRules(pwd, login){
   pwd = String(pwd || ''); const n = norm(pwd).replace(/ /g,''), l = norm(login || '').replace(/ /g,'');
-  return { len: pwd.length >= 12, mix: [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r=>r.test(pwd)).length >= 3,
+  return { len: pwd.length >= 8, mix: [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r=>r.test(pwd)).length >= 3,
     login: !!pwd && !(l.length >= 3 && n.includes(l)),
     common: !!pwd && !(pwd.length < 16 && COMMON_PWD.some(w=>n.includes(w))) && !/(.)\1{3,}/.test(pwd) && !/(0123|1234|2345|3456|4567|5678|6789|abcd)/i.test(pwd) };
 }
@@ -4107,7 +4107,7 @@ function faSignupPage(){
       <div class="fa-g2"><label class="f"><span>Mot de passe</span>${faPwField('sgPwd', 'new-password')}</label>
         <label class="f"><span>Confirmation du mot de passe</span><input id="sgPwd2" type="password" autocomplete="new-password"><small class="fa-hint" id="sgPwd2H"></small></label></div>
       <div class="fa-meter" aria-hidden="true"><i id="sgMeter"></i></div>
-      <ul class="fa-rules" id="sgRules"><li data-r="len">12 caractères minimum</li><li data-r="mix">3 types : minuscules, majuscules, chiffres, symboles</li><li data-r="login">Ne contient pas l’identifiant</li><li data-r="common">Ni mot courant ni suite (1234, aaaa)</li></ul>
+      <ul class="fa-rules" id="sgRules"><li data-r="len">8 caractères minimum</li><li data-r="mix">3 types : minuscules, majuscules, chiffres, symboles</li><li data-r="login">Ne contient pas l’identifiant</li><li data-r="common">Ni mot courant ni suite (1234, aaaa)</li></ul>
       <h2 class="fa-h2"><b>2</b>Informations sur l’entreprise</h2>
       <label class="f"><span>Nom de l’entreprise</span><input id="sgCo" autocomplete="organization" maxlength="80"></label>
       <div class="fa-g2"><label class="f"><span>Type d’activité</span><select id="sgAct"><option value="">Choisir…</option>${FA_ACTIVITES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
