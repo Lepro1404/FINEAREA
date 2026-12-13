@@ -2751,7 +2751,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {g:'Rapports et analyses'},
   {r:'rapports', t:'Rapports', i:'chart', p:'rapports'},
   {r:'controles', t:'Contrôles comptables', i:'shield', p:'compta'},
-  {r:'immos', t:'Immobilisations et provisions', i:'list', p:'compta'},
+  {r:'immos', t:'Écritures d’inventaire', i:'list', p:'compta'},
   {r:'rappro', t:'Rapprochement bancaire', i:'cash', p:'compta'},
   {r:'paie_etats', t:'États de paie', i:'list', p:'paie_voir'},
   {r:'stock_rapports', t:'Rapports de stock', i:'book', p:'stock_voir'},
@@ -3787,6 +3787,56 @@ document.addEventListener('change', async e=>{
   else { co.provisions.taux_par = co.provisions.taux_par || {}; co.provisions.taux_par[f] = Math.min(100, Math.max(0, +el.value || 0)); }
   await Store.saveCompany(co); render();
 });
+/* ---------- variation des stocks (écriture d’inventaire) ----------
+   Valeur d’inventaire par compte 31 à 37 : calculée depuis le module Stock (coût moyen pondéré à la date),
+   modifiable ; l’écriture porte le compte de stock à cette valeur (contrepartie 603x ou 73x). */
+const STOCK_CPTS = [['31','Marchandises','6031'],['32','Matières premières et fournitures liées','6032'],['33','Autres approvisionnements','6033'],
+  ['34','Produits en cours','734'],['35','Services en cours','735'],['36','Produits finis','736'],['37','Produits intermédiaires et résiduels','737']];
+function stockValueAt(co, date){
+  const list = mvsOf(co).filter(m=>m.date && m.date <= date).sort((a,b)=>(a.date||'').localeCompare(b.date||'') || (a.ts||'').localeCompare(b.ts||'') || (a.n||0)-(b.n||0));
+  const q = {}, c = {};
+  list.forEach(m=>{ const before = q[m.articleId] || 0; q[m.articleId] = round2(before + m.qte);
+    if (m.qte > 0 && m.prixU > 0 && !['TRS','ANN','RET'].includes(m.type)){ const b = Math.max(0, before), cc = c[m.articleId] || 0; c[m.articleId] = b + m.qte > 0 ? (b*cc + m.qte*m.prixU) / (b + m.qte) : m.prixU; } });
+  const map = (co.stock && co.stock.comptesCat) || {}, out = {};
+  articlesOf(co).forEach(a=>{ const qq = Math.max(0, q[a.id] || 0); if (!qq) return; const v = qq * (c[a.id] || +a.prixAchat || 0); const k = map[a.categorie || 'Général'] || '31'; out[k] = round2((out[k] || 0) + v); });
+  return out;
+}
+function stockBookAt(co, date, pfx){ let s = 0; recordsOf(co).forEach(r=>{ if (r.date > date) return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (String(l.compte).startsWith(pfx) && !String(l.compte).startsWith('39')) s += (+l.debit||0) - (+l.credit||0); })); }); return round2(s); }
+function stockProposal(co, date, saisi){
+  const calc = stockValueAt(co, date), hasMv = mvsOf(co).some(m=>m.date <= date);
+  return STOCK_CPTS.map(([c, lib, contre])=>{
+    const livre = stockBookAt(co, date, c), inv = saisi && saisi[c] !== undefined && saisi[c] !== '' ? round2(+saisi[c]) : (hasMv ? (calc[c] || 0) : livre);
+    return { c, lib, contre, livre, calc:calc[c] || 0, inv, variation:round2(inv - livre) };
+  }).filter(x=>x.livre || x.calc || x.inv || (saisi && saisi[x.c] !== undefined));
+}
+async function postStock(co, date, rows){
+  if (!can('valider')) throw new Error('Vous n’avez pas le droit de valider des écritures.');
+  const lines = [], lib = `Variation de stock – inventaire du ${frDate(date)}`;
+  rows.filter(x=>Math.abs(x.variation) >= 1).forEach(x=>{
+    const v = Math.abs(x.variation), up = x.variation > 0;
+    lines.push({ compte:x.c, libelle:lib, debit:up ? v : 0, credit:up ? 0 : v }, { compte:x.contre, libelle:lib, debit:up ? 0 : v, credit:up ? v : 0 });
+  });
+  if (!lines.length) throw new Error('Les stocks en comptabilité sont déjà à la valeur de l’inventaire.');
+  const tot = round2(lines.reduce((s,l)=>s + l.debit, 0));
+  return commitOp(co, { kind:'od', nature:'stock', date, montant:tot, libelle:lib, meta:{ stockInv:Object.fromEntries(rows.map(x=>[x.c, x.inv])) },
+    groupes:[{ jkey:'od', journal:co.journaux.od.nom, code:co.journaux.od.code, lines }] });
+}
+function stockCard(co){
+  const ok = can('valider'), date = UI.filters.stkInv?.date || (today() < co.exFin ? today() : co.exFin), saisi = UI.filters.stkInv?.v || {};
+  const rows = stockProposal(co, date, saisi), hasMv = mvsOf(co).length > 0;
+  const cats = [...new Set(articlesOf(co).map(a=>a.categorie || 'Général'))], map = (co.stock && co.stock.comptesCat) || {};
+  return `<section class="card"><div class="row"><h2 style="margin:0">Variation des stocks</h2><span class="spacer"></span><label class="f" style="width:auto"><span>Inventaire au</span><input type="date" data-flt="stkInv.date" value="${esc(date)}"></label></div>
+    <p class="lead">${hasMv ? 'Valeurs calculées depuis le module Stock (coût moyen pondéré). Faites d’abord l’inventaire physique (Stock › Inventaires) pour corriger les quantités.' : 'Le module Stock n’est pas utilisé : indiquez la valeur de votre inventaire physique, compte par compte.'} L’écriture ajuste chaque compte de stock à la valeur d’inventaire (contrepartie 603x pour les achats, 73x pour la production).</p>
+    ${cats.length > 1 || cats.some(x=>map[x]) ? `<div class="row" style="flex-wrap:wrap;gap:8px">${cats.map(ct=>`<label class="f" style="width:auto"><span>${esc(ct)}</span><select data-stkcat="${esc(ct)}" ${ok?'':'disabled'}>${STOCK_CPTS.map(([c,l])=>`<option value="${c}" ${(map[ct]||'31')===c?'selected':''}>${c} ${esc(l)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
+    <div class="tablewrap"><table><thead><tr><th>Compte</th><th class="n">En comptabilité</th>${hasMv?'<th class="n">Module Stock</th>':''}<th class="n">Valeur d’inventaire</th><th class="n">Écriture</th></tr></thead><tbody>
+    ${(rows.length ? rows : STOCK_CPTS.slice(0,1).map(([c,lib,contre])=>({c,lib,contre,livre:0,calc:0,inv:0,variation:0}))).map(x=>`<tr><td>${x.c} ${esc(x.lib)}</td><td class="n">${fmt(x.livre)}</td>${hasMv?`<td class="n">${fmt(x.calc)}</td>`:''}
+      <td class="n">${ok ? `<input type="number" step="any" min="0" data-flt="stkInv.v.${x.c}" value="${x.inv}" style="width:130px">` : fmt(x.inv)}</td><td class="n">${x.variation ? (x.variation > 0 ? 'Hausse ' : 'Baisse ') + fmt(Math.abs(x.variation)) : ''}</td></tr>`).join('')}</tbody></table></div>
+    ${ok ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="stk-post" ${rows.some(x=>Math.abs(x.variation) >= 1) ? '' : 'disabled'}>Passer la variation de stock au ${frDate(date)}</button></div>` : ''}</section>`;
+}
+document.addEventListener('change', async e=>{
+  const el = e.target.closest('[data-stkcat]'); if (!el) return; const co = company(); if (!co || !can('valider')) return;
+  co.stock = co.stock || {}; co.stock.comptesCat = { ...(co.stock.comptesCat||{}), [el.dataset.stkcat]:el.value }; await Store.saveCompany(co); render();
+});
 function pgImmos(){
   const co = company(), D = dotationsProposal(co), PR = provisionsProposal(co), ok = can('valider'), C = co.provisions || {};
   const inp = (x, f, type, v, w) => ok ? `<input type="${type}" data-immo="${esc(x.key)}" data-f="${f}" value="${esc(v)}" style="width:${w}">` : esc(v);
@@ -3799,7 +3849,7 @@ function pgImmos(){
     ${PR.map(x=>`<tr><td>${x.montant >= 1 ? `<input type="checkbox" class="provSel" value="${esc(x.inv.id)}" checked>` : ''}</td><td>${esc(x.inv.tiers||'')}</td><td>${esc(x.inv.numero||x.inv.piece)}</td><td class="n">${x.retard||''}</td><td class="n">${x.base ? fmt(x.base) : 'payée'}</td>
       <td class="n">${x.reprise && !x.base ? '' : ok ? `<input type="number" min="0" max="100" data-prov="${esc(x.inv.id)}" value="${x.pct}" style="width:64px"> %` : x.pct + ' %'}</td><td class="n">${fmt(x.exist)}</td>
       <td class="n">${x.montant >= 1 ? (x.reprise ? 'Reprise ' : 'Dotation ') + fmt(x.montant) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucune créance client en retard.</p>';
-  return pageHead('Immobilisations et provisions', 'Registre des immobilisations, amortissements et provisions calculés seuls à partir des écritures validées.') + `
+  return pageHead('Écritures d’inventaire', 'Amortissements, provisions et stocks calculés seuls à partir des écritures validées. Chaque écriture est passée après votre contrôle.') + `
   <section class="card"><div class="row"><h2 style="margin:0">Registre des immobilisations</h2><span class="spacer"></span>${ok?'<button class="btn secondary" data-act="immo-add">Ajouter une immobilisation existante</button>':''}</div>
     <p class="lead">Amortissement linéaire au prorata du temps. Les durées sont proposées selon l’usage ; ajustez-les à votre politique d’amortissement validée par votre expert-comptable. Les terrains, le fonds commercial et les avances ne s’amortissent pas (durée 0).</p>
     ${reg}
@@ -3810,7 +3860,7 @@ function pgImmos(){
     <p class="lead">Les factures clients impayées depuis plus de ${ok ? `<input type="number" min="1" data-prov="jours" value="${+C.jours||180}" style="width:70px">` : (+C.jours||180)} jours sont provisionnées à ${ok ? `<input type="number" min="0" max="100" data-prov="taux" value="${C.taux ?? 50}" style="width:64px">` : (C.taux ?? 50)} % du montant hors taxes restant dû. Une facture payée ou annulée fait l’objet d’une reprise. Adaptez le taux de chaque client selon le risque réel.</p>
     ${prov}
     ${ok && PR.some(x=>x.montant >= 1) ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="prov-post">Passer les provisions cochées</button></div>` : ''}
-  </section>`;
+  </section>` + stockCard(co);
 }
 /* =====================================================================
    RAPPROCHEMENT BANCAIRE ET LETTRAGE
@@ -5820,8 +5870,9 @@ function runControls(co){
   add('Comptes', 'danger', cp.slice(0,30), 'Tous les comptes utilisés sont valides.');
   if (today() >= addDays(co.exFin, -31)){
     const D = dotationsProposal(co), inv = [];
-    if (D.total >= 1) inv.push(`Dotations aux amortissements à passer : ${fmt(D.total)} ${co.devise} (Comptabilité > Immobilisations).`);
-    const pv = provisionsProposal(co).filter(x=>x.montant >= 1); if (pv.length) inv.push(`${pv.length} provision(s) ou reprise(s) sur créances clients à examiner (Comptabilité > Immobilisations).`);
+    if (D.total >= 1) inv.push(`Dotations aux amortissements à passer : ${fmt(D.total)} ${co.devise} (Comptabilité › Inventaire).`);
+    if (mvsOf(co).length){ const sd = today() < co.exFin ? today() : co.exFin, sv = stockProposal(co, sd).filter(x=>Math.abs(x.variation) >= 1); if (sv.length) inv.push(`Stocks : la valeur en comptabilité diffère de l’inventaire du module Stock (${sv.map(x=>x.c).join(', ')}) : passez la variation de stock (Comptabilité › Inventaire).`); }
+    const pv = provisionsProposal(co).filter(x=>x.montant >= 1); if (pv.length) inv.push(`${pv.length} provision(s) ou reprise(s) sur créances clients à examiner (Comptabilité › Inventaire).`);
     add('Écritures d’inventaire', 'warn', inv, 'Amortissements et provisions à jour pour la fin d’exercice.');
   }
   const hp = new Set(); recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (validCompte(l.compte) && !planStrict(l.compte)) hp.add(String(l.compte)); })));
@@ -9870,6 +9921,9 @@ document.addEventListener('click', async e=>{
   case 'csv-etats': exportEtats(); break;
   case 'lock-period': lockModal(); break;
   case 'immo-add': immoAddModal(); break;
+  case 'stk-post': { const co = company(), date = UI.filters.stkInv?.date || (today() < co.exFin ? today() : co.exFin), rows = stockProposal(co, date, UI.filters.stkInv?.v || {}).filter(x=>Math.abs(x.variation) >= 1);
+    modal('Passer la variation de stock', `<p>Inventaire au ${frDate(date)} :</p><ul>${rows.map(x=>`<li>${x.c} ${esc(x.lib)} : ${fmt(x.livre)} → ${fmt(x.inv)} (${x.variation > 0 ? 'hausse' : 'baisse'} de ${fmt(Math.abs(x.variation))}, contrepartie ${x.contre})</li>`).join('')}</ul><p class="muted">Confirmez que ces valeurs viennent d’un inventaire physique.</p>`,
+      [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postStock(co, date, rows); UI.filters.stkInv = {}; toast(`Variation de stock passée : pièce ${r.piece}.`); render(); }}]); break; }
   case 'rp-auto': case 'rp-del': case 'rp-match': case 'rp-unmatch': case 'rp-csv': case 'rp-solde': case 'rp-create': await rpAction(act, b); break;
   case 'immo-dot': { const co = company(), D = dotationsProposal(co); modal('Passer les dotations aux amortissements', `<p>Écriture de ${fmt(D.total)} ${esc(co.devise)} datée du ${frDate(D.date)} (comptes 6812 / 6813 au débit, 28 au crédit), pour ${D.rows.filter(x=>x.aPasser >= 1).length} immobilisation(s). Vérifiez les durées avant de valider.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postDotations(co); toast(`Dotations passées : pièce ${r.piece}.`); render(); }}]); break; }
   case 'prov-post': { const co = company(), ids = $$('.provSel').filter(x=>x.checked).map(x=>x.value); if (!ids.length){ toast('Cochez au moins une facture.', true); break; } modal('Passer les provisions', `<p>${ids.length} facture(s) cochée(s). Les dotations vont en 6594 / 491, les reprises en 491 / 7594.</p>`, [{label:'Annuler'},{label:'Valider l’écriture', run: async ()=>{ const r = await postProvisions(co, ids); toast(`Provisions passées : pièce ${r.piece}.`); render(); }}]); break; }
@@ -10633,7 +10687,7 @@ const MENU = [
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
   { t:'Factures', i:'upload', rs:[['factures','Saisie'],['gestion','Suivi'],['archives','Archives'],['compta','Comptabilisation'],['fne','FNE']] },
   { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques'],['rappro','Rapprochement bancaire']] },
-  { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Immobilisations'],['controles','Contrôles']] },
+  { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Inventaire'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
   { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
   { t:'Flotte', i:'truck', rs:[['flotte','Vue d’ensemble'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Carburant, entretien…'],['flotte_rapports','Rentabilité']] },
@@ -10954,7 +11008,7 @@ function onField(e){
   }
   if (el.dataset.perm){ if (!isAdminG(currentUser())) return; const [role, k] = el.dataset.perm.split('.'); S.roles[role][k] = el.checked; Store.saveMeta(); audit('securite', `Droit « ${PERMS.find(p=>p[0]===k)[1]} » ${el.checked?'accordé au':'retiré du'} profil ${ROLE_NAMES[role]}`); flashSaved(); return; }
   if (el.dataset.flt){
-    const [grp, k] = el.dataset.flt.split('.'); (UI.filters[grp] = UI.filters[grp] || {})[k] = el.value;
+    const fp = el.dataset.flt.split('.'); let fo = UI.filters; for (let i = 0; i < fp.length - 1; i++) fo = fo[fp[i]] = fo[fp[i]] || {}; fo[fp[fp.length-1]] = el.value;
     if (live && el.tagName==='SELECT') return;
     const sel = `[data-flt="${el.dataset.flt}"]`, pos = el.selectionStart;
     render(); const n = $(sel); if (n && live){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(x){} }
