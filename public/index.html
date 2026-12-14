@@ -13040,7 +13040,7 @@ function msgOn(cid){
 }
 function msgReset(){
   MSG.urls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch(e){} });
-  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set() });
+  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null });
 }
 /* appelée à chaque affichage : choisit l’entreprise suivie par la synchronisation */
 function msgSyncCo(){
@@ -13153,7 +13153,7 @@ const msgVisible = () => UI.route === 'messagerie' && !document.hidden && (!docu
 /* son, notification du navigateur et petit message à l’écran */
 function msgAlert(list){
   const all = list.filter(m=>msgMine(m.conv)), mine = all.filter(m=>!(m.conv === MSG.open && msgVisible()));
-  if (!mine.length){ if (all.length) msgBeep(true); return; }   // conversation ouverte à l’écran : son discret
+  if (!mine.length){ if (all.length) msgBeep(); return; }   // conversation ouverte à l’écran : le son joue aussi, sans petit message
   msgBeep();
   const last = mine[mine.length - 1], who = msgName(last.sender), where = msgDeptOf(last.conv) ? ` (${msgDeptName(msgDeptOf(last.conv))})` : '';
   try{
@@ -13171,8 +13171,45 @@ function msgAlert(list){
 /* son des messages : réglable sur chaque appareil (bouton cloche de la messagerie) */
 const MSG_SOUND_KEY = 'fn_msg_son';
 function msgSoundOn(){ try{ return localStorage.getItem(MSG_SOUND_KEY) !== 'off'; }catch(e){ return true; } }
+/* Le son passe par un petit fichier audio fabriqué ici (pas de téléchargement) : sur iPhone,
+   ce type de son est joué même quand le bouton latéral est en mode silencieux, contrairement
+   aux sons synthétisés. Il doit être « ouvert » une première fois pendant un toucher. */
+const MsgSnd = { el:{}, ok:{} };
+function msgWavUrl(soft){
+  const rate = 22050, notes = soft ? [[1047, 0, 0.35]] : [[784, 0, 0.6], [1047, 0.14, 0.6], [1319, 0.28, 0.55]], len = Math.round(rate * (soft ? 0.4 : 0.7));
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i)=>v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++){
+    const t = i / rate; let x = 0;
+    notes.forEach(([f, t0, a])=>{ const d = t - t0; if (d >= 0 && d < 0.4) x += a * Math.sin(2 * Math.PI * f * d) * Math.min(1, d / 0.01) * Math.exp(-d * 9); });
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32000, true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type:'audio/wav' }));
+}
+function msgSndEl(soft){
+  const k = soft ? 's' : 'f'; if (MsgSnd.el[k]) return MsgSnd.el[k];
+  try{ const a = new Audio(msgWavUrl(soft)); a.preload = 'auto'; a.setAttribute('playsinline', ''); return MsgSnd.el[k] = a; }catch(e){ return null; }
+}
+function msgSndUnlock(){
+  if (!MSG.co) return;
+  ['f'].forEach(k=>{
+    if (MsgSnd.ok[k]) return; const a = msgSndEl(k === 's'); if (!a) return; MsgSnd.ok[k] = 'wait';
+    try{ a.muted = true; const p = a.play();
+      const done = good => { try{ a.pause(); a.currentTime = 0; }catch(e){} a.muted = false; MsgSnd.ok[k] = good; };
+      if (p && p.then) p.then(()=>done(true), ()=>done(false)); else done(true);
+    }catch(e){ a.muted = false; MsgSnd.ok[k] = false; }
+  });
+}
+['touchend', 'click', 'keydown'].forEach(t=>document.addEventListener(t, msgSndUnlock, { passive:true, capture:true }));
 function msgBeep(soft, force){
   if (!force && !msgSoundOn()) return;
+  MSG.beepAt = Date.now();
+  const a = msgSndEl(soft);
+  if (a){ try{ a.muted = false; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(()=>{ MsgSnd.ok[soft ? 's' : 'f'] = false; msgBeepSynth(soft); }); return; }catch(e){} }
+  msgBeepSynth(soft);
+}
+function msgBeepSynth(soft){
   const ctx = cliAudio(); if (!ctx) return;
   const notes = soft ? [[1047, 0, 0.18]] : [[784, 0, 0.5], [1047, 0.14, 0.5], [1319, 0.28, 0.45]];
   try{ const t0 = ctx.currentTime + 0.03; notes.forEach(([f, t, v])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = t0 + t;
@@ -13190,6 +13227,9 @@ function msgAskNotif(){
 document.addEventListener('pointerdown', ()=>{ if (MSG.co) msgAskNotif(); }, { passive:true });
 function msgBadges(){
   const n = MSG.co ? msgUnreadTotal() : 0, btn = document.getElementById('msgBtn'), bd = document.getElementById('msgBadge');
+  /* filet de sécurité : le nombre de messages non lus monte sans que le son ait joué (rechargement de la messagerie…) */
+  if (MSG.co && MSG.loaded && !MSG.err && MSG.lastN != null && n > MSG.lastN && Date.now() - (MSG.beepAt || 0) > 2000) msgBeep();
+  MSG.lastN = MSG.co && MSG.loaded && !MSG.err ? n : null;
   if (btn){ btn.hidden = !MSG.co || document.body.classList.contains('login'); btn.setAttribute('aria-label', n ? `Messagerie : ${n} message${n>1?'s':''} non lu${n>1?'s':''}` : 'Messagerie'); }
   if (bd){ bd.hidden = !n; bd.textContent = n > 99 ? '99+' : n; }
   const nav = $('#nav [data-r="messagerie"]');
@@ -13463,6 +13503,7 @@ document.addEventListener('click', async e=>{
     }
     case 'msg-unread': {
       const conv = MSG.open; if (!conv) break;
+      MSG.beepAt = Date.now() + 10000;   // « non lu » choisi ici : pas de son
       await window.FNMSG.read({ co:MSG.co, conv, unread:true });
       MSG.open = null; MSG.thread = null; await msgLoad(); render(); toast('Conversation marquée comme non lue.'); break;
     }
