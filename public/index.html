@@ -2553,7 +2553,7 @@ function computeEcritures(d, co){
   const alerts = []; const T = TYPES[d.type] || TYPES.achat;
   const ht = round2(d.ht), tva = round2(d.tva), autres = round2(d.autres), ttc = round2(d.ttc);
   const tol = +co.tolerance || 1; const role = T.sens==='A' ? 'fournisseur' : 'client';
-  if (d.nonComptable) alerts.push({s:'danger', m:`Ce document est un(e) « ${esc(d.natureLabel||d.nature)} », pas une facture définitive : il ne doit pas être comptabilisé.`});
+  if (d.nonComptable) alerts.push({s:'danger', m:`Ce document est un(e) « ${esc(d.natureLabel||d.nature)} », pas une facture définitive : il ne doit pas être comptabilisé.${d.nature === 'bon_livraison' ? ` Pour suivre cette livraison, importez-le dans Interventions › Livraisons et réceptions${moduleOn(co.id, 'interventions') ? '' : ' (module Interventions à activer dans Paramètres › Modules activés)'}, puis supprimez ce brouillon.` : d.nature === 'bon_commande' ? ` Pour le suivre, importez-le dans Interventions › Bons de commande${moduleOn(co.id, 'interventions') ? '' : ' (module Interventions à activer dans Paramètres › Modules activés)'}.` : ''}`});
   if (!d.sensSure && !d.sensConfirmed) alerts.push({s:'danger', m:'Confirmez s’il s’agit d’une facture client ou fournisseur (bandeau en haut de la pièce).'});
   if (!d.numero && !d.emise) alerts.push({s:'danger', m:'Numéro de facture manquant.'});
   if (!d.date) alerts.push({s:'danger', m:'Date manquante.'});
@@ -12139,6 +12139,84 @@ async function itvBlQuick(c0){
   audit('interventions', `${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} établi pour ${c.numero} — ${c.tiers}`, { module:'interventions', refId:b.id, piece:b.numero });
   UI.itvBl = b.id; render(); setTimeout(()=>itvBlView(b), 0); toast(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} établi.`);
 }
+/* ---- bon de livraison ou de réception sans passer par un bon de commande, ou importé depuis un document papier ---- */
+function itvCmdOpenFor(co, sens){ return itvOf(co, 'commandes').filter(c=>c.sens === sens && !['livre','annule'].includes(c.statut)).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))); }
+function itvBlGuessCmd(co, sens, pre){
+  const open = itvCmdOpenFor(co, sens); if (!pre) return null;
+  const k = pre.refCmd ? idKey(pre.refCmd) : '';
+  if (k){ const c = open.find(c=>idKey(c.numero) === k || (c.ref && idKey(c.ref) === k)); if (c) return c; }
+  const t = pre.tiers ? norm(pre.tiers) : ''; if (!t) return null;
+  const mine = open.filter(c=>norm(c.tiers) === t); return mine.length === 1 ? mine[0] : null;
+}
+function itvBlRestLines(c){
+  const q = itvCmdLivre(c);
+  return (c.lignes||[]).map(l=>({ lid:uid(), art:l.art, nom:l.nom, qte:Math.max(0, round2(l.qte - (q[l.lid]||0))), pu:l.pu })).filter(l=>l.qte > 0);
+}
+/* rattache les lignes saisies aux lignes de la commande (même article, sinon désignation proche) pour le suivi des quantités */
+function itvBlLinkLines(c, lignes){
+  if (!c) return lignes;
+  const used = new Set();
+  return lignes.map(l=>{
+    let best = null, bs = 0;
+    (c.lignes||[]).forEach(x=>{ if (used.has(x.lid)) return; const s = (l.art && x.art && l.art === x.art) ? 1 : itvSim(l.nom, x.nom); if (s > bs){ bs = s; best = x; } });
+    if (best && bs >= .5){ used.add(best.lid); return { ...l, lid:best.lid, art:l.art || best.art || '', pu:+l.pu || +best.pu || 0 }; }
+    return l;
+  });
+}
+function itvBlPre(co, sens, res, file){
+  const role = sens === 'fournisseur' ? 'fournisseur' : 'client', p = res.data;
+  const mt = p ? itvMatchTiers(co, role, p.tiers) : null;
+  const lignes = (p?.lignes || []).map(l=>{ const a = itvMatchArticle(co, l); let pu = +l.pu || 0; if (!pu && a) pu = sens === 'fournisseur' ? +a.prixAchat || 0 : +a.prixVente || 0;
+    return { lid:uid(), art:a ? a.id : '', nom:a ? a.nom : l.nom, qte:+(l.ql ?? l.q ?? l.qc) || 0, pu }; }).filter(l=>l.nom && l.qte > 0);
+  const autre = { bc:'un bon de commande', facture:'une facture', proforma:'une facture proforma', devis:'un devis' }[p?.titre];
+  const info = itvDocNote(res, role, mt, file) + (autre ? `<div class="alert warn" style="margin-bottom:10px">Ce document ressemble à ${autre}, pas à un bon de livraison. Vérifiez que c’est le bon document.</div>` : '');
+  return { tiers:mt ? mt.nom : '', refDoc:p?.numero || '', refCmd:p?.refCmd || '', date:p?.dateLiv || p?.date || '', adresse:p?.adresse || '', lignes, info, file, lu:!res.erreur };
+}
+async function itvBlFromDoc(sens, file){
+  const co = company(); if (!can('itv_gerer')) return;
+  await itvDocPrepare(file);                       // refuse tout de suite un fichier trop lourd ou d’un autre type
+  const res = await itvDocReadFile(file, file.type, co, sens);
+  itvBlFreeModal(sens, itvBlPre(co, sens, res, file));
+}
+function itvBlFreeModal(sens, pre){
+  const co = company(); if (!can('itv_gerer')) return;
+  const fr = sens === 'fournisseur', role = fr ? 'fournisseur' : 'client', open = itvCmdOpenFor(co, sens), guess = itvBlGuessCmd(co, sens, pre);
+  const lignes0 = pre?.lignes?.length ? pre.lignes : (guess ? itvBlRestLines(guess) : []);
+  const titre = pre ? (fr ? 'Bon de livraison du fournisseur à suivre' : 'Bon de livraison importé') : (fr ? 'Nouveau bon de réception' : 'Nouveau bon de livraison');
+  modal(titre, `${pre?.info || ''}<datalist id="dl-itv-bt">${tiersOf(co, role).map(t=>`<option value="${esc(t.nom)}">`).join('')}</datalist>
+    <div class="grid"><label class="f"><span>${fr ? 'Fournisseur' : 'Client'}</span><input id="bf_t" list="dl-itv-bt" value="${esc(pre?.tiers || guess?.tiers || '')}"></label>
+      <label class="f"><span>Bon de commande lié (facultatif)</span><select id="bf_c"><option value="">Aucun</option>${open.map(c=>`<option value="${esc(c.id)}" ${guess && guess.id === c.id ? 'selected' : ''}>${esc(c.numero)} — ${esc(c.tiers)}${c.ref ? ' (réf. ' + esc(c.ref) + ')' : ''}</option>`).join('')}</select></label>
+      <label class="f"><span>${fr ? 'N° du bon de livraison du fournisseur' : 'N° du bon papier (facultatif)'}</span><input id="bf_ref" value="${esc(pre?.refDoc || '')}"></label>
+      <label class="f"><span>${fr ? 'Date de réception prévue' : 'Date de livraison prévue'}</span><input id="bf_d" type="date" value="${esc(pre?.date || today())}"></label>
+      <label class="f"><span>${fr ? 'Réceptionné par' : 'Livreur / technicien'}</span><select id="bf_l"><option value="">—</option>${itvUsers(co).map(u=>`<option value="${u.id}">${esc(u.nom||u.login)}</option>`).join('')}</select></label>
+      ${fr ? '' : `<label class="f"><span>Téléphone du client</span><input id="bf_tel" type="tel" value=""></label><label class="f" style="grid-column:1/-1"><span>Adresse de livraison</span><input id="bf_a" value="${esc(pre?.adresse || guess?.adresse || '')}"></label>`}</div>
+    ${pre?.refCmd && !guess ? `<p class="muted" style="margin:4px 0">Commande indiquée sur le document : ${esc(pre.refCmd)} (aucun bon de commande ouvert ne porte ce numéro).</p>` : ''}
+    <h4 style="margin:10px 0 4px">Articles ${fr ? 'à recevoir' : 'à livrer'}</h4><div id="bf_lines">${itvLinesEditor(co, lignes0, true)}</div>
+    <p class="muted" style="margin:6px 0 0">Le bon est créé « ${fr ? 'À recevoir' : 'À livrer'} ». Ouvrez-le ensuite pour ${fr ? 'valider la réception (entrée en stock)' : 'faire signer le client et valider la livraison'}.</p>`,
+    [{label:'Annuler'},{label:fr ? 'Créer le bon de réception' : 'Créer le bon de livraison', kind:'', run: async w=>{
+      const cid = val(w, 'bf_c'), c = cid ? itvGet('commandes', cid) : null;
+      const nom = val(w, 'bf_t') || c?.tiers || ''; if (!nom) throw new Error(`Indiquez le ${role}.`);
+      let t = (c && norm(c.tiers) === norm(nom)) ? (tiersById(c.tiersId) || null) : null;
+      if (!t) t = tiersOf(co, role).find(x=>norm(x.nom) === norm(nom)); if (!t) t = await createTiers(co, { role, nom });
+      const lignes = itvBlLinkLines(c, itvLinesRead(w)); if (!lignes.length || lignes.some(l=>!(l.qte > 0))) throw new Error('Ajoutez au moins un article avec une quantité.');
+      const b = { id:uid(), companyId:co.id, kind:'bl', sens, commandeId:c ? c.id : '', commandeNum:c ? c.numero : '', refClient:c ? (c.ref || '') : '', refDoc:val(w, 'bf_ref'), tiersId:t.id, tiers:t.nom, datePrevue:val(w, 'bf_d') || today(),
+        livreurId:val(w, 'bf_l'), adresse:fr ? '' : (val(w, 'bf_a') || t.adresse || ''), tel:fr ? '' : (val(w, 'bf_tel') || t.tel || ''), lignes, statut:'prevue', photos:[], historique:[], creeLe:nowIso(), creePar:userLabel() };
+      if (pre?.file){ const d = await itvDocUpload(co, pre.file); d.lu = !!pre.lu; b.docs = [d]; }
+      b.numero = await itvNumero(co, fr ? (itvCfg(co).prefixeRec || 'BR') : (itvCfg(co).prefixeBl || 'BL'));
+      itvHist(b, `${fr ? 'Bon de réception' : 'Bon de livraison'} créé${c ? ' pour la commande ' + c.numero : ''}${pre?.file ? (pre.lu ? ' depuis le document papier' : ' (document papier joint)') : ''}${b.refDoc ? ' — bon papier n° ' + b.refDoc : ''}`);
+      S.livraisons.push(b); await itvSave('livraisons', b);
+      if (c){ const cc = itvGet('commandes', c.id); if (cc){ if (['brouillon','envoye'].includes(cc.statut)) cc.statut = 'confirme'; itvHist(cc, `${fr ? 'Réception' : 'Livraison'} ${b.numero} préparée`); await itvSave('commandes', cc); } }
+      audit('interventions', `${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero}${c ? ' pour ' + c.numero : ''} — ${b.tiers}${pre?.file ? ' (importé)' : ''}`, { module:'interventions', refId:b.id, piece:b.numero });
+      UI.itvBl = b.id; render(); setTimeout(()=>itvBlView(b), 0); toast(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} créé.`);
+    }}], { wide:true, sticky:!!pre, onMount: w=>{
+      itvLinesMount(w, ()=>sens);
+      const sel = w.querySelector('#bf_c'); if (!sel) return;
+      sel.addEventListener('change', ()=>{ const c = sel.value ? itvGet('commandes', sel.value) : null; if (!c) return;
+        const ti = w.querySelector('#bf_t'); if (ti && !ti.value.trim()) ti.value = c.tiers;
+        const ad = w.querySelector('#bf_a'); if (ad && !ad.value.trim()) ad.value = c.adresse || '';
+        if (!itvLinesRead(w).length){ w.querySelector('#bf_lines').innerHTML = itvLinesEditor(co, itvBlRestLines(c), true); itvLinesMount(w.querySelector('#bf_lines'), ()=>sens); } });
+    } });
+}
 function itvBlCanDo(b){ return can('itv_gerer') || (can('itv_tech') && b.livreurId === itvMe()); }
 function itvBlView(b0){
   const co = company(), b = itvGet('livraisons', b0.id); if (!b) return;
@@ -12149,7 +12227,7 @@ function itvBlView(b0){
   if (ed && b.statut === 'prevue' && !fr) acts.push({label:'Je pars livrer', kind:'secondary', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'en_route'; itvHist(o, 'Départ en livraison'); await itvSave('livraisons', o); render(); setTimeout(()=>itvBlView(o), 0); }});
   if (ed) acts.push({label: fr ? 'Valider la réception' : 'Valider la livraison', kind:'', run: async w=>{ await itvBlDeliver(b, w); }});
   if (open && can('itv_gerer')) acts.push({label:'Annuler le bon', kind:'ghost', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'annulee'; itvHist(o, 'Bon annulé'); await itvSave('livraisons', o); audit('interventions', `Annulation du bon ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero }); render(); }});
-  modal(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${esc(b.numero)}`, `<div class="row" style="gap:6px">${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)} <span class="muted">Commande ${esc(b.commandeNum||'')}</span></div>
+  modal(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${esc(b.numero)}`, `<div class="row" style="gap:6px">${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)} <span class="muted">${b.commandeNum ? 'Commande ' + esc(b.commandeNum) : 'Sans bon de commande'}</span></div>
     <p><strong>${esc(b.tiers)}</strong>${b.adresse?`<br>${esc(b.adresse)}`:''}${b.tel?` · <a href="tel:${esc(String(b.tel).replace(/[^\d+]/g,''))}">${esc(b.tel)}</a>`:''}<br><small class="muted">Prévu le ${frDate(b.datePrevue)} · ${fr?'réception':'livreur'} : ${esc(itvUserName(b.livreurId))}${b.refDoc ? ` · bon papier n° ${esc(b.refDoc)}` : ''}</small></p>
     <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Prévu</th><th class="n">${fr?'Reçu':'Livré'}</th></tr></thead><tbody>${(b.lignes||[]).map((l,i)=>`<tr data-i="${i}"><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td class="n">${ed ? `<input class="num bl-q" type="number" step="any" min="0" max="${l.qte}" value="${esc(l.qteLivree ?? l.qte)}">` : itvN(l.qteLivree ?? 0)}</td></tr>`).join('')}</tbody></table></div>
     ${ed ? `<label class="f"><span>Réserves / remarques (colis abîmé, manquant…)</span><textarea id="bl_res" rows="2">${esc(b.reserves||'')}</textarea></label>` : (b.reserves ? `<p><strong>Réserves :</strong> ${esc(b.reserves)}</p>` : '')}
@@ -12190,11 +12268,12 @@ function pgItvLivraisons(){
   const co = company(), f = UI.filters.itvl || (UI.filters.itvl = { q:'', sens:'client', s:'ouverts' });
   const list = itvOf(co, 'livraisons').filter(b=>b.sens === f.sens && (f.s === 'ouverts' ? ['prevue','en_route'].includes(b.statut) : f.s === 'afacturer' ? (b.statut==='livree' && itvFactState(b).etat==='a_facturer') : (!f.s || b.statut === f.s)) && (!f.q || norm([b.numero, b.tiers, b.commandeNum, (b.lignes||[]).map(l=>l.nom).join(' ')].join(' ')).includes(norm(f.q))))
     .sort((a,b)=>String(b.datePrevue).localeCompare(String(a.datePrevue)) || String(b.numero).localeCompare(String(a.numero)));
-  return pageHead('Livraisons et réceptions', 'Bons de livraison aux clients et réceptions des fournisseurs, avec photos et signature.') + `
+  const frL = f.sens === 'fournisseur';
+  return pageHead('Livraisons et réceptions', 'Bons de livraison aux clients et réceptions des fournisseurs, avec photos et signature.', can('itv_gerer') ? `<label class="btn secondary" style="cursor:pointer">📷 ${frL ? 'Importer le bon d’un fournisseur' : 'Importer un bon de livraison'}<input type="file" accept="image/*,application/pdf" data-itv-doc="bl-new" data-s="${f.sens}" hidden></label> <button class="btn" data-act="itv-bl-free" data-s="${f.sens}">${frL ? 'Nouveau bon de réception' : 'Nouveau bon de livraison'}</button>` : '') + `
   <section class="card"><div class="row"><div class="seg">${[['client','Livraisons clients'],['fournisseur','Réceptions fournisseurs']].map(([k,l])=>`<button data-act="itv-seg" data-f="itvl.sens" data-v="${k}" class="${f.sens===k?'on':''}">${l}</button>`).join('')}</div>
     <input data-flt="itvl.q" value="${esc(f.q)}" placeholder="N°, tiers, commande, article" style="flex:1;min-width:180px">
     <select data-flt="itvl.s" style="width:auto"><option value="ouverts" ${f.s==='ouverts'?'selected':''}>À faire</option>${f.sens==='client'?`<option value="afacturer" ${f.s==='afacturer'?'selected':''}>Livrées à facturer</option>`:''}<option value="" ${!f.s?'selected':''}>Toutes</option>${Object.entries(BL_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div>
-    <p class="muted" style="margin:6px 0 0">Pour créer un bon, ouvrez le bon de commande correspondant (menu Bons de commande).</p></section>
+    <p class="muted" style="margin:6px 0 0">${can('itv_gerer') ? `Créez un bon ici, importez ${f.sens === 'fournisseur' ? 'le bon de livraison reçu d’un fournisseur' : 'un bon papier'} (photo ou PDF) pour le suivre, ou établissez-le depuis un bon de commande.` : 'Les bons sont créés par les responsables des interventions.'}</p></section>
   <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Prévu le</th><th>${f.sens==='client'?'Client':'Fournisseur'}</th><th>Commande</th><th>${f.sens==='client'?'Livreur':'Réception'}</th><th>Statut</th><th>Photos</th><th></th></tr></thead><tbody>
   ${list.length ? list.map(b=>`<tr><td><strong>${esc(b.numero)}</strong></td><td>${frDate(b.datePrevue)}</td><td>${esc(b.tiers)}</td><td>${esc(b.commandeNum||'')}</td><td>${esc(itvUserName(b.livreurId))}</td><td>${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)}</td><td>${(b.photos||[]).length || ''}${b.signature?' ✍️':''}${(b.docs||[]).length ? ' 📎' : ''}</td><td><button class="btn ghost sm" data-act="itv-bl-open" data-id="${b.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon.</td></tr>'}</tbody></table></div></section>`;
 }
@@ -12892,6 +12971,7 @@ document.addEventListener('click', async e=>{
     case 'itv-cmd-open': { const c = itvGet('commandes', b.dataset.id); if (c) itvCmdView(c); break; }
     case 'itv-cmd-st': { const c = itvGet('commandes', b.dataset.id); if (!c || !can('itv_gerer')) break; const s = b.dataset.s; c.statut = s; itvHist(c, `Statut : ${CMD_STATUTS[s][0]}`); await itvSave('commandes', c); audit('interventions', `Bon de commande ${c.numero} : ${CMD_STATUTS[s][0]}`, { module:'interventions', refId:c.id, piece:c.numero }); render(); itvCmdView(c); break; }
     case 'itv-bl-new': { const c = itvGet('commandes', b.dataset.id); if (c) itvBlNewModal(c); break; }
+    case 'itv-bl-free': itvBlFreeModal(b.dataset.s === 'fournisseur' ? 'fournisseur' : 'client', null); break;
     case 'itv-cmd-print': { const c = itvGet('commandes', b.dataset.id); if (c) await itvBonPreview(c, 'commandes'); break; }
     case 'itv-bl-quick': { const c = itvGet('commandes', b.dataset.id); if (c){ $('.modal-back')?.remove(); await itvBlQuick(c); } break; }
     case 'itv-bl-open': { const x = itvGet('livraisons', b.dataset.id); if (x) itvBlView(x); break; }
@@ -12922,6 +13002,7 @@ document.addEventListener('change', async e=>{
     if (el.dataset && el.dataset.itvDoc){
       const k = el.dataset.itvDoc, co = company(), file = el.files?.[0]; if (!file || !co) return;
       if (k === 'cmd-new'){ el.value = ''; $('.modal-back')?.remove(); await itvCmdFromDoc(el.dataset.s === 'fournisseur' ? 'fournisseur' : 'client', file); return; }
+      if (k === 'bl-new'){ el.value = ''; $('.modal-back')?.remove(); await itvBlFromDoc(el.dataset.s === 'fournisseur' ? 'fournisseur' : 'client', file); return; }
       const o = itvGet(k, el.dataset.id); if (!o || !itvDocCanAdd(k, o)) return;
       if ((o.docs||[]).length >= ITV_DOC_MAX) throw new Error('Nombre maximum de documents atteint pour ce bon.');
       const lbl = el.closest('label'); if (lbl) lbl.classList.add('busy');
