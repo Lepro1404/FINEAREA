@@ -7395,8 +7395,18 @@ const CLI_SVC = { accueil:['Accueil','clinique_accueil'], medecin:['Service méd
    Seules les notifications « Nouveau patient en attente » visibles par ce compte déclenchent le son,
    jamais celles créées sur ce poste. Le navigateur n’autorise le son qu’après un premier clic sur la page. */
 const CliSound = { seen:null, key:'', ctx:null, local:new Set() };
-function cliAudio(){ try{ const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; CliSound.ctx = CliSound.ctx || new AC(); if (CliSound.ctx.state === 'suspended') CliSound.ctx.resume(); return CliSound.ctx; }catch(e){ return null; } }
-document.addEventListener('pointerdown', ()=>{ if (!CliSound.ctx || CliSound.ctx.state === 'suspended') cliAudio(); cliAskNotif(); }, { passive:true });
+function cliAudio(){ try{ const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; CliSound.ctx = CliSound.ctx || new AC(); if (CliSound.ctx.state !== 'running'){ const r = CliSound.ctx.resume(); if (r && r.catch) r.catch(()=>{}); } return CliSound.ctx; }catch(e){ return null; } }
+/* Déblocage du son sur téléphone : iPhone et Android n’acceptent le son qu’après un vrai geste
+   (fin du toucher, clic, touche). Un toucher qui commence ne compte pas : on écoute donc aussi
+   touchend et click, et on joue un son muet pour ouvrir le haut-parleur. À refaire si l’iPhone
+   a interrompu le son (appel, écran verrouillé). */
+function fnAudioUnlock(){
+  const ctx = cliAudio(); if (!ctx || (CliSound.unlocked && ctx.state === 'running')) return;
+  try{ const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); CliSound.unlocked = true; }catch(e){}
+}
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(t=>document.addEventListener(t, fnAudioUnlock, { passive:true, capture:true }));
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && CliSound.ctx && CliSound.ctx.state !== 'running') cliAudio(); });
+document.addEventListener('pointerdown', ()=>{ cliAskNotif(); }, { passive:true });
 /* Notification du navigateur : visible même quand Finarea n’est pas à l’écran (autre onglet, fenêtre réduite).
    L’autorisation est demandée une seule fois, au premier clic d’un compte qui a le droit médical.
    Le message ne contient que le numéro du dossier, jamais le nom du patient ni une donnée médicale. */
@@ -13142,8 +13152,8 @@ function msgAdd(m){
 const msgVisible = () => UI.route === 'messagerie' && !document.hidden && (!document.hasFocus || document.hasFocus());
 /* son, notification du navigateur et petit message à l’écran */
 function msgAlert(list){
-  const mine = list.filter(m=>msgMine(m.conv) && !(m.conv === MSG.open && msgVisible()));
-  if (!mine.length) return;
+  const all = list.filter(m=>msgMine(m.conv)), mine = all.filter(m=>!(m.conv === MSG.open && msgVisible()));
+  if (!mine.length){ if (all.length) msgBeep(true); return; }   // conversation ouverte à l’écran : son discret
   msgBeep();
   const last = mine[mine.length - 1], who = msgName(last.sender), where = msgDeptOf(last.conv) ? ` (${msgDeptName(msgDeptOf(last.conv))})` : '';
   try{
@@ -13158,12 +13168,19 @@ function msgAlert(list){
     $('#toasts').appendChild(t); setTimeout(()=>t.remove(), 7000);
   }
 }
-function msgBeep(){
+/* son des messages : réglable sur chaque appareil (bouton cloche de la messagerie) */
+const MSG_SOUND_KEY = 'fn_msg_son';
+function msgSoundOn(){ try{ return localStorage.getItem(MSG_SOUND_KEY) !== 'off'; }catch(e){ return true; } }
+function msgBeep(soft, force){
+  if (!force && !msgSoundOn()) return;
   const ctx = cliAudio(); if (!ctx) return;
-  try{ [[988, 0], [1319, 0.13]].forEach(([f, t])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = ctx.currentTime + t;
-    o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.25, s + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.28);
-    o.connect(g); g.connect(ctx.destination); o.start(s); o.stop(s + 0.3); }); }catch(e){}
+  const notes = soft ? [[1047, 0, 0.18]] : [[784, 0, 0.5], [1047, 0.14, 0.5], [1319, 0.28, 0.45]];
+  try{ const t0 = ctx.currentTime + 0.03; notes.forEach(([f, t, v])=>{ const o = ctx.createOscillator(), g = ctx.createGain(), s = t0 + t;
+    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(v, s + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.32);
+    o.connect(g); g.connect(ctx.destination); o.start(s); o.stop(s + 0.35); }); }catch(e){}
 }
+function msgSoundBtnHtml(){ const on = msgSoundOn();
+  return `<button type="button" class="btn ghost sm" data-act="msg-sound" aria-pressed="${on}" title="${on ? 'Son des nouveaux messages activé : toucher pour le couper' : 'Son des nouveaux messages coupé : toucher pour l’activer'}" aria-label="${on ? 'Couper le son des messages' : 'Activer le son des messages'}">${on ? '🔔' : '🔕'}</button>`; }
 function msgAskNotif(){
   try{
     if (MSG.asked || !('Notification' in window) || Notification.permission !== 'default' || !MSG.loaded || MSG.err) return;
@@ -13368,7 +13385,7 @@ function pgMessagerie(){
   if (MSG.err) return pageHead('Messagerie', esc(co.nom)) + `<div class="card"><div class="alert danger">${esc(MSG.err)}</div><button class="btn secondary" data-act="msg-retry">Réessayer</button></div>`;
   return `<div class="msg-wrap${MSG.open ? ' has-conv' : ''}" id="msgWrap">
     <aside class="msg-side card" aria-label="Conversations">
-      <div class="msg-side-h"><h1>Messagerie</h1><button type="button" class="btn sm" data-act="msg-new">Nouveau message</button></div>
+      <div class="msg-side-h"><h1>Messagerie</h1>${msgSoundBtnHtml()}<button type="button" class="btn sm" data-act="msg-new">Nouveau message</button></div>
       <input type="search" id="msgQ" placeholder="Rechercher un collègue ou un département" aria-label="Rechercher" value="${esc(MSG.q)}">
       <div class="msg-list" id="msgList">${msgListHtml()}</div>
     </aside>
@@ -13438,6 +13455,12 @@ document.addEventListener('click', async e=>{
     case 'msg-file': msgShowFile(b.dataset.id); break;
     case 'msg-unattach': MSG.attach = null; msgRefresh(); break;
     case 'msg-retry': MSG.loaded = false; MSG.err = ''; render(); break;
+    case 'msg-sound': {
+      const on = !msgSoundOn(); try{ localStorage.setItem(MSG_SOUND_KEY, on ? 'on' : 'off'); }catch(e){}
+      b.outerHTML = msgSoundBtnHtml();
+      if (on) msgBeep(false, true);
+      toast(on ? 'Son des nouveaux messages activé sur cet appareil.' : 'Son des nouveaux messages coupé sur cet appareil.'); break;
+    }
     case 'msg-unread': {
       const conv = MSG.open; if (!conv) break;
       await window.FNMSG.read({ co:MSG.co, conv, unread:true });
