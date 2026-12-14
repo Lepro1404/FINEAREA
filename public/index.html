@@ -74,6 +74,48 @@ button,input,select,textarea{ font:inherit; color:inherit; }
 @keyframes bellring{ 0%,100%{transform:rotate(0)} 15%{transform:rotate(14deg)} 30%{transform:rotate(-12deg)} 45%{transform:rotate(9deg)} 60%{transform:rotate(-6deg)} 75%{transform:rotate(3deg)} }
 .tb-user{ display:inline-flex; align-items:center; gap:8px; min-width:0; }
 .tb-av{ width:30px; height:30px; border-radius:50%; background:var(--accent); color:var(--on-accent,#fff); display:inline-flex; align-items:center; justify-content:center; font-size:.8em; font-weight:700; flex:none; }
+.side-foot:empty{ display:none; }
+button.tb-user{ border:0; background:transparent; color:inherit; font:inherit; padding:4px 8px 4px 4px; border-radius:22px; cursor:pointer; max-width:46vw; }
+button.tb-user:hover, button.tb-user[aria-expanded="true"]{ background:color-mix(in srgb, currentColor 10%, transparent); }
+button.tb-user[hidden]{ display:none; }
+.tb-caret{ font-size:.75em; opacity:.7; }
+.umenu{ position:fixed; top:calc(54px + env(safe-area-inset-top,0px)); right:10px; width:min(320px,calc(100vw - 20px)); max-height:calc(100vh - 70px); overflow:auto; z-index:60; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:14px; box-shadow:0 14px 36px rgba(0,0,0,.22); padding:8px; animation:blin .16s ease-out; }
+.umenu button{ width:100%; display:flex; align-items:center; gap:10px; text-align:left; background:none; border:0; color:inherit; font:inherit; padding:10px; min-height:42px; border-radius:9px; cursor:pointer; }
+.umenu button:hover, .umenu button:focus-visible{ background:var(--card2); outline:none; }
+.umenu button.on{ background:var(--accent-soft); font-weight:600; }
+.umenu button svg{ width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.umenu hr{ border:0; border-top:1px solid var(--border); margin:6px 0; }
+.um-hd{ display:flex; gap:10px; align-items:center; padding:6px 8px 10px; }
+.um-hd small{ display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.um-hd .um-role{ color:var(--accent-ink,var(--accent)); font-weight:600; }
+.um-co{ font-size:.85em; color:var(--muted); padding:0 8px 6px; }
+.um-lbl{ font-size:.78em; text-transform:uppercase; letter-spacing:.03em; color:var(--muted); padding:8px 10px 2px; }
+.um-cos{ max-height:210px; overflow:auto; }
+.um-out{ color:#b91c1c; font-weight:600; }
+.um-small{ font-size:.85em; color:var(--muted); min-height:36px !important; }
+.um-ft{ font-size:.75em; color:var(--muted); padding:8px 10px 2px; border-top:1px solid var(--border); margin-top:6px; }
+.grp-wrap{ max-width:1100px; margin:4vh auto 0; padding:0 12px 30px; }
+.grp-tot{ margin-bottom:14px; }
+.grp-row{ margin-bottom:12px; }
+.grp-hd{ display:flex; align-items:center; gap:12px; margin-bottom:10px; }
+.grp-hd img{ width:36px; height:36px; object-fit:contain; border-radius:8px; flex:none; }
+.grp-sw{ width:36px; height:36px; border-radius:9px; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:.85em; flex:none; }
+.grp-nm{ flex:1; min-width:0; }
+.grp-nm strong{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.grp-figs{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.grp-figs > div{ background:var(--card2); border-radius:10px; padding:9px 10px; min-width:0; }
+.grp-figs span{ display:block; font-size:.78em; color:var(--muted); }
+.grp-figs b{ display:block; font-size:1.02em; margin-top:2px; overflow-wrap:anywhere; }
+.grp-figs small{ display:block; font-size:.75em; color:var(--muted); margin-top:2px; }
+.grp-figs small.red, .grp-figs .red{ color:#b91c1c; }
+.grp-figs small.green{ color:#15803d; }
+.grp-msg.hot b{ color:#b91c1c; }
+.grp-als{ list-style:none; margin:10px 0 0; padding:0; display:grid; gap:4px; }
+.grp-al{ width:100%; display:flex; gap:8px; align-items:flex-start; text-align:left; background:color-mix(in srgb, #d97706 9%, transparent); border:0; color:inherit; font:inherit; font-size:.88em; padding:8px 10px; border-radius:8px; cursor:pointer; }
+.grp-al.urg{ background:color-mix(in srgb, #dc2626 10%, transparent); }
+.grp-ok{ margin:10px 0 0; font-size:.88em; }
+@media (max-width:900px){ .grp-figs{ grid-template-columns:repeat(2,minmax(0,1fr)); } .grp-figs > div:last-child{ grid-column:1 / -1; } }
+@media (max-width:420px){ .grp-wrap{ margin-top:2vh; padding:0 8px 24px; } .grp-hd .btn{ padding:8px 12px; } .umenu{ right:6px; width:calc(100vw - 12px); } button.tb-user{ padding:3px; } }
 .tb-nm{ font-weight:600; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #bellPanel{ position:fixed; top:calc(54px + env(safe-area-inset-top,0px)); right:12px; width:min(400px,calc(100vw - 24px)); max-height:min(78vh,640px); display:flex; flex-direction:column; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.22); z-index:85; overflow:hidden; animation:blin .18s ease-out; }
 @keyframes blin{ from{opacity:0;transform:translateY(-6px) scale(.98)} to{opacity:1;transform:none} }
@@ -461,7 +503,7 @@ label.busy{ opacity:.6; pointer-events:none; }
   </aside>
   <div class="navback" data-act="nav-close"></div>
   <div class="content">
-    <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell tb-msg" id="msgBtn" type="button" data-act="go" data-r="messagerie" aria-label="Messagerie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="tb-badge" id="msgBadge" hidden></span></button><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><span class="tb-user" id="topUser"></span></div>
+    <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell tb-msg" id="msgBtn" type="button" data-act="go" data-r="messagerie" aria-label="Messagerie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="tb-badge" id="msgBadge" hidden></span></button><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><button class="tb-user" id="topUser" type="button" data-act="user-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Mon compte et déconnexion" hidden></button></div>
     <main id="main"><div class="empty">Chargement de vos données…</div></main>
     <footer>Écritures établies selon le SYSCOHADA révisé. Toute écriture validée est scellée : elle ne se corrige que par une écriture d’annulation (extourne).</footer>
   </div>
@@ -586,6 +628,8 @@ label.busy{ opacity:.6; pointer-events:none; }
   const USER = { id: async () => null, isOwner: async () => false };
   const ASSETS = { upload: async file => api('POST', '/api/assets', file, true), delete: async id => api('DELETE', '/api/assets/' + enc(id)) };
   /* messagerie interne : routes /api/msg/… (contrôle d’accès fait par le serveur) */
+  /* vue « Mes entreprises » : création d’une entreprise par son patron et messages non lus, contrôlés par le serveur */
+  window.FNGROUP = { create: b => api('POST', '/api/company/create', b), unread: () => api('GET', '/api/msg/unread') };
   window.FNMSG = { co:null, onTick:null,
     state: co => api('GET', `/api/msg/state?co=${enc(co)}`),
     list: (co, conv, before) => api('GET', `/api/msg/list?co=${enc(co)}&conv=${enc(conv)}${before ? '&before=' + before : ''}`),
@@ -995,6 +1039,7 @@ function can(perm, cid){
   if (u.mustSetup) return false;                                      // première connexion non finalisée : aucune fonctionnalité
   cid = cid || S.currentCompany;
   if (perm === 'plateforme') return isSuperAdmin(u);
+  if (perm === 'groupe') return groupOn();                             // vue de plusieurs entreprises : jamais pour le compte de l’éditeur
   if (perm === 'dept_resp') return !!cid && canCompany(cid) && pzIsResp(companyById(cid), u.id);
   if (perm === 'entreprises') return isAdminG(u);
   if (perm === 'notifications') return !!cid && canCompany(cid);
@@ -2864,6 +2909,7 @@ const icon = (k, cls='') => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden
 const lockTag = () => `<span class="lock">${icon('lock')}Validé · verrouillé</span>`;
 const NAV = [   // espaces de travail : opérations courantes d’abord, rapports et paramètres à part
   {r:'dashboard', t:'Tableau de bord', i:'home', p:'dashboard'},
+  {r:'groupe', t:'Mes entreprises', i:'chart', p:'groupe'},
   {r:'notifications', t:'Notifications', i:'bell', p:'notifications'},
   {r:'messagerie', t:'Messagerie', i:'chat', p:'messagerie'},
   {g:'Clinique'},
@@ -2935,13 +2981,216 @@ function firstRoute(){ const n = NAV.find(x=>x.r && can(x.p)); return n ? n.r : 
 const initials = s => coreName(s).split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase() || '?';
 const logoImg = (co, cls='') => safeSrc(S.logos[co.id]?.data) ? `<img src="${safeSrc(S.logos[co.id].data)}" alt="Logo ${esc(co.nom)}" class="${cls}">` : '';
 
+/* =====================================================================
+   17 bis. MES ENTREPRISES — vue d’ensemble du patron qui a plusieurs entreprises
+   Les chiffres sont calculés DANS LE NAVIGATEUR, à partir des données déjà
+   déchiffrées des seules entreprises de ce compte : le serveur ne voit
+   toujours que des données chiffrées et ne calcule rien.
+   Jamais visible pour le compte de l’éditeur (super administrateur).
+   ===================================================================== */
+const GRP = { unread:null, at:0, busy:false };
+const grpCos = () => S.companies.filter(c=>canCompany(c.id)).sort((a,b)=>a.nom.localeCompare(b.nom));
+function groupOn(){ const u = currentUser(); return !!u && !u.implicit && !isAdminG(u) && !u.mustSetup && grpCos().length >= 2; }
+function groupCanCreate(){ const u = currentUser(); return srvOn() && !!u && !u.implicit && !isAdminG(u) && !u.mustSetup && S.companies.some(c=>canCompany(c.id) && ['admin','admin_ent'].includes(accessOf(u, c.id)?.role)); }
+function grpWith(cid, fn){ const cur = S.currentCompany; S.currentCompany = cid; try{ return fn(); } finally{ S.currentCompany = cur; } }
+const grpMonth = () => today().slice(0, 7);
+const GRP_STOCK = ['stock_rupture','stock_faible','lot_perime','lot_proche'], GRP_FISC = ['eche_retard','eche_proche'];
+function grpStats(co){
+  return grpWith(co.id, ()=>{
+    const cid = co.id, u = currentUser(), m = grpMonth(), prev = (()=>{ const d = new Date(m + '-01T12:00:00'); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
+    const o = { co, dev:co.devise, see:{
+      ca: can('gestion', cid) || can('rapports', cid) || can('compta', cid),
+      treso: can('caisse', cid) || can('rapports', cid) || can('compta', cid),
+      imp: can('gestion', cid) || can('rapports', cid),
+      dep: can('valider', cid) || can('gestion', cid) || can('bons_valider', cid) || can('caisse', cid) } };
+    /* chiffre d’affaires du mois : produits des comptes 70 (ventes, prestations), toutes sources (factures, caisse, clinique) */
+    o.ca = 0; o.caPrev = 0;
+    if (o.see.ca) recordsOf(co).forEach(r=>{
+      if (r.kind === 'an' || !r.date) return; const k = r.date.slice(0, 7); if (k !== m && k !== prev) return;
+      (r.groupes || []).forEach(g=>(g.lines || []).forEach(l=>{ if (String(l.compte || '').startsWith('70')){ const v = (+l.credit || 0) - (+l.debit || 0); if (k === m) o.ca += v; else o.caPrev += v; } }));
+    });
+    o.ca = round2(o.ca); o.caPrev = round2(o.caPrev);
+    o.banque = 0; o.caisse = 0; o.mobile = 0;
+    if (o.see.treso){ o.banque = tresoSoldeType(co, 'banque'); o.caisse = tresoSoldeType(co, 'caisse'); o.mobile = tresoSoldeType(co, 'mobile'); }
+    o.treso = round2(o.banque + o.caisse + o.mobile);
+    o.impN = 0; o.impM = 0; o.retN = 0; o.retM = 0;
+    if (o.see.imp) invoicesOf(co).forEach(i=>{
+      const T = TYPES[i.type]; if (!T || T.sens !== 'V' || !T.suivi || isCancelled(i)) return;
+      const p = payInfo(i, co); if (p.statut === 'payee' || p.statut === 'na' || p.statut === 'annulee') return;
+      o.impN++; o.impM += p.reste; if (p.statut === 'retard'){ o.retN++; o.retM += p.reste; }
+    });
+    o.impM = round2(o.impM); o.retM = round2(o.retM);
+    /* dépenses en attente de validation : factures fournisseurs saisies et bons de sortie de caisse */
+    o.depN = 0; o.depM = 0;
+    if (o.see.dep) S.drafts.filter(d=>d.companyId === cid && ((d.dtype === 'facture' && TYPES[d.type]?.sens === 'A' && !TYPES[d.type]?.inv) || (d.dtype === 'bon' && d.dir === 'S'))).forEach(d=>{ o.depN++; o.depM += +(d.dtype === 'bon' ? d.montant : d.ttc) || 0; });
+    o.depM = round2(o.depM);
+    if (!co.alertes) try{ alertScan(co); }catch(e){}
+    const al = (()=>{ try{ return alertListFor(co, u, { resolved:false }); }catch(e){ return []; } })();
+    o.stock = al.filter(a=>GRP_STOCK.includes(a.cat)); o.fisc = al.filter(a=>GRP_FISC.includes(a.cat));
+    o.autres = al.filter(a=>!GRP_STOCK.includes(a.cat) && !GRP_FISC.includes(a.cat)).length;
+    o.role = ROLE_NAMES[accessOf(u, cid)?.role] || '';
+    return o;
+  });
+}
+function grpLoadUnread(force){
+  if (!window.FNGROUP || GRP.busy || (!force && Date.now() - GRP.at < 30000)) return;
+  GRP.busy = true;
+  FNGROUP.unread().then(r=>{ GRP.unread = (r && r.counts) || {}; GRP.at = Date.now(); grpPaintUnread(); }).catch(()=>{}).finally(()=>{ GRP.busy = false; });
+}
+function grpPaintUnread(){
+  const c = GRP.unread || {};
+  document.querySelectorAll('[data-grp-msg]').forEach(el=>{ const n = c[el.dataset.grpMsg]; el.textContent = n === undefined ? '—' : String(n); el.closest('.grp-msg')?.classList.toggle('hot', n > 0); });
+  const t = document.getElementById('grpMsgTot'); if (t) t.textContent = GRP.unread ? String(Object.values(c).reduce((a,b)=>a+b, 0)) : '…';
+}
+const grpMoney = (n, dev) => `${fmt(n, dev)} <small>${esc(dev)}</small>`;
+function pgGroupe(standalone){
+  if (!groupOn()) return `<div class="card empty">Cette vue d’ensemble apparaît quand votre compte a accès à plusieurs entreprises.</div>${groupCanCreate() ? '<button class="btn" data-act="grp-new" style="margin-top:12px">+ Créer une nouvelle entreprise</button>' : ''}`;
+  const list = grpCos().map(grpStats), mois = new Date(grpMonth() + '-15T12:00:00').toLocaleDateString('fr-FR', { month:'long', year:'numeric' });
+  /* total du groupe, par devise (on n’additionne jamais deux monnaies différentes) */
+  const devs = [...new Set(list.map(x=>x.dev))], tot = {};
+  devs.forEach(d=>{ tot[d] = { ca:0, treso:0, impN:0, impM:0, retN:0, retM:0, depN:0, depM:0 }; });
+  list.forEach(x=>{ const t = tot[x.dev]; if (x.see.ca) t.ca += x.ca; if (x.see.treso) t.treso += x.treso; if (x.see.imp){ t.impN += x.impN; t.impM += x.impM; t.retN += x.retN; t.retM += x.retM; } if (x.see.dep){ t.depN += x.depN; t.depM += x.depM; } });
+  const nStock = list.reduce((a,x)=>a + x.stock.length, 0), nFisc = list.reduce((a,x)=>a + x.fisc.length, 0);
+  const totCard = devs.map(d=>{ const t = tot[d], k = { devise:d };
+    return `<section class="card grp-tot"><h2 style="margin:0 0 10px">Total du groupe${devs.length > 1 ? ` (${esc(d)})` : ''}</h2><div class="kpis">
+      ${kpi(`Chiffre d’affaires de ${esc(mois)}`, grpMoney(round2(t.ca), d), 'Ventes et prestations hors taxes', '', 'main')}
+      ${kpi('Trésorerie', grpMoney(round2(t.treso), d), 'Banques, caisses et mobile money', '', t.treso < 0 ? 'hot' : '')}
+      ${kpi('Factures clients impayées', `${t.impN}`, `${fmt(round2(t.impM), d)} ${esc(d)} à recevoir${t.retN ? ` · ${t.retN} en retard` : ''}`, '', t.retN ? 'hot' : '')}
+      ${kpi('Dépenses à valider', `${t.depN}`, `${fmt(round2(t.depM), d)} ${esc(d)}`, '')}
+      ${devs.indexOf(d) === 0 ? kpi('Alertes', `${nStock + nFisc}`, `${nStock} stock · ${nFisc} échéance(s) fiscale(s)`, '', nStock + nFisc ? 'hot' : '') + kpi('Messages non lus', '<span id="grpMsgTot">…</span>', 'Toutes entreprises', '') : ''}
+    </div></section>`; }).join('');
+  const na = '<span class="muted">—</span>';
+  const alertLine = (x, a) => { const c = ALERT_CATS[a.cat]; return `<li><button type="button" class="grp-al ${a.prio === 'urg' ? 'urg' : ''}" data-act="grp-open" data-id="${x.co.id}" data-r="${esc(c[4])}">${c[6]} <span><strong>${esc(a.titre)}</strong>${a.desc ? ` · ${esc(String(a.desc).slice(0, 90))}` : ''}</span></button></li>`; };
+  const rows = list.map(x=>{
+    const al = [...x.fisc, ...x.stock];
+    const logo = safeSrc(S.logos[x.co.id]?.data) ? `<img src="${safeSrc(S.logos[x.co.id].data)}" alt="">` : `<span class="grp-sw" style="background:${esc(x.co.couleur || 'var(--accent)')}">${esc(initials(x.co.nom))}</span>`;
+    const evo = x.see.ca && x.caPrev ? Math.round((x.ca - x.caPrev) / Math.abs(x.caPrev) * 100) : null;
+    return `<section class="card grp-row">
+      <div class="grp-hd">${logo}<div class="grp-nm"><strong>${esc(x.co.nom)}</strong><small class="muted">${esc(x.role)}</small></div><button class="btn sm" data-act="grp-open" data-id="${x.co.id}">Ouvrir</button></div>
+      <div class="grp-figs">
+        <div><span>CA du mois</span><b>${x.see.ca ? grpMoney(x.ca, x.dev) : na}</b>${evo !== null ? `<small class="${evo < 0 ? 'red' : 'green'}">${evo > 0 ? '+' : ''}${evo} % sur le mois dernier</small>` : ''}</div>
+        <div><span>Trésorerie</span><b class="${x.treso < 0 ? 'red' : ''}">${x.see.treso ? grpMoney(x.treso, x.dev) : na}</b>${x.see.treso ? `<small>Banque ${fmt(round2(x.banque + x.mobile))} · Caisse ${fmt(x.caisse)}</small>` : ''}</div>
+        <div><span>Impayés clients</span><b class="${x.retN ? 'red' : ''}">${x.see.imp ? `${x.impN} · ${grpMoney(x.impM, x.dev)}` : na}</b>${x.see.imp && x.retN ? `<small class="red">dont ${x.retN} en retard : ${fmt(x.retM)}</small>` : ''}</div>
+        <div><span>Dépenses à valider</span><b>${x.see.dep ? `${x.depN}${x.depN ? ` · ${grpMoney(x.depM, x.dev)}` : ''}` : na}</b></div>
+        <div class="grp-msg"><span>Messages non lus</span><b data-grp-msg="${x.co.id}">…</b></div>
+      </div>
+      ${al.length ? `<ul class="grp-als">${al.slice(0, 4).map(a=>alertLine(x, a)).join('')}${al.length > 4 ? `<li class="muted" style="padding:4px 8px">+ ${al.length - 4} autre(s) alerte(s)</li>` : ''}</ul>` : `<p class="muted grp-ok">Aucune alerte de stock ni d’échéance fiscale.${x.autres ? ` ${x.autres} autre(s) notification(s) dans l’entreprise.` : ''}</p>`}
+    </section>`;
+  }).join('');
+  setTimeout(()=>{ grpPaintUnread(); grpLoadUnread(false); }, 0);
+  return `<div class="pagehead"><span class="ph-ic" aria-hidden="true">${icon('chart')}</span><div style="flex:1;min-width:200px"><h1>Mes entreprises</h1><p>Vue d’ensemble de vos ${list.length} entreprises, mois de ${esc(mois)}. Les chiffres sont calculés sur cet appareil à partir de vos données chiffrées.</p></div>
+    <div class="row">${groupCanCreate() ? '<button class="btn" data-act="grp-new">+ Créer une entreprise</button>' : ''}</div></div>${totCard}${rows}`;
+}
+function renderGroupChooser(){
+  document.body.classList.add('login');
+  $('#sideCo').innerHTML = ''; $('#nav').innerHTML = ''; $('#sideFoot').innerHTML = '';
+  $('#main').innerHTML = `<div class="grp-wrap">${pgGroupe(true)}<div class="row" style="margin-top:14px"><span class="muted" style="font-size:.88em">Connecté : ${esc(userLabel())}</span><span class="spacer"></span><button class="btn ghost sm" data-act="logout">Se déconnecter</button></div></div>`;
+}
+function grpOpen(id, route){
+  if (!canCompany(id)){ accessDenied(id, 'sélection'); toast('Accès refusé à cette entreprise.', true); return; }
+  S.currentCompany = id; saveSession(); UI.filters = {}; UI.paieId = null;
+  UI.route = route && allowedRoute(route) ? route : (h => allowedRoute(h) ? h : (firstRoute() || 'dashboard'))(homeRoute());
+  render(); try{ window.scrollTo(0, 0); }catch(e){}
+}
+/* ---------- création d’une entreprise par le patron, depuis « Mes entreprises » ---------- */
+function groupNewCompanyModal(){
+  if (!groupCanCreate()){ toast('Seul l’administrateur principal d’une entreprise peut en créer une nouvelle.', true); return; }
+  const me = currentUser(), base = company() || grpCos()[0] || { pays:'CI' };
+  modal('Créer une nouvelle entreprise', `
+    <p class="muted" style="margin-top:0">Elle sera rattachée à votre compte : vous en serez l’administrateur principal, et elle apparaîtra dans « Mes entreprises ».</p>
+    <label class="f"><span>Nom de l’entreprise (comme sur les factures)</span><input id="ncName" maxlength="80" autocomplete="organization"></label>
+    <div class="grid"><label class="f"><span>Type d’activité</span><select id="ncAct"><option value="">Choisir…</option>${FA_ACTIVITES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+    <label class="f"><span>Pays</span><select id="ncPays">${Object.entries(COUNTRIES).map(([k, c])=>`<option value="${k}" ${k === base.pays ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></label></div>
+    <div class="grid"><label class="f"><span>Forme juridique</span><select id="ncForme"><option value="">Choisir…</option>${FA_FORMES.map(([k, l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+    <label class="f"><span>N° RCCM <small>(facultatif pour une association)</small></span><input id="ncRccm" maxlength="40"></label></div>
+    <div class="grid"><label class="f"><span>NCC <small>(facultatif)</small></span><input id="ncNcc" maxlength="30"></label>
+    <label class="f"><span>Téléphone de l’entreprise <small>(facultatif)</small></span><input id="ncTel" type="tel" maxlength="30"></label></div>
+    <label class="f"><span>Adresse du siège</span><input id="ncAdr" maxlength="120"></label>
+    <div class="grid"><label class="f"><span>Ville</span><input id="ncVille" maxlength="60"></label>
+    <label class="f"><span>E-mail de l’entreprise</span><input id="ncMail" type="email" maxlength="120" autocapitalize="off"></label></div>`,
+    [{label:'Annuler'},{label:'Créer l’entreprise', kind:'', run: async w=>{
+      const coNom = val(w, 'ncName').slice(0, 80), act = val(w, 'ncAct'), pays = COUNTRIES[val(w, 'ncPays')] ? val(w, 'ncPays') : 'CI', forme = val(w, 'ncForme');
+      const rccm = val(w, 'ncRccm').slice(0, 40), ncc = val(w, 'ncNcc').slice(0, 30), coTel = val(w, 'ncTel').slice(0, 30), adresse = val(w, 'ncAdr').slice(0, 120), ville = val(w, 'ncVille').slice(0, 60), email = val(w, 'ncMail').toLowerCase().slice(0, 120);
+      if (coNom.length < 3) throw new Error('Indiquez le nom de l’entreprise (3 caractères au moins).');
+      if (Object.values(pzPlat().orgs).some(o=>norm(o.nom) === norm(coNom)) || S.companies.some(c=>norm(c.nom) === norm(coNom))) throw new Error('Une entreprise porte déjà ce nom : précisez-le (ville, quartier…).');
+      if (!act) throw new Error('Choisissez le type d’activité.');
+      if (!FA_FORMES.some(([k])=>k === forme)) throw new Error('Choisissez la forme juridique.');
+      if (forme !== 'Association' && rccm.length < 4) throw new Error('Indiquez le numéro RCCM de l’entreprise.');
+      if (adresse.length < 3) throw new Error('Indiquez l’adresse du siège.');
+      if (!ville) throw new Error('Indiquez la ville du siège.');
+      if (!pzEmailOk(email)) throw new Error('Adresse e-mail de l’entreprise invalide.');
+      if (coTel && !/^[+0-9 ().-]{6,30}$/.test(coTel)) throw new Error('Numéro de téléphone de l’entreprise invalide.');
+      if (Vault.on && !(me.pub && Vault.priv)) throw new Error('Votre clé personnelle n’est pas chargée : déconnectez-vous puis reconnectez-vous, et réessayez.');
+      const co = newCompany(coNom, pays);
+      co.modules = faModules(act); co.secteur = act; co.tel = coTel;
+      Object.assign(co, { forme, rccm, ncc, adresse, ville, email });
+      co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[act] || 'services';
+      co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
+      co.acces = { [me.id]:{ role:'admin_ent' } };
+      const pers = S.companies.map(c=>(c.personnel || {})[me.id]).find(Boolean) || {};
+      co.personnel = { [me.id]:{ nom:pers.nom || me.nom || me.login, prenom:pers.prenom || '', email:pers.email || '', tel:pers.tel || '', fonction:'Administrateur principal', createdAt:nowIso() } };
+      co.departements = []; co.secuPerso = { tempHeures:72 };
+      co.couleur = PALETTE.find(p=>!S.companies.some(c=>c.couleur === p)) || PALETTE[S.companies.length % PALETTE.length];
+      let keyring = null;
+      if (Vault.on){
+        await Vault.newKey(co.id);
+        keyring = { [me.id]: await Vault.wrap(co.id, me.pub) }; co.cles = { [me.id]: await keyFp(me.pub) };
+        if (S.recovery?.pub){ keyring._recovery = await Vault.wrap(co.id, S.recovery.pub); co.cles._recovery = await keyFp(S.recovery.pub); }
+      }
+      const cnt = counters(co.id);
+      const docs = { entreprises:{ companyId:co.id, ...(await encObj(co.id, co)), _rev:uid() }, compteurs:{ companyId:co.id, ...(await encObj(co.id, cnt)), _rev:uid() } };
+      try{ await FNGROUP.create({ company:{ id:co.id, nom:coNom }, docs, keyring }); }
+      catch(e){ delete S.counters[co.id]; delete Vault.keys[co.id]; throw e; }
+      (RAW.docs.entreprises = RAW.docs.entreprises || {})[co.id] = docs.entreprises;
+      (RAW.docs.compteurs = RAW.docs.compteurs || {})[co.id] = docs.compteurs;
+      try{ const snap = await Store.root.get(); if (snap.exists){ RAW.meta = clone(snap.data()); applyMeta(RAW.meta); } }catch(e){}
+      await decodeAll();
+      audit('parametres', `Création de l’entreprise ${coNom} par son administrateur principal`, { companyId:co.id, module:'entreprises' });
+      if (canCompany(co.id)){ S.currentCompany = co.id; saveSession(); UI.route = 'parametres'; UI.pset = 'entreprise'; }
+      render();
+      toast(`${coNom} est créée. Complétez son identité (logo, centre des impôts…) dans Paramètres.`);
+    }}]);
+}
+/* ---------- menu du compte, en haut à droite (nom de l’utilisateur → petit menu) ---------- */
+function userMenuClose(){ document.getElementById('userMenu')?.remove(); document.getElementById('topUser')?.setAttribute('aria-expanded', 'false'); }
+function userMenuOpen(){
+  const u = currentUser(); if (!u) return;
+  if (document.getElementById('userMenu')){ userMenuClose(); return; }
+  document.getElementById('bellPanel')?.remove(); $('.comenu')?.remove();
+  const co = company(), cos = grpCos(), sa = isAdminG(u);
+  const role = sa ? ROLE_NAMES.admin : (co ? ROLE_NAMES[accessOf(u, co.id)?.role] || '' : '');
+  const chain = co ? (()=>{ try{ return verifyChain(co); }catch(e){ return { ok:true, count:0 }; } })() : null;
+  const out = S.securite.loginActif;
+  const m = document.createElement('div'); m.id = 'userMenu'; m.className = 'umenu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Menu du compte');
+  m.innerHTML = `<div class="um-hd"><span class="tb-av" aria-hidden="true">${esc(initials(u.nom || u.login))}</span><div style="min-width:0"><strong>${esc(u.nom || u.login)}</strong>${u.nom && u.login && u.nom !== u.login ? `<small>${esc(u.login)}</small>` : ''}${role ? `<small class="um-role">${esc(role)}</small>` : ''}</div></div>
+    ${co ? `<div class="um-co">Entreprise ouverte : <strong>${esc(co.nom)}</strong></div>` : ''}
+    ${groupOn() ? `<button type="button" role="menuitem" data-act="go" data-r="groupe">${icon('chart')} Mes entreprises</button>` : ''}
+    ${cos.length > 1 ? `<div class="um-lbl">Changer d’entreprise</div><div class="um-cos">${cos.map(c=>`<button type="button" role="menuitem" data-act="co-pick" data-id="${c.id}" class="${c.id === S.currentCompany ? 'on' : ''}"><span class="swatch" style="background:${esc(c.couleur)}"></span><span>${esc(c.nom)}</span></button>`).join('')}</div>` : ''}
+    ${groupCanCreate() ? '<button type="button" role="menuitem" data-act="grp-new">+ Créer une entreprise</button>' : can('entreprises') ? '<button type="button" role="menuitem" data-act="co-menu-new">+ Créer une entreprise</button><button type="button" role="menuitem" data-act="co-menu-manage">Gérer les entreprises</button>' : ''}
+    <hr>
+    ${out && !u.implicit ? '<button type="button" role="menuitem" data-act="pz-me">👤 Mon compte</button>' : ''}
+    <button type="button" role="menuitem" data-info="aide">❓ Aide et support</button>
+    ${out ? `<hr><button type="button" role="menuitem" class="um-out" data-act="logout">${icon('logout')} Se déconnecter</button><button type="button" role="menuitem" class="um-small" data-act="logout-all">Déconnecter tous mes appareils</button>` : ''}
+    <div class="um-ft">${Vault.on ? 'Données chiffrées · ' : ''}${Store.mode === 'db' ? 'données en ligne' : 'données sur cet appareil'}${chain ? ` · ${chain.ok ? `${chain.count} pièce(s) scellée(s)` : '<strong class="red">alerte d’intégrité</strong>'}` : ''}</div>`;
+  document.body.appendChild(m);
+  document.getElementById('topUser')?.setAttribute('aria-expanded', 'true');
+  m.querySelector('button')?.focus({ preventScroll:true });
+}
+/* fermeture : clic à l’extérieur, choix d’une ligne, touche Échap */
+document.addEventListener('click', e=>{
+  const m = document.getElementById('userMenu'); if (!m) return;
+  if (e.target.closest('#topUser')) return;
+  if (!m.contains(e.target) || e.target.closest('button')) setTimeout(userMenuClose, 0);
+}, true);
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('userMenu')){ userMenuClose(); document.getElementById('topUser')?.focus(); } });
+
 function renderShell(){
   const co = company(), u = currentUser();
   $('#sideCo').innerHTML = `
     <div class="logo ${S.logos[co.id]?.data?'':'initials'}">${logoImg(co) || esc(initials(co.nom))}</div>
     <div class="coname">${esc(co.nom)}${co.sigle?` <span style="opacity:.75;font-weight:500">(${esc(co.sigle)})</span>`:''}</div>
     <div class="cosub">${co.ncc?`NCC ${esc(co.ncc)}`:'Exercice '+esc(frDate(co.exDebut))+' – '+esc(frDate(co.exFin))}</div>
-    ${S.companies.length > 1 || can('entreprises') ? `<button class="coswitch" id="coSwitch" data-act="co-menu" aria-haspopup="true">Changer d’entreprise <span aria-hidden="true">▾</span></button>` : ''}`;
+    ${S.companies.length > 1 || can('entreprises') || groupCanCreate() ? `<button class="coswitch" id="coSwitch" data-act="co-menu" aria-haspopup="true">Changer d’entreprise <span aria-hidden="true">▾</span></button>` : ''}`;
   const pend = S.drafts.filter(d=>d.companyId===co.id && d.dtype==='facture').length;
   const bonsPend = S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon').length;
   const late = invoicesOf(co).filter(i=>payInfo(i, co).statut==='retard').length;
@@ -2950,13 +3199,8 @@ function renderShell(){
   const badge = { notifications:nfUnread, factures:pend, gestion:late, bons_e:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='E').length, bons_s:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='bon' && d.dir==='S').length, compta:S.drafts.filter(d=>d.companyId===co.id && d.dtype==='od').length, ...itvBadge(co), messagerie:MSG.co === co.id ? msgUnreadTotal() : 0 };
   $('#nav').innerHTML = navHtml(badge);
   const chain = verifyChain(co);
-  $('#sideFoot').innerHTML = `
-    <div><strong>${esc(u?.nom||u?.login||'')}</strong> · ${esc(isAdminG(u) ? ROLE_NAMES.admin : (ROLE_NAMES[accessOf(u, co.id)?.role] || ''))}</div>
-    ${Vault.on ? '<div>Entreprises cloisonnées et chiffrées</div>' : ''}
-    <div>${Store.mode==='db'?'Données partagées en ligne':'Données sur cet appareil'}</div>
-    <div>${chain.ok ? `${chain.count} pièce(s) scellée(s), intégrité vérifiée` : '<strong>Alerte d’intégrité</strong>'}</div>
- ${S.securite.loginActif && u && !u.implicit ? '<button class="coswitch" data-act="pz-me" style="margin-top:6px;justify-content:flex-start;gap:8px">👤 Mon compte</button>' : ''}<button class="coswitch" data-info="aide" style="margin-top:6px;justify-content:flex-start;gap:8px">❓ Aide et support</button>
-    ${S.securite.loginActif ? `<button class="coswitch" data-act="logout" style="margin-top:6px;justify-content:flex-start;gap:8px">${icon('logout').replace('<svg','<svg style="width:18px;height:18px;flex:none"')} Se déconnecter</button><button class="coswitch" data-act="logout-all" style="justify-content:flex-start;gap:8px;font-size:.85em">Déconnecter tous mes appareils</button>` : ''}`;
+  /* le nom, le rôle, Mon compte, l’aide et la déconnexion sont dans le menu du nom, en haut à droite */
+  $('#sideFoot').innerHTML = chain.ok ? '' : '<div><strong>Alerte d’intégrité</strong> : ouvrez Contrôles.</div>';
   $('#topTitle').textContent = co.nom; bellSync(co); msgSyncCo();
   if (UI.session && Vault.priv && SESS.k !== Vault.priv){ SESS.k = Vault.priv; sessSync(); }
   $('#app').classList.toggle('navopen', !!UI.navOpen);
@@ -2991,7 +3235,7 @@ function render(){
     stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
     itv:pgItv, itv_mes:pgItvMes, itv_demandes:pgItvDemandes, itv_planning:pgItvPlanning, itv_commandes:pgItvCommandes, itv_livraisons:pgItvLivraisons, itv_contrats:pgItvContrats, itv_equip:pgItvEquip, itv_fiche:pgItvFiche,
-    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne, messagerie:pgMessagerie };
+    personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne, messagerie:pgMessagerie, groupe:()=>pgGroupe(false) };
   $('#main').innerHTML = can(NAV.find(n=>n.r===UI.route)?.p) ? pageTabs() + (pages[UI.route] || pgDashboard)() : `<div class="card empty">Accès non autorisé pour votre profil.</div>`;
   if (UI.route === 'factures'){ renderImportStatus(); bindDrop(); }
   if (UI.route === 'messagerie') setTimeout(()=>msgAfterRender(true), 0);
@@ -5349,6 +5593,7 @@ function loginShell(inner){
     <div class="row" style="margin-top:14px"><span class="muted" style="font-size:.88em">Connecté : ${esc(userLabel())}</span><span class="spacer"></span>${S.securite.loginActif?'<button class="btn ghost sm" data-act="logout">Se déconnecter</button>':''}</div></div>`;
 }
 function renderChooser(){
+  if (groupOn()){ renderGroupChooser(); return; }
   loginShell(`<h1 style="margin:0 0 4px;font-size:1.3em">Choisissez votre entreprise</h1><p class="muted" style="margin:0 0 12px">Seules les entreprises qui vous sont attribuées apparaissent.</p>
     <div style="display:grid;gap:8px">${S.companies.slice().sort((a,b)=>a.nom.localeCompare(b.nom)).map(c=>`<button class="btn secondary" data-act="co-choose" data-id="${c.id}" style="justify-content:flex-start;padding:12px">
       ${safeSrc(S.logos[c.id]?.data)?`<img src="${safeSrc(S.logos[c.id].data)}" alt=""" style="width:28px;height:28px;object-fit:contain">`:`<span class="swatch" style="background:${esc(c.couleur)};width:22px;height:22px"></span>`}<span style="text-align:left"><strong>${esc(c.nom)}</strong><br><small class="muted">${esc(ROLE_NAMES[accessOf(currentUser(), c.id)?.role] || '')} · ${MODULES.filter(([m])=>(c.modules||MODULE_DEFAULTS)[m]!==false).map(m=>m[1]).join(', ')}</small></span></button>`).join('')}</div>
@@ -8111,7 +8356,7 @@ function bellPop(it){
 function bellUnpop(id){ const el = document.querySelector(`#bellToasts [data-bell="${id}"]`); if (!el) return; el.classList.add('out'); setTimeout(()=>el.remove(), 220); }
 function bellSync(co){
   const btn = document.getElementById('bellBtn'); if (!btn) return;
-  const u = currentUser(); document.getElementById('topUser').innerHTML = u ? `<span class="tb-av" aria-hidden="true">${esc(initials(u.nom||u.login))}</span><span class="tb-nm">${esc(u.nom||u.login)}</span>` : '';
+  const u = currentUser(), tu = document.getElementById('topUser'); tu.innerHTML = u ? `<span class="tb-av" aria-hidden="true">${esc(initials(u.nom||u.login))}</span><span class="tb-nm">${esc(u.nom||u.login)}</span><span class="tb-caret" aria-hidden="true">▾</span>` : ''; tu.hidden = !u;
   const items = bellItems(co), unread = items.filter(i=>!i.n.lu).length, key = (u?.id||'') + '|' + co.id;
   const badge = document.getElementById('bellBadge'); badge.hidden = !unread; badge.textContent = unread > 99 ? '99+' : unread;
   btn.setAttribute('aria-label', unread ? `Notifications : ${unread} non lue${unread>1?'s':''}` : 'Notifications');
@@ -9934,11 +10179,16 @@ document.addEventListener('click', async e=>{
     if ($('.comenu')){ $('.comenu').remove(); break; }
     const m = document.createElement('div'); m.className = 'comenu';
     m.innerHTML = S.companies.filter(c=>canCompany(c.id)).map(c=>`<button data-act="co-pick" data-id="${c.id}" class="${c.id===S.currentCompany?'on':''}"><span class="swatch" style="background:${esc(c.couleur)}"></span>${esc(c.nom)}</button>`).join('')
+      + (groupOn() ? `<hr><button data-act="go" data-r="groupe">${icon('chart')} Mes entreprises (vue d’ensemble)</button>` : '')
+      + (groupCanCreate() ? `<button data-act="grp-new">+ Créer une entreprise</button>` : '')
       + (can('entreprises') ? `<button data-act="co-menu-new">+ Ajouter une entreprise</button><button data-act="co-menu-manage">Gérer les entreprises</button>` : '');
     $('#sideCo').appendChild(m); break;
   }
   case 'co-pick': { $('.comenu')?.remove(); const id = b.dataset.id; if (!canCompany(id)) { accessDenied(id, 'changement'); toast('Accès refusé à cette entreprise.', true); break; } S.currentCompany = id; saveSession(); UI.filters = {}; UI.paieId = null; if (!allowedRoute(UI.route)) UI.route = firstRoute() || 'dashboard'; render(); toast(`${company().nom} ouverte.`); break; }
   case 'co-menu-new': $('.comenu')?.remove(); if (can('entreprises')) newCompanyModal(); break;
+  case 'grp-new': $('.comenu')?.remove(); groupNewCompanyModal(); break;
+  case 'grp-open': $('.comenu')?.remove(); grpOpen(b.dataset.id, b.dataset.r); break;
+  case 'user-menu': userMenuOpen(); break;
   case 'co-menu-manage': $('.comenu')?.remove(); UI.route = 'parametres'; UI.pset = 'entreprises'; render(); break;
   case 'logout-all': confirmModal('Déconnecter tous vos appareils', 'Toutes vos sessions mémorisées (sur les appareils qui partagent ces données) seront fermées. Vous devrez vous reconnecter partout.', 'Tout déconnecter', ()=>logoutAllDevices(), ''); break;
   case 'sec-sess': { if (!isAdminG(currentUser())) break; const d = +b.dataset.v; if (!SESS_CHOICES.includes(d)) break; S.securite.sessionJours = d; Store.saveMeta(); audit('securite', `Durée des sessions mémorisées réglée sur ${d} jour(s)`, { companyId:'', module:'securite' }); render(); break; }
@@ -11703,6 +11953,7 @@ document.addEventListener('change', async e=>{
 
 const MENU = [
   { t:'Tableau de bord', i:'home', rs:[['dashboard','Tableau de bord']] },
+  { t:'Mes entreprises', i:'chart', rs:[['groupe','Mes entreprises']] },
   { t:'Notifications', i:'bell', b:['notifications'], rs:[['notifications','Toutes les notifications'],['cl_notifs','Clinique']] },
   { t:'Messagerie', i:'chat', b:['messagerie'], rs:[['messagerie','Messagerie']] },
   { t:'Clinique', i:'id', rs:[['clinique','Vue d’ensemble'],['cl_patients','Patients'],['cl_consult','Consultations'],['cl_labo','Laboratoire'],['cl_pharma','Pharmacie'],['cl_caisse','Caisse et facturation']] },
