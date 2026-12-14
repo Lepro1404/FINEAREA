@@ -2065,10 +2065,7 @@ function nccKey(v){
 function nccSame(a, b){ const x = nccKey(a), y = nccKey(b); return !!(x && y && x.d === y.d && (!x.l || !y.l || x.l === y.l)); }
 /* Où le NCC de l'entreprise apparaît-il dans le texte de la pièce ? E = côté émetteur (en-tête, pied de page),
    D = bloc client, U = place inconnue, fne = début d'un n° FNE (le n° FNE commence par le NCC de l'émetteur). */
-function nccScan(text, ncc){
-  const k = nccKey(ncc), t = String(text || ''), r = { E:0, D:0, U:0, fne:false };
-  if (!k || !t) return r;
-  const re = new RegExp('(^|[^0-9])0*' + k.d.split('').join('[ .\\-]?') + '(?:[ .\\-]?([A-Za-z])(?![A-Za-zÀ-ÿ]))?(?![0-9])', 'g');
+function textZoner(t){
   const lines = t.split('\n'), starts = []; { let pos = 0; for (const l of lines){ starts.push(pos); pos += l.length + 1; } }
   const lineAt = i => { let lo = 0, hi = starts.length - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (starts[m] <= i) lo = m; else hi = m - 1; } return lo; };
   const cliLab = /^(?:client|doit|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|destinataire|acheteur|bill\s*to)\b/i;
@@ -2077,32 +2074,102 @@ function nccScan(text, ncc){
   const iL = t.indexOf('[BLOC GAUCHE'), iR = t.indexOf('[BLOC DROIT');
   let rEnd = -1; if (iL > -1 && iR > iL){ const q = t.slice(iR).search(/\n\n/); rEnd = q > -1 ? iR + q : t.length; }
   const firstCli = lines.findIndex(l=>cliLab.test(l.trim()) || l.split(/\s{3,}/).some(sg=>cliLab.test(sg.trim())));
+  const segsOf = line => { const out = [], rx = /\S(?:.*?\S)?(?=\s{3,}|$)/g; let g; while ((g = rx.exec(line))) out.push({ a:g.index, t:g[0] }); return out; };
+  const zone = at => {
+    if (iL > -1 && iR > iL && at > iL && at < iR) return 'E';
+    if (iL > -1 && iR > iL && at > iR && at < rEnd) return 'D';
+    const li = lineAt(at), line = lines[li], col = at - starts[li];
+    // libellé sur la même ligne : segment trouvé et segment juste avant (« NCC client :   1234567 A »)
+    const segs = segsOf(line), si = segs.findIndex(sg=>col >= sg.a && col < sg.a + sg.t.length), near = segs.slice(Math.max(0, si - 1), si + 1).map(sg=>sg.t).join(' ');
+    if (cliWord.test(near)) return 'D';
+    if (empWord.test(near)) return 'E';
+    // libellé de bloc dans les 6 lignes au-dessus
+    for (let j = li - 1; j >= Math.max(0, li - 6); j--){ const l = lines[j].trim(); if (!l || TABLE_END.test(l) || /d[ée]signation|^merci\b/i.test(l)) break; const sg = l.split(/\s{3,}/); if (sg.some(x=>cliLab.test(x.trim()))) return 'D'; if (sg.some(x=>empLab.test(x.trim()))) return 'E'; }
+    if (firstCli === -1 || li < firstCli || li >= lines.length - 8) return 'E';       // en-tête (avant le bloc client) ou pied de page
+    return 'U';
+  };
+  return { lines, starts, segsOf, zone };
+}
+/* Lecture photo (OCR) : O lu à la place de 0, l ou I à la place de 1, entre deux chiffres */
+const ocrDigits = t => String(t || '').replace(/(\d)[Oo](?=\d)/g, '$10').replace(/(\d)[Oo](?=\d)/g, '$10').replace(/(\d)[lI|](?=\d)/g, '$11').replace(/(\d)[lI|](?=\d)/g, '$11');
+/* Occurrences du NCC dans une ligne : chiffres éventuellement séparés (espaces, points, tirets, espaces insécables), lettre finale facultative */
+const NCC_SEP = '[ \\t.\\-\\u00a0\\u2000-\\u200b\\u202f]';
+function nccHits(str, k){
+  const t = ocrDigits(str), out = [];
+  const re = new RegExp('(^|[^0-9])0*' + k.d.split('').join(NCC_SEP + '{0,3}') + '(?:' + NCC_SEP + '{0,3}([A-Za-z])(?![A-Za-zÀ-ÿ]))?(?![0-9])', 'g');
+  const sepEnd = new RegExp('\\d' + NCC_SEP + '$'), sepDigit = new RegExp('^' + NCC_SEP + '\\d'), fneNext = new RegExp('^' + NCC_SEP + '{0,3}[A-Za-z]' + NCC_SEP + '{0,3}\\d{2}');
   let m;
   while ((m = re.exec(t))){
-    const at = m.index + m[1].length, lt = m[2], end = m.index + m[0].length, rest = t.slice(end);
-    if (end === re.lastIndex && m[0].length === m[1].length) re.lastIndex++;
+    const at = m.index + m[1].length, lt = m[2], rest = t.slice(m.index + m[0].length);
     if (lt && k.l && lt.toUpperCase() !== k.l) continue;                            // autre NCC (lettre différente)
-    if (/\d[ .\-]$/.test(t.slice(Math.max(0, at - 2), at)) || (!lt && /^[ .\-]\d/.test(rest))) continue;   // morceau d'un téléphone ou d'un autre numéro
-    if (!lt && /^[ .\-]?[A-Za-z][ .\-]?\d{2}/.test(rest)){ r.fne = true; continue; } // début d'un n° FNE
-    if (iL > -1 && iR > iL && at > iL && at < iR){ r.E++; continue; }
-    if (iL > -1 && iR > iL && at > iR && at < rEnd){ r.D++; continue; }
-    const li = lineAt(at), line = lines[li], col = at - starts[li];
-    // libellé sur la même ligne : segment du numéro et segment juste avant (« NCC client :   1234567 A »)
-    const segs = []; { const rx = /\S(?:.*?\S)?(?=\s{3,}|$)/g; let g; while ((g = rx.exec(line))) segs.push({ a:g.index, t:g[0] }); }
-    const si = segs.findIndex(sg=>col >= sg.a && col < sg.a + sg.t.length), near = segs.slice(Math.max(0, si - 1), si + 1).map(sg=>sg.t).join(' ');
-    if (cliWord.test(near)){ r.D++; continue; }
-    if (empWord.test(near)){ r.E++; continue; }
-    // libellé de bloc dans les 6 lignes au-dessus
-    let z = '';
-    for (let j = li - 1; j >= Math.max(0, li - 6) && !z; j--){ const l = lines[j].trim(); if (!l || TABLE_END.test(l) || /d[ée]signation|^merci\b/i.test(l)) break; const sg = l.split(/\s{3,}/); if (sg.some(x=>cliLab.test(x.trim()))) z = 'D'; else if (sg.some(x=>empLab.test(x.trim()))) z = 'E'; }
-    if (z){ r[z]++; continue; }
-    if (firstCli === -1 || li < firstCli || li >= lines.length - 8) r.E++;            // en-tête (avant le bloc client) ou pied de page
-    else r.U++;
+    if (sepEnd.test(t.slice(Math.max(0, at - 2), at)) || (!lt && sepDigit.test(rest))) continue;   // morceau d'un téléphone ou d'un autre numéro
+    if ((!lt && fneNext.test(rest)) || (lt && /^\d{2}/.test(rest))){ out.push({ at, fne:true }); continue; }   // début d'un n° FNE
+    out.push({ at, fne:false });
   }
+  return out;
+}
+/* Même découpage, à partir de la position réelle des textes sur la page du PDF (plus sûr que l'ordre du texte) */
+function geoZoner(geom){
+  const cliLab = /^(?:client|doit|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|destinataire|acheteur|bill\s*to)\b/i;
+  const empLab = /^(?:fournisseur|[ée]metteur|prestataire)\b/i;
+  const cliWord = /client|acheteur|destinataire|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|bill\s*to/i, empWord = /fournisseur|[ée]metteur|prestataire/i;
+  const isHead = l => l.segs.length >= 3 && l.segs.some(sg=>/d[ée]signation/i.test(sg.t));
+  return (pi, li, si, pre) => {
+    const pg = geom[pi], line = pg.lines[li], sg = line.segs[si], prev = line.segs[si - 1];
+    const near = (prev && sg.x - prev.x2 < 90 ? prev.t + ' ' : '') + (pre || '');
+    if (cliWord.test(near)) return 'D';
+    if (empWord.test(near)) return 'E';
+    for (let j = li - 1; j >= Math.max(0, li - 10); j--){
+      const l = pg.lines[j]; if (l.y - line.y > 170 || isHead(l) || l.segs.some(x=>TABLE_END.test(x.t.trim()))) break;
+      const lab = l.segs.find(x=>x.x <= sg.x2 + 10 && x.x2 >= sg.x - 25 && (cliLab.test(x.t.trim()) || empLab.test(x.t.trim())));
+      if (lab) return cliLab.test(lab.t.trim()) ? 'D' : 'E';
+    }
+    const h = pg.lines.find(isHead), span = Math.max(1, pg.maxY - pg.minY);
+    if (line.y - pg.minY < .12 * span) return 'E';                                   // pied de page
+    const top = h ? line.y > h.y : line.y > pg.maxY - .45 * span;
+    if (pi === 0 && top) return (sg.x + sg.x2) / 2 < pg.maxX * .5 ? 'E' : 'U';      // haut de la 1re page : gauche = émetteur
+    return 'U';
+  };
+}
+function nccScan(text, ncc, geom){
+  const k = nccKey(ncc), r = { E:0, D:0, U:0, fne:false };
+  if (!k) return r;
+  if (Array.isArray(geom) && geom.length){
+    const zone = geoZoner(geom);
+    geom.forEach((pg, pi)=>pg.lines.forEach((line, li)=>{
+      const J = line.segs.map(x=>x.t).join('   '), offs = []; let o = 0; line.segs.forEach(x=>{ offs.push(o); o += x.t.length + 3; });
+      for (const h of nccHits(J, k)){
+        if (h.fne){ r.fne = true; continue; }
+        let si = 0; while (si + 1 < offs.length && offs[si + 1] <= h.at) si++;
+        r[zone(pi, li, si, J.slice(offs[si], h.at))]++;
+      }
+    }));
+    return r;
+  }
+  const t = String(text || ''); if (!t) return r;
+  const Z = textZoner(t);
+  for (const h of nccHits(t, k)){ if (h.fne) r.fne = true; else r[Z.zone(h.at)]++; }
+  return r;
+}
+/* Où le nom de l'entreprise (raison sociale, sigle, autres noms) apparaît-il dans la pièce ? */
+function nameScan(text, co, geom){
+  const r = { E:0, D:0, U:0 };
+  const names = [co.nom, co.sigle, ...String(co.alias || '').split(',')].map(coreName).filter(n=>n.length >= 4);
+  if (!names.length) return r;
+  const has = s => { const n = ' ' + coreName(s) + ' '; return names.some(x=>n.includes(' ' + x + ' ')); };
+  const skip = s => /@|www\.|https?:/i.test(s) && !/client|doit|factur/i.test(s);
+  if (Array.isArray(geom) && geom.length){
+    const zone = geoZoner(geom);
+    geom.forEach((pg, pi)=>pg.lines.forEach((line, li)=>line.segs.forEach((sg, si)=>{ if (!skip(sg.t) && has(sg.t)) r[zone(pi, li, si, sg.t)]++; })));
+    return r;
+  }
+  const t = String(text || ''); if (!t) return r;
+  const Z = textZoner(t);
+  Z.lines.forEach((line, li)=>{ if (skip(line)) return; for (const sg of Z.segsOf(line)) if (has(sg.t)) r[Z.zone(Z.starts[li] + sg.a)]++; });
   return r;
 }
 /* Indices tirés du NCC de l'entreprise : chaque indice pointe vers la vente (V) ou l'achat (A). */
-function nccSignals(d, co, text, aiPos){
+function nccSignals(d, co, text, aiPos, geom){
   const me = co.ncc, out = { V:[], A:[] };
   if (!nccKey(me)) return out;
   const em = d.emetteur || {}, de = d.destinataire || {};
@@ -2113,10 +2180,12 @@ function nccSignals(d, co, text, aiPos){
   const fOwn = [d.fne, d.numero].map(fneNcc).filter(Boolean);
   if (fOwn.some(x=>nccSame(x, me))) out.V.push('le n° FNE commence par votre NCC');
   else if (fneNcc(d.fne) && fneCheck(d.fne).ok) out.A.push('le n° FNE a été émis par un autre NCC (' + fneNcc(d.fne) + ')');
-  const sc = nccScan(text, me);
+  const sc = nccScan(text, me, geom);
+  if (Array.isArray(geom) && geom.length && (sc.E > 0) !== (sc.D > 0)){ if (sc.E) out.A.length = 0; else out.V.length = 0; }
   if (sc.fne && !out.V.some(x=>/FNE/.test(x))) out.V.push('un n° FNE de la pièce commence par votre NCC');
   if (sc.E && !sc.D) out.V.push('votre NCC figure du côté de l’émetteur');
   if (sc.D && !sc.E) out.A.push('votre NCC figure dans le bloc client');
+  if (!out.V.length && !sc.E && !sc.fne && nccKey(em.ncc) && !nccSame(em.ncc, me) && !eS) out.A.push('l’émetteur a un autre NCC (' + em.ncc + ')');
   if (aiPos === 'emetteur' && !sc.D) out.V.push('la lecture situe votre NCC chez l’émetteur');
   if (aiPos === 'destinataire' && !sc.E) out.A.push('la lecture situe votre NCC dans le bloc client');
   return out;
@@ -2127,12 +2196,17 @@ function decideSens(d, aiSens, co, forced, ctx){
   const sE = partyScore(em, me), sD = partyScore(de, me);
   const res = (sens, how, sure) => ({ sens, how, sure });
   if (forced === 'A' || forced === 'V') return res(forced, forced==='A'?'Import en mode « factures fournisseurs »':'Import en mode « factures clients »', true);
-  let sig = { V:[], A:[] }; try{ sig = nccSignals(d, co, ctx && ctx.text, ctx && ctx.aiPos); }catch(e){}
+  let sig = { V:[], A:[] }; try{ sig = nccSignals(d, co, ctx && ctx.text, ctx && ctx.aiPos, ctx && ctx.geom); }catch(e){}
   if (sig.V.length && !sig.A.length) return res('V', `Facture client : ${sig.V[0]}, c’est donc vous le fournisseur`, true);
   if (sig.A.length && !sig.V.length) return res('A', `Facture fournisseur : ${sig.A[0]}`, true);
   if (sig.V.length && sig.A.length){
     const base = decideSensBase(d, aiSens, co, sE, sD);
     return res(base.sens, `Indices contradictoires (${sig.V[0]}, mais ${sig.A[0]}) : vérifiez`, false);
+  }
+  let nm = { E:0, D:0 }; try{ nm = nameScan(ctx && ctx.text, co, ctx && ctx.geom); }catch(e){}
+  if (Math.max(sE, sD) < .7){
+    if (nm.E && !nm.D) return res('V', 'Facture client : le nom de votre entreprise figure en en-tête, c’est donc vous le fournisseur', true);
+    if (nm.D && !nm.E) return res('A', 'Facture fournisseur : le nom de votre entreprise figure dans le bloc client', true);
   }
   return decideSensBase(d, aiSens, co, sE, sD);
 }
@@ -2592,7 +2666,7 @@ function fileKind(f){
   if (n.endsWith('.docx')) return 'docx';
   return 'autre';
 }
-let PDF_TABLE = [];   // désignations lues dans la colonne « Désignation » du PDF en cours de lecture
+let PDF_TABLE = [], PDF_GEOM = [];   // PDF_GEOM : repli si aucune liste n’est fournie   // désignations lues dans la colonne « Désignation » du PDF en cours de lecture
 const TABLE_END = /^(?:total|sous[\s\-]?total|r[ée]sum[ée]|cat[ée]gorie|arr[êe]t[ée]e?\b|montant\s+(?:total|h\.?t|t\.?t\.?c|net)|net\s+[àa]\s+payer|base\s+imposable)/i;
 function desColumn(lines, J){
   const isNum = t => /^[\d\s .,%()\-]+$/.test(t) && /\d/.test(t);
@@ -2622,7 +2696,7 @@ function desColumn(lines, J){
   }
   return rows.filter(r=>r.d);
 }
-function layoutPage(raw, firstPage){
+function layoutPage(raw, firstPage, geomOut){
   const items = raw.slice().sort((a,b)=> (b.y-a.y) || (a.x-b.x));
   const lines = []; let cur = null;
   items.forEach(i=>{ if (!cur || Math.abs(cur.y-i.y) > 3){ cur = {y:i.y, parts:[]}; lines.push(cur); } cur.parts.push(i); });
@@ -2630,6 +2704,7 @@ function layoutPage(raw, firstPage){
     l.parts.forEach(p=>{ if (s && p.x - s.x2 <= 7){ s.t += (p.x - s.x2 > 1 ? ' ' : '') + p.s; s.x2 = p.x + p.w; } else { s = {x:p.x, x2:p.x+p.w, t:p.s}; l.segs.push(s); } }); });
   const J = segs => segs.map(s=>s.t).join('   ');
   try{ PDF_TABLE.push(...desColumn(lines, J)); }catch(e){}
+  try{ const ys = items.map(i=>i.y); (geomOut || PDF_GEOM).push({ maxX:Math.max(1, ...items.map(i=>i.x+i.w)), minY:Math.min(...ys), maxY:Math.max(...ys), lines:lines.map(l=>({ y:l.y, segs:l.segs.map(sg=>({ x:sg.x, x2:sg.x2, t:sg.t })) })) }); }catch(e){}
   const maxX = Math.max(1, ...items.map(i=>i.x+i.w));
   const hEnd = lines.findIndex(l=>l.segs.length>=3 && /d[ée]signation/i.test(J(l.segs)));
   const head = hEnd > -1 ? lines.slice(0, hEnd) : lines.slice(0, Math.ceil(lines.length*0.4));
@@ -2650,13 +2725,13 @@ async function readPdf(file, wantImages){
   if (!lib) throw new Error('Lecteur PDF indisponible.');
   lib.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
   const pdf = await lib.getDocument({ data:new Uint8Array(await file.arrayBuffer()), isEvalSupported:false, disableFontFace:true }).promise;
-  let text = ''; const images = []; let first = null; PDF_TABLE = [];
+  let text = ''; const images = []; let first = null; PDF_TABLE = []; const geom = [];
   const n = Math.min(pdf.numPages, 5);
   for (let p=1; p<=n; p++){
     const page = await pdf.getPage(p);
     const tc = await page.getTextContent();
     // reconstitue les lignes dans l’ordre de lecture (haut → bas, gauche → droite)
-    text += layoutPage(tc.items.filter(i=>i.str && i.str.trim()).map(i=>({s:i.str, x:i.transform[4], y:Math.round(i.transform[5]), w:i.width||0})), p===1) + '\n\n';
+    text += layoutPage(tc.items.filter(i=>i.str && i.str.trim()).map(i=>({s:i.str, x:i.transform[4], y:Math.round(i.transform[5]), w:i.width||0})), p===1, geom) + '\n\n';
     if ((wantImages && p <= 2) || p === 1){
       const vp0 = page.getViewport({scale:1}); const scale = Math.min(2.4, 1600 / vp0.width);
       const vp = page.getViewport({scale}); const cv = document.createElement('canvas');
@@ -2667,7 +2742,7 @@ async function readPdf(file, wantImages){
       if (blob){ if (p===1) first = blob; if (wantImages && p<=2) images.push(blob); }
     }
   }
-  return { text:text.trim(), images, preview:first, pages:pdf.numPages, designations:PDF_TABLE.slice() };
+  return { text:text.trim(), images, preview:first, pages:pdf.numPages, designations:PDF_TABLE.slice(), geom };
 }
 async function readExcel(file){
   await loadScript(CDN.xlsx);
@@ -2739,7 +2814,7 @@ function heuristicParse(text, co){
   let sNom = field(sl, /raison\s*sociale\s*:?\s*(.*)$/i);
   r.etablissement = field(sl, /[ée]tablissement\s*:?\s*(.*)$/i);
   if (!sNom) sNom = r.etablissement;
-  if (!sNom) sNom = sl.find(l=>norm(l).length > 2 && !isLabel(l) && !bad.test(l) && !/facture|invoice|date|page|@|\d{6,}/i.test(l)) || '';
+  if (!sNom) sNom = sl.map(l=>l.split(/\s{3,}/)[0]).find(l=>norm(l).length > 2 && !isLabel(l) && !bad.test(l) && !/facture|invoice|date|page|@|\d{6,}/i.test(l)) || '';
   if (bad.test(sNom)) sNom = '';
   let cNom = field(cl, /^nom\s*:?\s*(.*)$/i) || field(cl, /raison\s*sociale\s*:?\s*(.*)$/i);
   if (!cNom && cl.length){ const first = cl[0].replace(lab,'').replace(/^[:\-\s]+/,'').trim(); cNom = first || (cl[1] && !isLabel(cl[1]) ? cl[1] : ''); }
@@ -2830,7 +2905,7 @@ function applyExtraction(d, r, co, mode, forced){
   if (ht && ttc && Math.abs(ht + tva + autres - ttc) > 1) anom.push('Total HT + TVA + autres taxes différent du Total TTC.');
   d.controles = { nbLignes:d.lignes.length, anomalies:anom };
   d.lecture = { mode, confiance: typeof r.confiance==='number' ? r.confiance : (mode==='ia'?.8:.35), remarques:[str(r.remarques)].concat(anom).filter(Boolean).join(' '), erreur:'' };
-  const dec = decideSens(d, str(r.sens_propose), co, forced, { text:r._texte || '', aiPos:str(r.ncc_entreprise).toLowerCase() });
+  const dec = decideSens(d, str(r.sens_propose), co, forced, { text:r._texte || '', geom:r._geom || null, aiPos:str(r.ncc_entreprise).toLowerCase() });
   if (dec.sure && !forced){
     const me = selfRef(co), wrong = dec.sens === 'V' ? d.destinataire : d.emetteur, them = dec.sens === 'V' ? d.emetteur : d.destinataire;
     if (wrong && them && (nccSame(wrong.ncc, co.ncc) || partyScore(wrong, me) >= .85) && !nccSame(them.ncc, co.ncc) && partyScore(them, me) < .5){
@@ -2890,18 +2965,24 @@ async function readInvoice(id, forced){
     if (!d.justificatif) uploadJustif(file, d.companyId).then(j=>{ if (j){ d.justificatif = j; Store.saveDraft(d); } });
     const kind = fileKind(file);
     const st = await aiStatus();
-    let text = '', images = [], colDes = [];
+    let text = '', images = [], colDes = [], geom = [], page1 = null;
     if (kind === 'pdf'){
       const r = await readPdf(file, st.on && st.images);
-      text = r.text; images = r.images; d.pages = r.pages; colDes = r.designations || [];
+      text = r.text; images = r.images; d.pages = r.pages; colDes = r.designations || []; geom = r.geom || []; page1 = r.preview || null;
       if (r.preview) setPreview(d.id, r.preview);
-      if (text.length < 40 && !images.length) throw new Error(st.on ? 'PDF scanné : la lecture d’image n’est pas disponible ici. Complétez les champs.' : 'PDF scanné : la lecture automatique n’est pas disponible ici. Complétez les champs.');
+      if (text.replace(/\s/g, '').length < 40 && !images.length && r.preview){        // PDF scanné : lecture du texte de l'image dans le navigateur
+        try{ text = await itvOcr(r.preview); geom = []; }catch(e){}
+      }
+      if (text.replace(/\s/g, '').length < 40 && !images.length) throw new Error('PDF scanné : texte illisible. Complétez les champs.');
     } else if (kind === 'image'){
       setPreview(d.id, file);
-      if (!st.on) throw new Error('Photo : la lecture automatique n’est pas disponible ici. Complétez les champs.');
-      if (!st.images) throw new Error('La lecture de photos n’est pas disponible ici. Importez plutôt le PDF, ou complétez les champs.');
-      if (sampleImages.mediaTypes && !sampleImages.mediaTypes.includes(file.type)) throw new Error(`Format d’image non pris en charge (${file.type||'inconnu'}). Utilisez JPG ou PNG.`);
-      images = [file];
+      if (!st.on || !st.images){                                                    // photo : lecture du texte dans le navigateur
+        try{ text = await itvOcr(file); }catch(e){ throw new Error((e && e.message) || 'Lecture de la photo impossible. Complétez les champs.'); }
+        if (text.replace(/\s/g, '').length < 15) throw new Error('Aucun texte lisible sur cette photo. Reprenez-la bien à plat, avec plus de lumière, ou complétez les champs.');
+      } else {
+        if (sampleImages.mediaTypes && !sampleImages.mediaTypes.includes(file.type)) throw new Error(`Format d’image non pris en charge (${file.type||'inconnu'}). Utilisez JPG ou PNG.`);
+        images = [file];
+      }
     } else if (kind === 'excel') text = await readExcel(file);
     else if (kind === 'docx') text = await readDocx(file);
     else if (kind === 'text') text = await file.text();
@@ -2926,8 +3007,15 @@ async function readInvoice(id, forced){
         const n = c.nums || {}; if (n.q > 0 && n.pu > 0 && n.m > 0 && Math.abs(n.q * n.pu - n.m) <= Math.max(1, n.m * 0.02)){ l.quantite = n.q; l.prix_unitaire = n.pu; l.montant_ht = n.m; } });
       result.designations_colonne = colDes.map(x=>x.d);
     }
-    if (result && typeof result === 'object') Object.defineProperty(result, '_texte', { value:text, enumerable:false });
+    if (result && typeof result === 'object'){ Object.defineProperty(result, '_texte', { value:text, enumerable:false }); Object.defineProperty(result, '_geom', { value:geom, enumerable:false }); }
     applyExtraction(d, result || {}, co, mode, forced || d.forced);
+    // NCC introuvable dans le texte du PDF (en-tête dessiné en image, police illisible) : lecture de l'image de la 1re page
+    if (!d.sensSure && !(forced || d.forced) && page1 && geom.length && nccKey(co.ncc)){
+      try{
+        const ocr = await itvOcr(page1), dec = decideSens(d, '', co, '', { text:ocr });
+        if (dec.sure){ applySens(d, co, dec.sens); d.sensSure = true; d.sensHow = dec.how + ' (lu sur l’image de la page)'; d.compteIaLibelle = dec.sens==='A' ? d.compteIaLibelleA : d.compteIaLibelleV; resolveCompte(d, co); }
+      }catch(e){}
+    }
     d.status = 'brouillon';
     audit('import', `Lecture de ${d.fileName} : ${TYPES[d.type].l} ${d.numero||''} ${d.tiers||''}`, {companyId:co.id, refId:d.id});
   }catch(e){
@@ -2935,6 +3023,7 @@ async function readInvoice(id, forced){
     d.lecture = { mode:'aucune', confiance:0, remarques:'', erreur:(e && e.message) || 'Lecture impossible : complétez les champs.' };
     if (!d.date) d.date = today();
     if (forced || d.forced){ d.type = (forced||d.forced)==='V' ? 'vente' : 'achat'; d.sensSure = true; d.sensHow = 'Mode d’import choisi'; }
+    else if (!d.sensConfirmed){ d.sensSure = false; d.sensHow = 'La pièce n’a pas pu être lue : indiquez s’il s’agit d’une facture client ou fournisseur'; }
     resolveCompte(d, co);
   }
   Store.saveDraft(d); refreshDraft(d);
