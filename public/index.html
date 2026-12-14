@@ -14062,5 +14062,13 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
 })();
 </script>
 
+<script id="test-demo">/* BRANCHE DE TEST UNIQUEMENT : ouverture automatique d'un compte fictif local */
+(function(){ if(!/demo/.test(location.search+(localStorage.fn_demo||''))) return; localStorage.fn_demo='demo';
+ var P='Essai-Mobile#2026';
+ setInterval(function(){ try{
+  if(document.querySelector('#suNom') && !window.__dm1){ window.__dm1=1; suNom.value='Awa Kone'; if(window.suCo) suCo.value='Boutique Awa'; suLogin.value='awa'; suPwd.value=P; suPwd2.value=P; doSetupAdmin(); }
+  else if(document.querySelector('#lgLogin') && !window.__dm2 && !loginBusy){ window.__dm2=1; lgLogin.value='awa'; lgPwd.value=P; doLogin(); }
+ }catch(e){ console.log(e); } }, 900);
+})();</script>
 </body>
 </html>
