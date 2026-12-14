@@ -490,6 +490,10 @@ label.busy{ opacity:.6; pointer-events:none; }
 .msg-toast button{ display:flex; flex-direction:column; gap:2px; text-align:left; background:none; border:0; color:inherit; font:inherit; padding:10px 14px; cursor:pointer; }
 .msg-toast span{ opacity:.8; font-size:.88em; }
 .tb-msg[hidden]{ display:none; }
+.msg-av{ position:relative; }
+.msg-dot{ position:absolute; right:-1px; bottom:-1px; width:12px; height:12px; border-radius:50%; border:2px solid var(--card,#fff); box-sizing:border-box; }
+.msg-dot.on{ background:#16a34a; } .msg-dot.off{ background:#dc2626; }
+.msg-h-t .msg-dot{ position:static; display:inline-block; width:10px; height:10px; border:0; margin-right:6px; vertical-align:middle; }
 .msg-cbtn{ padding:0 9px; }
 .msg-cbtn svg, .msg-callb svg, .fc-b svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 .msg-callb .msg-tx{ display:flex; align-items:center; gap:8px; font-weight:600; }
@@ -651,6 +655,7 @@ label.busy{ opacity:.6; pointer-events:none; }
       S.base = j.seq;
       if (mco && typeof j.msg === 'number' && typeof window.FNMSG.onTick === 'function'){ try{ window.FNMSG.onTick(mco, j.msg); }catch(e){} }
       if (mco && Array.isArray(j.calls) && typeof window.FNMSG.onCalls === 'function'){ try{ window.FNMSG.onCalls(mco, j.calls); }catch(e){} }
+      if (mco && j.pres && typeof window.FNMSG.onPres === 'function'){ try{ window.FNMSG.onPres(mco, j.pres); }catch(e){} }
       const paths = new Set(j.paths || []), parents = new Set(j.parents || []);
       for (const l of [...S.listeners]){
         if (j.reset || (l.kind === 'doc' ? paths.has(l.path) : parents.has(l.path))){ try{ await l.run(); }catch(e){ l.onErr && l.onErr(e); } }
@@ -687,7 +692,9 @@ label.busy{ opacity:.6; pointer-events:none; }
     callAct: b => api('POST', '/api/msg/call', b),
     /* fin d’appel quand la page se ferme : la requête part même si la page disparaît */
     callBye: b => { try{ fetch('/api/msg/call', { method:'POST', keepalive:true, credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-FN-Client':CLIENT }, body:JSON.stringify(b) }).catch(()=>{}); }catch(e){} },
-    onCalls:null,
+    onCalls:null, onPres:null,
+    /* page fermée : point rouge tout de suite chez les collègues */
+    presOff: () => { try{ fetch('/api/msg/presence', { method:'POST', keepalive:true, credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-FN-Client':CLIENT }, body:'{"off":true}' }).catch(()=>{}); }catch(e){} },
     kick: () => { if (S.listeners.size) schedule(60); } };
   window.finBridge = { __finareaServer:true, use: async name => {
     const s = await probe;
@@ -13243,7 +13250,7 @@ window.addEventListener('pagehide', ()=>{ clearTimeout(Store.localTimer); saveLo
      par l’administrateur de l’entreprise : identifiants des membres seulement.
    • Son, badge et notification du navigateur à l’arrivée d’un message.
    ===================================================================== */
-const MSG = { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0,
+const MSG = { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, pres:new Map(),
   loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false,
   rosterAt:0, rosterBusy:false, asked:false, q:'', got:new Set() };
 const MSG_TEXT_MAX = 4000, MSG_PDF_MAX = 3 * 1024 * 1024;
@@ -13253,14 +13260,14 @@ function msgOn(cid){
 }
 function msgReset(){
   MSG.urls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch(e){} });
-  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null });
+  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null, pres:new Map() });
 }
 /* appelée à chaque affichage : choisit l’entreprise suivie par la synchronisation */
 function msgSyncCo(){
   if (!window.FNMSG) return;
   const cid = S.currentCompany, u = currentUser(), on = msgOn(cid);
   window.FNMSG.co = on ? cid : null;
-  window.FNMSG.onTick = msgTick; window.FNMSG.onCalls = callOnRing;
+  window.FNMSG.onTick = msgTick; window.FNMSG.onCalls = callOnRing; window.FNMSG.onPres = (co, p) => { if (co === MSG.co && MSG.loaded) msgPresSet(p); };
   if (!on){ if (MSG.co) msgReset(); msgBadges(); return; }
   if (MSG.co !== cid || MSG.user !== u.id){ msgReset(); MSG.co = cid; MSG.user = u.id; msgLoad(); }
   msgBadges();
@@ -13276,6 +13283,31 @@ function msgPersonSub(id){
   const ds = co ? pzUserDepts(co, id).map(d=>d.nom) : [];
   return [ROLE_NAMES[(co?.acces?.[id] || {}).role] || ROLE_NAMES[p.role] || '', ds.join(', ')].filter(Boolean).join(' · ');
 }
+/* présence : point vert = Finarea ouvert sur un appareil de la personne, point rouge = hors ligne */
+function msgPresSet(p, quiet){
+  if (!p || typeof p !== 'object') return;
+  if (!(MSG.pres instanceof Map)) MSG.pres = new Map();
+  let changed = false;
+  for (const [id, v] of Object.entries(p)){
+    if (!v || typeof v !== 'object') continue;
+    const prev = MSG.pres.get(id), on = !!v.on, at = Date.now() - Math.max(0, +v.ago || 0) * 1000;
+    if (!prev || prev.on !== on || (!on && Math.abs(prev.at - at) > 60000)) changed = true;
+    MSG.pres.set(id, { on, at });
+  }
+  if (changed && !quiet) msgRefresh();
+}
+const msgOnline = id => !!(MSG.pres instanceof Map && MSG.pres.get(id)?.on);
+function msgSeenText(id){
+  const p = MSG.pres instanceof Map ? MSG.pres.get(id) : null;
+  if (p?.on) return 'En ligne';
+  if (!p) return 'Hors ligne';
+  const min = Math.floor((Date.now() - p.at) / 60000), d = new Date(p.at), t = new Date(), y = new Date(Date.now() - 86400000);
+  const when = min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : d.toDateString() === t.toDateString() ? 'aujourd’hui à ' + msgTime(d.toISOString())
+    : d.toDateString() === y.toDateString() ? 'hier à ' + msgTime(d.toISOString()) : 'le ' + d.toLocaleDateString('fr-FR', { day:'numeric', month:'long' });
+  return 'Hors ligne · vu ' + when;
+}
+function msgDot(id){ if (!id || !msgPerson(id)) return ''; const on = msgOnline(id), t = on ? 'En ligne' : 'Hors ligne';
+  return `<span class="msg-dot ${on ? 'on' : 'off'}" title="${t}" role="img" aria-label="${t}"></span>`; }
 function msgTitle(conv){ const d = msgDeptOf(conv); return d ? msgDeptName(d) : msgName(msgPeer(conv)); }
 const msgGroup = conv => MSG.groups.find(g=>'d:' + g.id === conv);
 /* une conversation « me concerne » (badge, son, notification) : privée, ou département dont je suis membre */
@@ -13314,7 +13346,7 @@ async function msgLoad(){
     try{
       const j = await window.FNMSG.state(cid);
       if (MSG.co !== cid || MSG.user !== uid0) return;
-      MSG.me = j.me; MSG.admin = !!j.admin; MSG.ice = Array.isArray(j.ice) ? j.ice : null; MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
+      MSG.me = j.me; MSG.admin = !!j.admin; MSG.ice = Array.isArray(j.ice) ? j.ice : null; MSG.pres = new Map(); msgPresSet(j.pres, true); MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
       MSG.convs = new Map((j.convs || []).map(c=>[c.conv, c])); MSG.convs.forEach(c=>MSG.got.add(c.last.id));
       MSG.reads = new Map(); (j.reads || []).forEach(r=>msgSetRead(r));
       MSG.max = Math.max(MSG.max, +j.max || 0);
@@ -13572,7 +13604,7 @@ function msgListHtml(){
   const q = norm(MSG.q || ''), co = company();
   const item = (conv, title, sub, c) => { const act = MSG.open === conv, un = c?.unread || 0;
     return `<button type="button" class="msg-it${act ? ' on' : ''}${un ? ' un' : ''}" data-act="msg-open" data-conv="${esc(conv)}" ${act ? 'aria-current="true"' : ''}>
-      <span class="msg-av${conv.startsWith('d:') ? ' grp' : ''}" aria-hidden="true">${conv.startsWith('d:') ? icon('users') : esc(initials(title))}</span>
+      <span class="msg-av${conv.startsWith('d:') ? ' grp' : ''}">${conv.startsWith('d:') ? icon('users') : `<span aria-hidden="true">${esc(initials(title))}</span>` + msgDot(msgPeer(conv))}</span>
       <span class="msg-it-b"><span class="msg-it-t"><strong>${esc(title)}</strong>${c?.last ? `<small>${esc(msgWhen(c.last.at))}</small>` : ''}</span>
       <span class="msg-it-s"><span>${esc(c?.last ? msgPreview(c.last) : sub)}</span>${un ? `<span class="count" aria-label="${un} non lu${un>1?'s':''}">${un}</span>` : ''}</span></span></button>`; };
   const groups = MSG.groups.map(g=>({ conv:'d:' + g.id, title:msgDeptName(g.id), g })).filter(x=>!q || norm(x.title).includes(q))
@@ -13627,7 +13659,7 @@ function msgHeadHtml(){
   const c = MSG.convs.get(conv);
   return `<button type="button" class="btn ghost sm msg-back" data-act="msg-back" aria-label="Retour aux conversations">← Retour</button>
     <span class="msg-av${d ? ' grp' : ''}" aria-hidden="true">${d ? icon('users') : esc(initials(msgTitle(conv)))}</span>
-    <div class="msg-h-t"><strong>${esc(msgTitle(conv))}</strong><small>${esc(sub)}</small></div>
+    <div class="msg-h-t"><strong>${d ? '' : msgDot(peer)}${esc(msgTitle(conv))}</strong><small>${esc(d || !msgPerson(peer) ? sub : [msgSeenText(peer), sub].filter(Boolean).join(' · '))}</small></div>
     ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}
     ${peer && msgPerson(peer) && callSupported() ? `<button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="0" title="Appeler" aria-label="Appeler ${esc(msgTitle(conv))}">${CALL_ICON}</button><button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="1" title="Appel vidéo" aria-label="Appel vidéo avec ${esc(msgTitle(conv))}">${CALL_VIDEO_ICON}</button>` : ''}`;
 }
@@ -13687,7 +13719,7 @@ function msgAutoGrow(ta){ ta.style.height = 'auto'; ta.style.height = Math.min(t
 function msgComposerState(){ const b = $('#msgSendBtn'); if (b){ b.disabled = MSG.sending; b.textContent = MSG.sending ? 'Envoi…' : 'Envoyer'; } }
 function msgNewModal(){
   const co = company(), ppl = [...MSG.people].sort((a, b)=>a.nom.localeCompare(b.nom, 'fr'));
-  const row = p => `<button type="button" class="msg-it" data-pick="${esc(msgDm(MSG.me, p.id))}" data-q="${esc(norm(p.nom + ' ' + p.login + ' ' + msgPersonSub(p.id)))}"><span class="msg-av" aria-hidden="true">${esc(initials(p.nom))}</span><span class="msg-it-b"><strong>${esc(p.nom)}</strong><span class="msg-it-s"><span>${esc(msgPersonSub(p.id))}</span></span></span></button>`;
+  const row = p => `<button type="button" class="msg-it" data-pick="${esc(msgDm(MSG.me, p.id))}" data-q="${esc(norm(p.nom + ' ' + p.login + ' ' + msgPersonSub(p.id)))}"><span class="msg-av"><span aria-hidden="true">${esc(initials(p.nom))}</span>${msgDot(p.id)}</span><span class="msg-it-b"><strong>${esc(p.nom)}</strong><span class="msg-it-s"><span>${esc([msgOnline(p.id) ? 'En ligne' : '', msgPersonSub(p.id)].filter(Boolean).join(' · '))}</span></span></span></button>`;
   const grow = g => `<button type="button" class="msg-it" data-pick="d:${esc(g.id)}" data-q="${esc(norm(msgDeptName(g.id)))}"><span class="msg-av grp" aria-hidden="true">${icon('users')}</span><span class="msg-it-b"><strong>${esc(msgDeptName(g.id))}</strong><span class="msg-it-s"><span>Tout le département · ${g.members.length} membre${g.members.length>1?'s':''}</span></span></span></button>`;
   const w = modal('Nouveau message', `<input type="search" id="msgPickQ" placeholder="Nom, fonction ou département" aria-label="Rechercher un destinataire">
     <div class="msg-pick">${MSG.groups.length ? `<div class="msg-sec">Départements</div>${MSG.groups.map(grow).join('')}` : ''}
@@ -13864,6 +13896,7 @@ async function callStart(conv, video){
   if (CALL.cur && CALL.cur.state === 'ended') callClose();
   if (CALL.cur) return toast('Un appel est déjà en cours.', true);
   const peer = msgPeer(conv); if (!peer || !msgPerson(peer)) return toast('Cette personne ne fait plus partie de l’entreprise.', true);
+  if (!msgOnline(peer)) toast(`${msgName(peer)} est hors ligne : son téléphone ne sonnera que si Finarea est ouvert. Sinon, l’appel sera noté manqué.`);
   const cur = CALL.cur = { role:'out', conv, peer, name:msgName(peer), video:!!video, co:MSG.co, state:'start', id:null, mic:true, cam:true };
   callUi();
   try{
@@ -13972,6 +14005,7 @@ function callClose(){
   const box = document.getElementById('fnCall'); if (box){ box.querySelectorAll('video').forEach(v=>{ try{ v.srcObject = null; }catch(e){} }); box.remove(); }
 }
 /* fermeture de la page pendant un appel : l’autre personne est prévenue tout de suite */
+window.addEventListener('pagehide', ()=>{ if (MSG.co) window.FNMSG?.presOff(); });
 window.addEventListener('pagehide', ()=>{
   const cur = CALL.cur; if (!cur || !cur.id || cur.state === 'ended') return;
   window.FNMSG.callBye({ co:cur.co, act: cur.role === 'in' && cur.state === 'ringing' ? 'decline' : cur.state === 'ringing' ? 'cancel' : 'end', id:cur.id });
