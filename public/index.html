@@ -1039,6 +1039,22 @@ function accessOf(u, cid){
   const co = S.companies.find(c=>c.id===cid); if (!co) return null;
   return (co.acces || {})[u.id] || null;
 }
+/* ---------- modules confiés à une personne ----------
+   Enregistré dans le document des comptes (u.mods), que seul l’administrateur de l’entreprise peut changer
+   et que le serveur applique lui aussi : { <entreprise>: { stock:'gere', facturation:'utilise', … } }.
+   Absent = tous les modules (selon le profil et les départements). Sans effet pour les administrateurs. */
+const MOD_LEVELS = [['','Pas d’accès'],['utilise','Utilise (droits de son profil)'],['gere','Responsable (tous les droits du module)']];
+function modsOf(u, cid){
+  if (!u || !cid || u.implicit || u.role === 'admin') return null;
+  const m = u.mods && typeof u.mods === 'object' ? u.mods[cid] : null;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const co = S.companies.find(c=>c.id===cid), a = co && (co.acces || {})[u.id];
+  if (a && ['admin','admin_ent'].includes(a.role)) return null;
+  return m;
+}
+/* effet sur un droit : false = module non confié, true = responsable du module, undefined = selon le profil */
+function modCap(u, cid, perm){ const mod = PERM_MODULE[perm]; if (!mod) return undefined; const m = modsOf(u, cid); if (!m) return undefined; if (!m[mod]) return false; return m[mod] === 'gere' ? true : undefined; }
+const modsLabel = (u, cid) => { const m = modsOf(u, cid); return m ? (MODULES.filter(([k])=>m[k]).map(([k, l])=>l + (m[k]==='gere' ? ' (responsable)' : '')).join(', ') || 'Aucun module') : ''; };
 function canCompany(cid){ if (!cid) return false; const u = currentUser(); if (!accessOf(u, cid)) return false; if (!isAdminG(u) && pzSuspended(cid)) return false; return !Vault.on || u.implicit || !!Vault.keys[cid]; }
 function moduleOn(cid, mod){ const co = S.companies.find(c=>c.id===cid); return !!co && (!mod || ((co.modules || MODULE_DEFAULTS)[mod] !== false && ((pzOrg(cid) || {}).modules || {})[mod] !== false)); }   // licence de l’éditeur + choix de l’entreprise
 function can(perm, cid){
@@ -1060,6 +1076,7 @@ function can(perm, cid){
   if (u.implicit || isAdminG(u)) return true;
   const a = accessOf(u, cid); if (!a) return false;
   if (a.role === 'admin' || a.role === 'admin_ent') return true;       // niveau 2 : l'utilisateur a-t-il le droit ?
+  const cap = modCap(u, cid, perm); if (cap !== undefined) return cap;  // modules confiés à cette personne
   const has0 = p => (a.perms && a.perms[p] !== undefined) ? !!a.perms[p] : !!(S.roles[a.role] && S.roles[a.role][p]);
   const coD = companyById(cid), has = p => has0(p) || pzDeptHas(coD, u.id, p);   // + droits des départements actifs
   if (has(perm)) return true;
@@ -5044,6 +5061,7 @@ function userModal(u){
         audit('securite', `${!before ? 'Accès accordé' : !next ? 'Accès retiré' : 'Accès modifié'} : ${login} sur ${co.nom}`, { companyId:co.id, module:'utilisateurs', avant:before ? describeAcces(JSON.parse(before)) : 'aucun accès', apres:next ? describeAcces(next) : 'aucun accès' });
       }
       u.acces = Object.fromEntries(Object.entries(u.acces||{}).filter(([cid])=>!rows.some(r=>r.co?.id===cid)).concat(rows.filter(r=>r.on && r.co).map(r=>[r.co.id, r.co.acces[u.id].role])));
+      if (u.mods && typeof u.mods === 'object'){ rows.filter(r=>!r.on && r.co).forEach(r=>{ delete u.mods[r.co.id]; }); if (!Object.keys(u.mods).length) delete u.mods; }
       if (actif && u.pending) delete u.pending;
       if ((pwd || wasPending) && Vault.on && u.pub){ const fp = await keyFp(u.pub); S.companies.forEach(c=>{ if (c.acces?.[u.id] && canAdminCompany(c.id)) c.cles = { ...(c.cles||{}), [u.id]:fp }; }); }
       if (beforeRole !== u.role || isNew) audit('utilisateur', `${isNew?'Création':'Modification'} du compte ${login} (${type==='admin'?'administrateur général':'utilisateur'}${actif?'':', désactivé'})${pwd&&!isNew?', mot de passe changé':''}`, { companyId:'', module:'utilisateurs', avant:isNew?'':ROLE_NAMES[beforeRole]||beforeRole, apres:ROLE_NAMES[u.role]||u.role });
@@ -7472,10 +7490,14 @@ function cliHome(){
   const cid = S.currentCompany; if (!cid || !moduleOn(cid, 'clinique') || cliIsAdmin(cid) || !can('clinique_voir')) return 'dashboard';
   return (cliDeptsOf().length || cliStaffOnly()) ? 'clinique' : 'dashboard';
 }
-const homeRoute = () => { try{ return cliHome(); }catch(e){ return 'dashboard'; } };
+const MOD_HOME = { stock:'stock', flotte:'flotte', interventions:'itv', paie:'paie', tresorerie:'caisse', facturation:'gestion', compta:'journal' };
+function modHome(){ const m = modsOf(currentUser(), S.currentCompany); if (!m) return ''; const ks = Object.keys(m).filter(k=>m[k] && moduleOn(S.currentCompany, k)); if (ks.length !== 1) return '';
+  const r = ks[0] === 'interventions' && !can('itv_voir') ? 'itv_mes' : MOD_HOME[ks[0]]; return r && allowedRoute(r) ? r : ''; }
+const homeRoute = () => { try{ return modHome() || cliHome(); }catch(e){ return 'dashboard'; } };
 /* un autre utilisateur possède-t-il un droit dans cette entreprise ? (liste des médecins pour l’orientation) */
 function cliUserHas(userId, perm, co){
   const a = (co.acces || {})[userId]; if (!a) return false;
+  const cap = modCap(S.users.find(x=>x.id===userId), co.id, perm); if (cap !== undefined) return cap;
   const has = p => (a.perms && a.perms[p] !== undefined) ? !!a.perms[p] : !!(S.roles[a.role] && S.roles[a.role][p]);
   return has(perm) || (typeof pzDeptHas === 'function' && pzDeptHas(co, userId, perm));
 }
@@ -10848,7 +10870,7 @@ function pgPersonnel(){
         <select data-flt="pers.e" style="width:auto"><option value="">Tous les établissements</option>${pzEtabs(co).map(e=>`<option ${f.e===e?'selected':''}>${esc(e)}</option>`).join('')}</select></div>
       <div class="tablewrap"><table><thead><tr><th>Nom et prénom · fonction</th><th>Identifiant</th><th>Département · établissement</th><th>Dernière connexion · création</th><th>Statut</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
       ${list.length ? list.map(u=>{ const p = pzPers(co, u), a = co.acces[u.id];
-        return `<tr class="${u.actif?'':'cancel'}"><td><strong>${esc(u.nom)}</strong><br><small class="muted">${esc(p.fonction || ROLE_NAMES[a.role] || a.role)}</small>${u.resetDemande?'<br><span class="tag warn">Réinitialisation demandée</span>':''}</td><td><code style="white-space:nowrap">${esc(pzShowLogin(u.login))}</code></td>
+        return `<tr class="${u.actif?'':'cancel'}"><td><strong>${esc(u.nom)}</strong><br><small class="muted">${esc(p.fonction || ROLE_NAMES[a.role] || a.role)}</small>${modsLabel(u, co.id)?`<br><small class="muted">Modules : ${esc(modsLabel(u, co.id))}</small>`:''}${u.resetDemande?'<br><span class="tag warn">Réinitialisation demandée</span>':''}</td><td><code style="white-space:nowrap">${esc(pzShowLogin(u.login))}</code></td>
         <td>${esc(pzUserDepts(co, u.id).map(d=>d.nom + (d.responsableId===u.id?' (resp.)':'') + (d.actif===false?' — désactivé':'')).join(', ') || '—')}<br><small class="muted">${esc(p.etab || 'Établissement non précisé')}</small></td>
         <td>${esc(frDateTime(u.lastLogin) || 'Jamais connecté')}<br><small class="muted">Créé le ${esc(frDate(u.createdAt))}</small></td><td>${pzTag(u)}${u.mustSetup && u.tempExp && Date.parse(u.tempExp) < Date.now() ? ' <span class="tag danger">Accès provisoire expiré</span>' : ''}</td><td>${acts(u)}</td></tr>`; }).join('')
         : '<tr><td colspan="6" class="muted">Aucun membre du personnel ne correspond.</td></tr>'}
@@ -10906,6 +10928,7 @@ function pgPersonnel(){
 function pzEffective(co, u, p){
   const a = co.acces?.[u.id]; if (!a || !moduleOn(co.id, PERM_MODULE[p])) return false;
   if (['admin','admin_ent'].includes(a.role)) return true;
+  const cap = modCap(u, co.id, p); if (cap !== undefined) return cap;
   const has0 = k => (a.perms && a.perms[k] !== undefined) ? !!a.perms[k] : !!(S.roles[a.role] && S.roles[a.role][k]);
   const has = k => has0(k) || pzDeptHas(co, u.id, k);
   return has(p) || Object.entries(IMPLIES).some(([k, v])=>v===p && has(k));
@@ -10920,6 +10943,7 @@ function pzUserModal(u){
   const roles = Object.entries(ROLE_NAMES).filter(([k])=>k !== 'admin');
   const ds = pzDepts(co, true), mine = u ? pzUserDepts(co, u.id).map(d=>d.id) : [];
   const custom = !!(a && a.perms);
+  const msNow = u ? modsOf(u, co.id) : null, msMods = MODULES.filter(([m])=>moduleOn(co.id, m));
   modal(isNew ? 'Créer un utilisateur' : `Modifier : ${esc(u.nom)}`, `
     <div class="grid"><label class="f"><span>Nom</span><input id="pzNom" value="${esc(p.nom || (u ? u.nom : ''))}"></label><label class="f"><span>Prénom</span><input id="pzPrenom" value="${esc(p.prenom || '')}"></label></div>
     <div class="grid"><label class="f"><span>Adresse e-mail</span><input id="pzMail" type="email" value="${esc(p.email || '')}"></label><label class="f"><span>Téléphone</span><input id="pzTel" type="tel" value="${esc(p.tel || '')}"></label></div>
@@ -10927,6 +10951,12 @@ function pzUserModal(u){
     <label class="f"><span>Établissement d’affectation</span><select id="pzEtab"><option value="">—</option>${pzEtabs(co).filter(e=>pzEtabOn(co, e) || e===p.etab).map(e=>`<option ${p.etab===e?'selected':''}>${esc(e)}</option>`).join('')}</select></label></div>
     <div class="grid"><label class="f"><span>Rôle (profil)</span><select id="pzRole">${roles.map(([k, l])=>`<option value="${k}" ${(a?.role || 'lecteur')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></label>
     <label class="f"><span>Statut du compte</span><select id="pzStat" ${isNew?'':'disabled'}><option value="actif">${isNew?'Actif — en attente de première connexion':esc(PZ_STATUTS[pzStatut(u)][0])}</option>${isNew?'<option value="desactive">Désactivé (activation ultérieure)</option>':''}</select></label></div>
+    <div id="pzMsWrap"><h3>Modules confiés</h3>
+    <p class="muted" style="margin-top:-4px;font-size:.88em">Ce que cette personne peut ouvrir dans ${esc(co.nom)}. Les autres modules lui restent fermés, à l’écran comme sur le serveur.</p>
+    <label class="check"><input type="radio" name="pzMs" value="tous" ${msNow?'':'checked'}><span>Tous les modules<small>Une même personne gère tout, selon son profil et ses départements.</small></span></label>
+    <label class="check"><input type="radio" name="pzMs" value="certains" ${msNow?'checked':''}><span>Seulement certains modules<small>Par exemple uniquement le stock : elle ne voit rien d’autre.</small></span></label>
+    <div id="pzMsBox" class="pzms" style="${msNow?'':'display:none'}">${msMods.map(([m, l])=>`<label class="pzms-row"><span>${esc(l)}</span><select class="pzM" data-m="${m}" aria-label="Accès au module ${esc(l)}">${MOD_LEVELS.map(([v, t])=>`<option value="${v}" ${(msNow && msNow[m] || '')===v?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`).join('')}</div></div>
+    <p id="pzMsAdm" class="muted" style="font-size:.88em;display:none">L’administrateur principal a accès à tous les modules.</p>
     <h3>Département(s) d’affectation</h3>
     ${ds.length ? `<div class="pzds">${ds.map(d=>`<label class="check" style="padding:3px 0"><input type="checkbox" class="pzD" value="${d.id}" ${mine.includes(d.id)?'checked':''}><span>${esc(d.nom)}${d.actif===false?' <small>(désactivé)</small>':''}<small>Code ${esc(pzPrefix(d))} · droits : ${esc(pzPermList(d.perms).join(', ') || 'aucun')}</small></span></label>`).join('')}</div>
       <p class="muted" style="font-size:.85em">${isNew ? 'L’identifiant provisoire est construit à partir du code du premier département coché (ex. LAB-2026-0048).' : 'Les droits propres à chaque département se règlent dans la fiche du département.'}</p>` : '<p class="muted">Aucun département : créez-en dans l’onglet Départements (facultatif).</p>'}
@@ -10946,6 +10976,12 @@ function pzUserModal(u){
       const dsel = $$('.pzD', w).filter(x=>x.checked).map(x=>x.value);
       const perso = $('input[name=pzPm]:checked', w)?.value === 'perso';
       const perms = perso ? Object.fromEntries(Object.entries(pzReadMatrix(w)).filter(([k])=>!PZ_NO_DELEGATE.includes(k))) : null;
+      let mods = null;
+      if (role !== 'admin_ent' && $('input[name=pzMs]:checked', w)?.value === 'certains'){
+        const keep = msNow ? Object.fromEntries(Object.entries(msNow).filter(([m])=>!msMods.some(x=>x[0]===m))) : {};   // modules désactivés pour l’instant : choix conservé
+        mods = { ...keep, ...Object.fromEntries($$('.pzM', w).filter(x=>MOD_LEVELS.some(([v])=>v && v===x.value)).map(x=>[x.dataset.m, x.value])) };
+        if (!$$('.pzM', w).some(x=>x.value)) throw new Error('Choisissez au moins un module, ou cochez « Tous les modules ».');
+      }
       const full = prenom ? `${prenom} ${nom.toUpperCase()}` : nom;
       let target = u, pwd = null;
       if (isNew){
@@ -10957,22 +10993,27 @@ function pzUserModal(u){
         if (Vault.on){ const kp = await Vault.makeKeyPair(pwd); target.pub = kp.pub; target.priv = kp.priv; }
         S.users.push(target);
       }
-      const before = a ? describeAcces(a) : 'aucun accès', beforeD = u ? pzUserDepts(co, u.id).map(d=>d.nom).join(', ') : '';
+      const before = (a ? describeAcces(a) : 'aucun accès') + (u && modsLabel(u, co.id) ? ' · modules : ' + modsLabel(u, co.id) : ''), beforeD = u ? pzUserDepts(co, u.id).map(d=>d.nom).join(', ') : '';
       target.nom = full; if (eh) target.emailH = eh; else delete target.emailH;
       co.acces = co.acces || {}; co.acces[target.id] = { role, ...(perms ? { perms } : {}) };
       target.acces = { ...(target.acces || {}), [co.id]:role }; if (!isAdminG(target)) target.role = role;
+      const ms = { ...(target.mods && typeof target.mods === 'object' ? target.mods : {}) }; if (mods) ms[co.id] = mods; else delete ms[co.id];
+      if (Object.keys(ms).length) target.mods = ms; else delete target.mods;
       co.personnel = co.personnel || {}; co.personnel[target.id] = { ...(co.personnel[target.id] || {}), nom, prenom, email, tel, fonction, etab, ...(isNew ? { createdAt:nowIso() } : {}) };
       (co.departements || []).forEach(d=>{ d.membres = d.membres || {}; const on = dsel.includes(d.id);
         if (on && !d.membres[target.id]) d.membres[target.id] = {}; if (!on && d.membres[target.id]){ delete d.membres[target.id]; if (d.responsableId === target.id) d.responsableId = ''; } });
       pzSyncCount(co);
       Store.saveCompany(co); Store.saveMeta();
-      const afterD = pzUserDepts(co, target.id).map(d=>d.nom).join(', ');
-      if (isNew) audit('utilisateur', `Création du compte de ${full} (${fonction || ROLE_NAMES[role]}) — identifiant provisoire ${pzShowLogin(target.login)}`, { companyId:co.id, module:'utilisateurs', apres:`${describeAcces(co.acces[target.id])}${afterD?' · départements : '+afterD:''}` });
-      else audit('utilisateur', `Modification de la fiche de ${full}`, { companyId:co.id, module:'utilisateurs', avant:`${before}${beforeD?' · '+beforeD:''}`, apres:`${describeAcces(co.acces[target.id])}${afterD?' · '+afterD:''}` });
+      const afterD = pzUserDepts(co, target.id).map(d=>d.nom).join(', '), afterM = modsLabel(target, co.id) ? ' · modules : ' + modsLabel(target, co.id) : '';
+      if (isNew) audit('utilisateur', `Création du compte de ${full} (${fonction || ROLE_NAMES[role]}) — identifiant provisoire ${pzShowLogin(target.login)}`, { companyId:co.id, module:'utilisateurs', apres:`${describeAcces(co.acces[target.id])}${afterM}${afterD?' · départements : '+afterD:''}` });
+      else audit('utilisateur', `Modification de la fiche de ${full}`, { companyId:co.id, module:'utilisateurs', avant:`${before}${beforeD?' · '+beforeD:''}`, apres:`${describeAcces(co.acces[target.id])}${afterM}${afterD?' · '+afterD:''}` });
       await syncGrants(); render();
       if (isNew) setTimeout(()=>pzRecap(target, pwd, co, true), 30);
       else toast('Fiche enregistrée.');
-    }}], { wide:true, onMount: w=>{ $$('input[name=pzPm]', w).forEach(r=>r.addEventListener('change', ()=>{ w.querySelector('#pzPmBox').style.display = $('input[name=pzPm]:checked', w).value === 'perso' ? '' : 'none'; }));
+    }}], { wide:true, onMount: w=>{ const msUi = ()=>{ const adm = w.querySelector('#pzRole').value === 'admin_ent'; w.querySelector('#pzMsWrap').style.display = adm ? 'none' : ''; w.querySelector('#pzMsAdm').style.display = adm ? '' : 'none';
+        w.querySelector('#pzMsBox').style.display = $('input[name=pzMs]:checked', w).value === 'certains' ? '' : 'none'; };
+      $$('input[name=pzMs]', w).forEach(r=>r.addEventListener('change', msUi)); w.querySelector('#pzRole').addEventListener('change', msUi); msUi();
+      $$('input[name=pzPm]', w).forEach(r=>r.addEventListener('change', ()=>{ w.querySelector('#pzPmBox').style.display = $('input[name=pzPm]:checked', w).value === 'perso' ? '' : 'none'; }));
       w.querySelector('#pzRole').addEventListener('change', e=>{ if ($('input[name=pzPm]:checked', w).value !== 'perso') $$('[data-pzp]', w).forEach(i=>{ i.checked = !!(S.roles[e.target.value] || {})[i.dataset.pzp]; }); }); } });
 }
 /* ---------- récapitulatif des identifiants provisoires (affiché une seule fois) ---------- */
@@ -13493,6 +13534,10 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
 .pz-hp{position:absolute!important;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
 .pzcode{font-size:1.15em;letter-spacing:.06em;background:var(--card2,#f3f6fb);padding:3px 8px;border-radius:6px;border:1px solid var(--border,#dce1dd);user-select:all;word-break:break-all}
 .pzds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px}
+.pzms{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 14px;margin:6px 0 4px 28px}
+.pzms-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border,#dce1dd);border-radius:8px;font-weight:600}
+.pzms-row select{width:auto;max-width:62%;font-weight:400}
+@media(max-width:640px){.pzms{margin-left:0;grid-template-columns:1fr}.pzms-row{flex-wrap:wrap}.pzms-row select{max-width:100%;width:100%}}
 </style>
 <style id="fa-css">
 /* ===== FINAREA : pages d’accès (connexion, création de compte, mot de passe oublié) ===== */
