@@ -14085,6 +14085,8 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   main img, main svg, main canvas, main video{ max-width:100%; }
   main .card, main section, main .kpi{ min-width:0; }
   .card{ padding:12px; border-radius:12px; }
+  .card h2{ font-size:1.05em !important; line-height:1.3; }
+  .dash-h{ font-size:1em; margin:14px 2px 8px; }
   .grid{ grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
   .grid.g3{ grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); }
   .row > input, .row > select{ min-width:0 !important; flex:1 1 140px; }
@@ -14137,7 +14139,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   table.fm-cards > tbody > tr > td, table.fm-cards > tfoot > tr > td{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex:1 1 100%; min-width:0; padding:3px 0 !important; border:0 !important; background:none !important; text-align:right; white-space:normal; overflow-wrap:anywhere; }
   table.fm-cards td[data-label]::before{ content:attr(data-label); flex:0 1 auto; max-width:48%; text-align:left; color:var(--muted); font-size:.85em; font-weight:600; white-space:normal; }
   table.fm-cards td.fm-t{ order:-2; flex:1 1 60%; justify-content:flex-start; text-align:left; font-weight:700; font-size:1.02em; }
-  table.fm-cards td.fm-t::before, table.fm-cards td.fm-a::before, table.fm-cards td.fm-w::before{ display:none; }
+  table.fm-cards td.fm-t::before, table.fm-cards td.fm-a::before{ display:none; }
   table.fm-cards td.fm-g{ order:-1; flex:0 0 auto; justify-content:flex-end; }
   table.fm-cards td.fm-g::before{ display:none; }
   table.fm-cards td.fm-k{ font-weight:700; font-size:1.02em; }
@@ -14207,7 +14209,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
 (()=>{
   'use strict';
   const MQ = window.matchMedia('(max-width:640px)');
-  const KEY_TXT = /libell|client|fournisseur|tiers|nom|d[ée]signation|article|patient|objet|description|intitul|salari|employ|v[ée]hicule|conducteur|demande|motif|produit|compte|journal/i;
+  const KEY_TXT = /libell|client|fournisseur|tiers|nom|d[ée]signation|article|patient|objet|description|intitul|salari|employ|v[ée]hicule|conducteur|demande|motif|produit/i;
   const KEY_NUM = /reste|solde|ttc|total|montant|net|stock|quantit|qt[ée]|valeur|à payer|prix/i;
   const KPI_SHOW = 6;
   const txt = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -14321,7 +14323,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
     let ok = false; try{ ok = !document.body.classList.contains('login') && !!company() && !!currentUser(); }catch(e){}
     if (!ok){ if (bar) bar.hidden = true; return; }
     const { home, top, many } = barItems();
-    const short = n => ({ 'Tableau de bord':'Accueil' })[n.t] || n.t;
+    const short = n => { const m = MENU.find(x=>x.rs && x.rs.some(r=>r[0] === n.r)); if (!m) return n.t; const i = m.rs.findIndex(r=>r[0] === n.r); return i === 0 ? m.t : m.rs[i][1]; };
     const key = [home && home.r, ...top.map(n=>n.r)].join('|');
     if (!bar){ bar = document.createElement('nav'); bar.className = 'fm-bar'; bar.setAttribute('aria-label', 'Navigation rapide'); document.body.appendChild(bar); }
     if (key !== barKey){
