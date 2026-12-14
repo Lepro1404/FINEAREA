@@ -1,15 +1,5 @@
 {
   "outputDirectory": "public",
-  "rewrites": [
-    {
-      "source": "/api/:fnroute*",
-      "destination": "/api/index"
-    },
-    {
-      "source": "/_blob/:fnblob*",
-      "destination": "/api/index"
-    }
-  ],
   "headers": [
     {
       "source": "/(.*)",
