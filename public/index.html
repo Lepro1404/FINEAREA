@@ -14252,7 +14252,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
       if (o.kind === 'txt' && !keyTxt && KEY_TXT.test(o.h.t)) keyTxt = o;
       if (o.kind === 'num'){ lastNum = o; if (KEY_NUM.test(o.h.t)) keyNum = o; }
     });
-    if (!firstDone){ const f = info.find(o=>o.kind === 'num'); if (f){ f.role = 't'; if (lastNum === f) lastNum = null; } }
+    if (!firstDone && !edit){ const f = info.find(o=>o.kind === 'num'); if (f){ f.role = 't'; if (lastNum === f) lastNum = null; } }
     if (!keyNum) keyNum = lastNum;
     const num2 = info.find(o=>o.kind === 'num' && o !== keyNum && o.role !== 't' && KEY_NUM2.test(o.h.t));
     let hidden = 0;
