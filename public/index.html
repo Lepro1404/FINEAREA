@@ -498,6 +498,13 @@ label.busy{ opacity:.6; pointer-events:none; }
 .msg-cbtn svg, .msg-callb svg, .fc-b svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 .msg-callb .msg-tx{ display:flex; align-items:center; gap:8px; font-weight:600; }
 .msg-callb.miss .msg-tx{ color:#dc2626; }
+.msg-sys{ text-align:center; font-size:.85em; color:var(--muted, #64748b); margin:10px auto; max-width:92%; padding:6px 10px; border-radius:10px; background:rgba(100,116,139,.08); }
+.msg-sys small{ opacity:.8; margin-left:4px; }
+.msg-eph{ font-size:.85em; margin:4px 0 10px; padding:8px 10px; border-radius:10px; background:rgba(245,158,11,.12); color:inherit; text-align:center; }
+.msg-ttlb.on{ color:#b45309; font-weight:600; }
+.msg-ttl-opts{ display:grid; gap:8px; margin-top:10px; }
+.msg-ttl-o{ display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid rgba(100,116,139,.25); border-radius:10px; cursor:pointer; flex-wrap:wrap; }
+.msg-ttl-o input{ margin:0; }
 .msg-callb .btn{ margin-top:4px; }
 .fn-call{ position:fixed; z-index:2000; right:16px; bottom:16px; width:330px; max-width:calc(100vw - 24px); background:#0b1f3a; color:#fff; border-radius:18px; box-shadow:0 18px 50px rgba(0,0,0,.4); overflow:hidden; display:flex; flex-direction:column; }
 .fn-call.vid.live{ width:440px; }
@@ -682,6 +689,8 @@ label.busy{ opacity:.6; pointer-events:none; }
     send: b => api('POST', '/api/msg/send', b),
     read: b => api('POST', '/api/msg/read', b),
     groups: b => api('POST', '/api/msg/groups', b),
+    keys: co => api('GET', `/api/msg/keys?co=${enc(co)}`),
+    ttl: b => api('POST', '/api/msg/ttl', b),
     upload: (co, conv, type, encd, blob) => api('POST', `/api/msg/file?co=${enc(co)}&conv=${enc(conv)}&type=${enc(type)}&enc=${encd ? 1 : 0}`, blob, true),
     file: async (co, id) => {
       let r; try{ r = await fetch(`/api/msg/file?co=${enc(co)}&id=${enc(id)}`, { cache:'no-store', credentials:'same-origin' }); }catch(e){ throw ERR('unavailable', 'Serveur FINAREA injoignable : vérifiez la connexion.'); }
@@ -1901,6 +1910,7 @@ async function syncGrants(){
 }
 async function rotateCompanyKey(cid){
   const old = Vault.keys[cid]; if (!old) return;
+  let oldRaw = null; try{ oldRaw = Vault.b64(await crypto.subtle.exportKey('raw', old)); }catch(e){}
   await Vault.newKey(cid);
   const co = S.companies.find(c=>c.id===cid);
   const rewrap = async () => { const kr = {}; for (const id of Object.keys(co.acces||{})){ const u = S.users.find(x=>x.id===id); if (u && u.actif && u.pub && await trustKey(co, id, u.pub)) kr[id] = await Vault.wrap(cid, u.pub); } if (S.recovery?.pub && await trustKey(co, '_recovery', S.recovery.pub)) kr._recovery = await Vault.wrap(cid, S.recovery.pub); S.keyring[cid] = kr; };
@@ -1914,7 +1924,10 @@ async function rotateCompanyKey(cid){
     for (const [id, it] of Object.entries(b.items || {})){ const c = coll === 'audit' ? it.companyId : b.companyId; if (c !== cid || it.e === undefined) continue; b.items[id] = await reenc(it); touched = true; }
     if (touched && Store.mode === 'db') Store.write(coll+'/'+bid, ()=>Store.path(coll, bid).set(b));
   }
-  await rewrap(); Store.saveMeta(); saveLocal();
+  await rewrap();
+  /* l’ancienne clé reste dans la fiche entreprise (chiffrée avec la nouvelle) : les messages déjà échangés restent lisibles */
+  if (co && oldRaw){ co.anciennesCles = [...new Set([...(Array.isArray(co.anciennesCles) ? co.anciennesCles : []), oldRaw])].slice(-100); Store.saveCompany(co); }
+  Store.saveMeta(); saveLocal();
   audit('securite', `Clé de chiffrement de l’entreprise renouvelée après un retrait d’accès`, { companyId:cid, module:'securite' });
 }
 /* --- activation / désactivation du cloisonnement chiffré --- */
@@ -9506,7 +9519,7 @@ function exportBackup(){
 }
 async function exportBackupWith(pwd){
   const G = isAdminG(currentUser());
-  const data = JSON.stringify({ app:'assistant-comptable-ohada', v:4, exporte:nowIso(), prefs:S.prefs, roles:S.roles, companies:S.companies.map(c=>{ const x = clone(c); delete x.cles; return x; }), users: G ? S.users.map(u=>{ const x = {...u}; ['pub','priv','hash','salt','kdf','iter'].forEach(k=>delete x[k]); return x; }) : [],
+  const data = JSON.stringify({ app:'assistant-comptable-ohada', v:4, exporte:nowIso(), prefs:S.prefs, roles:S.roles, companies:S.companies.map(c=>{ const x = clone(c); delete x.cles; delete x.anciennesCles; return x; }), users: G ? S.users.map(u=>{ const x = {...u}; ['pub','priv','hash','salt','kdf','iter'].forEach(k=>delete x[k]); return x; }) : [],
     drafts:S.drafts.map(storableDraft), records:S.records, tiers:S.tiers, audit:S.audit.filter(e=>e.companyId), counters:S.counters, logos:S.logos, salaries:S.salaries, paies:S.paies,
     articles:S.articles, inventaires:S.inventaires, stockmv:S.stockmv, vehicules:S.vehicules, conducteurs:S.conducteurs, flotteops:S.flotteops, patients:S.patients, consultations:S.consultations, notifications:S.notifications, labo:S.labo, pharma:S.pharma, lots:S.lots, prestations:S.prestations, releves:S.releves, interventions:S.interventions, equipements:S.equipements, contrats:S.contrats, commandes:S.commandes, livraisons:S.livraisons, pieces:await collectPieces() }, null, 1);
   const out = await sealBackup(data, pwd);
@@ -13262,7 +13275,7 @@ window.addEventListener('pagehide', ()=>{ clearTimeout(Store.localTimer); saveLo
    ===================================================================== */
 const MSG = { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, pres:new Map(),
   loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false,
-  rosterAt:0, rosterBusy:false, asked:false, q:'', got:new Set() };
+  rosterAt:0, rosterBusy:false, asked:false, q:'', got:new Set(), ttls:new Map(), keyOf:new Map(), oldKeys:null, oldKeysP:null };
 const MSG_TEXT_MAX = 4000, MSG_PDF_MAX = 3 * 1024 * 1024;
 function msgOn(cid){
   const u = currentUser();
@@ -13270,7 +13283,7 @@ function msgOn(cid){
 }
 function msgReset(){
   MSG.urls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch(e){} });
-  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null, pres:new Map() });
+  Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null, pres:new Map(), ttls:new Map(), keyOf:new Map(), oldKeys:null, oldKeysP:null });
 }
 /* appelée à chaque affichage : choisit l’entreprise suivie par la synchronisation */
 function msgSyncCo(){
@@ -13331,12 +13344,44 @@ async function msgSeal(obj){
   if (Vault.on) throw new Error('La clé de chiffrement de cette entreprise n’est pas disponible pour votre compte.');
   return { body: JSON.stringify(obj), enc:false };
 }
+/* anciennes clés de l’entreprise : messages écrits avant un renouvellement de la clé (après le retrait d’un accès).
+   Elles viennent de la fiche entreprise, et de l’historique des clés remises à ce compte (chiffrées avec sa clé personnelle). */
+function msgOldKeys(){
+  const cid = MSG.co; if (!cid) return Promise.resolve([]);
+  if (MSG.oldKeysP) return MSG.oldKeysP;
+  return MSG.oldKeysP = (async ()=>{
+    const out = [], seen = new Set();
+    try{ const cur = Vault.keys[cid]; if (cur) seen.add(Vault.b64(await crypto.subtle.exportKey('raw', cur))); }catch(e){}
+    const add = async raw => { if (typeof raw !== 'string' || !raw || seen.has(raw)) return; seen.add(raw);
+      try{ out.push({ raw, key: await crypto.subtle.importKey('raw', Vault.unb64(raw), 'AES-GCM', true, ['encrypt','decrypt']) }); }catch(e){} };
+    const co = S.companies.find(c=>c.id===cid);
+    for (const raw of (co && Array.isArray(co.anciennesCles) ? co.anciennesCles : [])) await add(raw);
+    if (Vault.priv && window.FNMSG.keys){
+      try{ const j = await window.FNMSG.keys(cid);
+        for (const w of (j && j.keys) || []){ try{ await add(Vault.b64(await crypto.subtle.decrypt({ name:'RSA-OAEP' }, Vault.priv, Vault.unb64(w)))); }catch(e){} } }catch(e){ MSG.oldKeysP = null; }
+    }
+    return out;
+  })();
+}
+/* une ancienne clé qui a servi est gardée dans la fiche entreprise : tous les collègues autorisés relisent l’historique */
+function msgKeepKey(raw){
+  const cid = MSG.co, co = S.companies.find(c=>c.id===cid); if (!co || !raw || !canAdminCompany(cid)) return;
+  const list = Array.isArray(co.anciennesCles) ? co.anciennesCles : []; if (list.includes(raw)) return;
+  co.anciennesCles = [...list, raw].slice(-100);
+  clearTimeout(MSG.keepT); MSG.keepT = setTimeout(()=>{ try{ Store.saveCompany(co); }catch(e){} }, 1500);
+}
 async function msgOpen(m){
   if (MSG.dec.has(m.id)) return MSG.dec.get(m.id);
   let o = null;
-  try{ o = m.enc ? await Vault.open(MSG.co, m.body) : JSON.parse(m.body); }catch(e){ o = null; }
+  try{
+    if (m.enc){
+      o = await Vault.open(MSG.co, m.body);
+      if (!o) for (const k of await msgOldKeys()){ o = await Vault.open(MSG.co, m.body, k.key); if (o){ MSG.keyOf.set(m.id, k.key); msgKeepKey(k.raw); break; } }
+    } else o = JSON.parse(m.body);
+  }catch(e){ o = null; }
   const v = o && typeof o === 'object' ? { t: typeof o.t === 'string' ? o.t : '', f: o.f && typeof o.f === 'object' ? { name:String(o.f.name || 'fichier'), type:String(o.f.type || ''), size:+o.f.size || 0 } : null } : { t:null, f:null, bad:true };
   if (o && !m.enc && o.c && typeof o.c === 'object' && ['missed', 'declined', 'done', 'busy'].includes(o.c.s)) v.c = { v: o.c.v ? 1 : 0, s:o.c.s, d: Math.max(0, Math.round(+o.c.d || 0)) };   // trace d’appel notée par le serveur
+  if (o && !m.enc && o.e && typeof o.e === 'object' && MSG_TTLS.some(x=>x[0] === +o.e.s)) v.e = { s: +o.e.s };   // messages éphémères activés ou désactivés
   MSG.dec.set(m.id, v); return v;
 }
 async function msgFileUrl(m){
@@ -13344,7 +13389,7 @@ async function msgFileUrl(m){
   if (MSG.urls.has(f.id)) return MSG.urls.get(f.id);
   const d = await msgOpen(m);
   let bytes = await window.FNMSG.file(MSG.co, f.id);
-  if (m.enc){ const k = Vault.keys[MSG.co]; if (!k) throw new Error('Clé de l’entreprise indisponible.'); bytes = await Vault.aesDec(k, Vault.b64(bytes)); }
+  if (m.enc){ const k = MSG.keyOf.get(m.id) || Vault.keys[MSG.co]; if (!k) throw new Error('Clé de l’entreprise indisponible.'); bytes = await Vault.aesDec(k, Vault.b64(bytes)); }
   const url = URL.createObjectURL(new Blob([bytes], { type:(d.f && d.f.type) || f.type || 'application/octet-stream' }));
   MSG.urls.set(f.id, url); return url;
 }
@@ -13356,7 +13401,7 @@ async function msgLoad(){
     try{
       const j = await window.FNMSG.state(cid);
       if (MSG.co !== cid || MSG.user !== uid0) return;
-      MSG.me = j.me; MSG.admin = !!j.admin; MSG.ice = Array.isArray(j.ice) ? j.ice : null; MSG.pres = new Map(); msgPresSet(j.pres, true); MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
+      MSG.me = j.me; MSG.admin = !!j.admin; MSG.ice = Array.isArray(j.ice) ? j.ice : null; MSG.pres = new Map(); msgPresSet(j.pres, true); MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null; MSG.ttls = new Map(Object.entries(j.ttls || {}).map(([k, v])=>[k, +v || 0]));
       MSG.convs = new Map((j.convs || []).map(c=>[c.conv, c])); MSG.convs.forEach(c=>MSG.got.add(c.last.id));
       MSG.reads = new Map(); (j.reads || []).forEach(r=>msgSetRead(r));
       MSG.max = Math.max(MSG.max, +j.max || 0);
@@ -13372,6 +13417,7 @@ async function msgLoad(){
 function msgSetRead(r){ let m = MSG.reads.get(r.conv); if (!m) MSG.reads.set(r.conv, m = new Map()); m.set(r.user, Math.max(m.get(r.user) || 0, +r.last || 0)); }
 function msgTick(cid, max){
   if (cid !== MSG.co || !MSG.loaded || MSG.loading) return;
+  msgExpire();
   msgRosterCheck();
   if (max > MSG.max) msgPoll();
 }
@@ -13384,7 +13430,8 @@ async function msgPoll(){
       const fresh = [];
       for (const m of j.messages || []){
         if (!MSG.convs.has(m.conv) && m.conv.startsWith('d:') && !msgGroup(m.conv)){ await msgLoad(); return; }   // département ajouté entre-temps
-        await msgOpen(m); if (msgAdd(m) && m.sender !== MSG.me) fresh.push(m);
+        const dm = await msgOpen(m); if (dm.e) MSG.ttls.set(m.conv, dm.e.s);
+        if (msgAdd(m) && m.sender !== MSG.me) fresh.push(m);
       }
       (j.reads || []).forEach(r=>{ msgSetRead(r); if (r.user === MSG.me){ const c = MSG.convs.get(r.conv); if (c && r.last >= (c.last?.id || 0)) c.unread = 0; } });
       MSG.max = Math.max(MSG.max, +j.max || 0, ...(j.messages || []).map(m=>m.id), ...(j.reads || []).map(r=>r.seq));
@@ -13408,7 +13455,7 @@ function msgAdd(m){
 const msgVisible = () => UI.route === 'messagerie' && !document.hidden && (!document.hasFocus || document.hasFocus());
 /* son, notification du navigateur et petit message à l’écran */
 function msgAlert(list){
-  list = list.filter(m=>{ const c = MSG.dec.get(m.id)?.c; return !c || msgCallMissed(m, c); });   // appel refusé ou terminé : pas de son ni de petit message
+  list = list.filter(m=>{ const d = MSG.dec.get(m.id), c = d?.c; return !d?.e && (!c || msgCallMissed(m, c)); });   // appel refusé ou terminé : pas de son ni de petit message
   const all = list.filter(m=>msgMine(m.conv)), mine = all.filter(m=>!(m.conv === MSG.open && msgVisible()));
   if (!mine.length){ if (all.length) msgBeep(); return; }   // conversation ouverte à l’écran : le son joue aussi, sans petit message
   msgBeep();
@@ -13602,10 +13649,36 @@ function msgDay(iso){
   return d.toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
 }
 const msgSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+/* ---------- messages éphémères (désactivés par défaut : tout est conservé) ---------- */
+const MSG_TTLS = [[0, 'Désactivés', 'Tous les messages sont conservés.'], [86400, '24 heures', ''], [604800, '7 jours', ''], [7776000, '90 jours', '']];
+const msgTtlName = s => (MSG_TTLS.find(x=>x[0] === s) || [0, ''])[1];
+const msgTtlShort = s => s === 86400 ? '24 h' : s === 604800 ? '7 j' : s === 7776000 ? '90 j' : '';
+function msgTtlModal(conv){
+  if (!conv) return;
+  const cur = MSG.ttls.get(conv) || 0;
+  modal('Messages éphémères', `<p class="muted" style="margin-top:0">Les nouveaux messages de cette conversation s’effacent pour tout le monde après le délai choisi. Les messages déjà envoyés ne changent pas. Tous les participants voient le changement.</p>
+    <div class="msg-ttl-opts">${MSG_TTLS.map(([s, l, d])=>`<label class="msg-ttl-o"><input type="radio" name="msgTtl" value="${s}" ${s === cur ? 'checked' : ''}> <strong>${esc(l)}</strong>${d ? ` <small class="muted">${esc(d)}</small>` : ''}</label>`).join('')}</div>`,
+    [{ label:'Enregistrer', kind:'', run: async w=>{
+      const s = +(w.querySelector('input[name="msgTtl"]:checked')?.value || 0); if (s === cur) return;
+      const j = await window.FNMSG.ttl({ co:MSG.co, conv, ttl:s });
+      MSG.ttls.set(conv, +j.ttl || 0);
+      if (j.message){ await msgOpen(j.message); msgAdd(j.message); MSG.max = Math.max(MSG.max, j.message.id); }
+      msgRefresh(true); toast(s ? `Messages éphémères activés : ${msgTtlName(s)}.` : 'Messages éphémères désactivés : tout est conservé.');
+    } }, { label:'Annuler' }]);
+}
+/* un message éphémère arrivé à échéance disparaît de l’écran sans attendre (le serveur l’efface de son côté) */
+function msgExpire(){
+  const now = Date.now(), gone = m => m && m.exp && Date.parse(m.exp) <= now;
+  let changed = false;
+  const t = MSG.thread; if (t && t.list.some(gone)){ t.list = t.list.filter(m=>!gone(m)); changed = true; }
+  if ([...MSG.convs.values()].some(c=>gone(c.last))){ if (!MSG.loading) msgLoad(); return; }
+  if (changed) msgRefresh();
+}
 function msgPreview(m){
   if (!m) return '';
   const d = MSG.dec.get(m.id); if (!d || d.bad) return 'Message illisible';
   if (d.c) return '📞 ' + msgCallLabel(m, d.c);
+  if (d.e) return '⏱ Messages éphémères ' + (d.e.s ? ': ' + msgTtlName(d.e.s) : 'désactivés');
   const who = m.sender === MSG.me ? 'Vous : ' : (msgDeptOf(m.conv) ? msgName(m.sender).split(' ')[0] + ' : ' : '');
   const txt = (d.t || '').replace(/\s+/g, ' ').trim();
   return who + (txt || (d.f ? (d.f.type === 'application/pdf' ? '📄 PDF' : '📷 Photo') : ''));
@@ -13635,6 +13708,7 @@ function msgBubble(m, prev, reads){
     return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}"><div class="msg-bb msg-callb${miss ? ' miss' : ''}"><div class="msg-tx">${d.c.v ? CALL_VIDEO_ICON : CALL_ICON}<span>${esc(msgCallLabel(m, d.c))}</span></div>
       ${again ? `<button type="button" class="btn ghost sm" data-act="msg-call" data-conv="${esc(m.conv)}" data-video="${d.c.v}">Rappeler</button>` : ''}<div class="msg-meta">${esc(msgTime(m.at))}</div></div></div>`;
   }
+  if (d.e) return `<div class="msg-sys" data-mid="${m.id}">⏱ ${esc(msgName(m.sender))} ${mine ? 'avez' : 'a'} ${d.e.s ? `activé les messages éphémères : les nouveaux messages s’effacent après ${esc(msgTtlName(d.e.s))}` : 'désactivé les messages éphémères : les nouveaux messages sont conservés'}. <small>${esc(msgTime(m.at))}</small></div>`;
   const head = grp && !mine && (!prev || prev.sender !== m.sender || msgDay(prev.at) !== msgDay(m.at)) ? `<div class="msg-who">${esc(msgName(m.sender))}</div>` : '';
   let file = '';
   if (d.f && m.file){
@@ -13649,7 +13723,7 @@ function msgBubble(m, prev, reads){
     else state = (reads.get(msgPeer(m.conv)) || 0) >= m.id ? ' · <span class="msg-lu">Lu</span>' : ' · Envoyé';
   }
   const text = d.bad ? '<em class="muted">Message illisible (clé de l’entreprise indisponible sur cet appareil)</em>' : esc(d.t || '').replace(/\n/g, '<br>');
-  return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}">${head}<div class="msg-bb">${file}${text ? `<div class="msg-tx">${text}</div>` : ''}<div class="msg-meta">${esc(msgTime(m.at))}${state}</div></div></div>`;
+  return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}">${head}<div class="msg-bb">${file}${text ? `<div class="msg-tx">${text}</div>` : ''}<div class="msg-meta">${m.exp ? `<span title="S’efface le ${esc(frDateTime(m.exp))}">⏱ </span>` : ''}${esc(msgTime(m.at))}${state}</div></div></div>`;
 }
 function msgThreadHtml(){
   const t = MSG.thread; if (!t) return '';
@@ -13657,6 +13731,8 @@ function msgThreadHtml(){
   if (t.err) return `<div class="alert danger">${esc(t.err)}</div>`;
   const reads = MSG.reads.get(t.conv) || new Map();
   let h = t.more ? `<div class="msg-day"><button type="button" class="btn ghost sm" data-act="msg-older">${t.loadingOld ? 'Chargement…' : 'Messages plus anciens'}</button></div>` : '';
+  const ttl = MSG.ttls.get(t.conv) || 0;
+  if (ttl) h = `<div class="msg-eph">⏱ Messages éphémères : les nouveaux messages s’effacent pour tout le monde après ${esc(msgTtlName(ttl))}. Les messages plus anciens sont conservés.</div>` + h;
   if (!t.list.length) h += `<p class="muted msg-pad" style="text-align:center">Aucun message. Écrivez le premier ci-dessous.</p>`;
   let prev = null;
   t.list.forEach(m=>{ if (!prev || msgDay(prev.at) !== msgDay(m.at)) h += `<div class="msg-day"><span>${esc(msgDay(m.at))}</span></div>`; h += msgBubble(m, prev, reads); prev = m; });
@@ -13671,6 +13747,7 @@ function msgHeadHtml(){
     <span class="msg-av${d ? ' grp' : ''}" aria-hidden="true">${d ? icon('users') : esc(initials(msgTitle(conv)))}</span>
     <div class="msg-h-t"><strong>${d ? '' : msgDot(peer)}${esc(msgTitle(conv))}</strong><small>${esc(d || !msgPerson(peer) ? sub : [msgSeenText(peer), sub].filter(Boolean).join(' · '))}</small></div>
     ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}
+    ${!peer || msgPerson(peer) ? `<button type="button" class="btn ghost sm msg-ttlb${MSG.ttls.get(conv) ? ' on' : ''}" data-act="msg-ttl" title="Messages éphémères" aria-label="Messages éphémères : ${MSG.ttls.get(conv) ? esc(msgTtlName(MSG.ttls.get(conv))) : 'désactivés'}">⏱${MSG.ttls.get(conv) ? ' ' + esc(msgTtlShort(MSG.ttls.get(conv))) : ''}</button>` : ''}
     ${peer && msgPerson(peer) && callSupported() ? `<button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="0" title="Appeler" aria-label="Appeler ${esc(msgTitle(conv))}">${CALL_ICON}</button><button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="1" title="Appel vidéo" aria-label="Appel vidéo avec ${esc(msgTitle(conv))}">${CALL_VIDEO_ICON}</button>` : ''}`;
 }
 function msgComposerHtml(){
@@ -13757,6 +13834,7 @@ document.addEventListener('click', async e=>{
     case 'msg-back': MSG.open = null; MSG.thread = null; render(); break;
     case 'msg-new': msgNewModal(); break;
     case 'msg-older': msgOlder(); break;
+    case 'msg-ttl': msgTtlModal(MSG.open); break;
     case 'msg-file': msgShowFile(b.dataset.id); break;
     case 'msg-unattach': MSG.attach = null; msgRefresh(); break;
     case 'msg-retry': MSG.loaded = false; MSG.err = ''; render(); break;
