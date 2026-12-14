@@ -2016,15 +2016,15 @@ function nameSim(a, b){
 const digits = s => String(s||'').replace(/\D/g,'').slice(-8);
 function partyScore(p, ref){
   if (!p || !ref) return 0;
-  const pn = idKey(p.ncc), rn = idKey(ref.ncc), pr = idKey(p.rccm), rr = idKey(ref.rccm);
-  if (pn && rn && pn === rn) return 1;
+  const pn = nccKey(p.ncc), rn = nccKey(ref.ncc), pr = idKey(p.rccm), rr = idKey(ref.rccm);
+  if (pn && rn && nccSame(p.ncc, ref.ncc)) return 1;
   if (pr && rr && pr === rr) return 1;
   let s = Math.max(nameSim(p.nom, ref.nom), ...(ref.alias||'').split(',').map(a=>nameSim(p.nom, a)), ref.sigle ? nameSim(p.nom, ref.sigle) : 0);
   if (digits(p.telephone||p.tel).length===8 && digits(p.telephone||p.tel) === digits(ref.tel)) s = Math.max(s, .9);
   const dom = e => String(e||'').toLowerCase().split('@')[1] || '';
   const d1 = dom(p.email), d2 = dom(ref.email);
   if (d1 && d1 === d2 && !/gmail|yahoo|hotmail|outlook|live|icloud|aol/.test(d1)) s = Math.max(s, .9);
-  if (pn && rn && pn !== rn) s = Math.min(s, .45);
+  if (pn && rn && !nccSame(p.ncc, ref.ncc)) s = Math.min(s, .45);
   return s;
 }
 const tiersOf = (co, role) => S.tiers.filter(t=>t.companyId===co.id && (!role || t.role===role));
@@ -2056,12 +2056,89 @@ async function createTiers(co, data){
    9. IDENTIFICATION DU SENS (VENTE / ACHAT)
    ===================================================================== */
 function selfRef(co){ return { nom:co.nom, sigle:co.sigle, alias:co.alias, ncc:co.ncc, rccm:co.rccm, tel:co.tel, email:co.email }; }
-function decideSens(d, aiSens, co, forced){
+/* NCC (numéro de compte contribuable) : chiffres suivis en général d'une lettre de contrôle (ex. 1234567 A).
+   On compare les chiffres sans espaces, points ni tirets ; la lettre ne départage que si elle figure des deux côtés. */
+function nccKey(v){
+  const m = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').match(/(?:^|[^0-9])(\d{5,9})([A-Z])?(?![0-9])/) || String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^(\d{5,9})([A-Z])?$/);
+  if (!m) return null; const dg = m[1].replace(/^0+/, ''); return dg.length >= 5 ? { d:dg, l:m[2] || '' } : null;
+}
+function nccSame(a, b){ const x = nccKey(a), y = nccKey(b); return !!(x && y && x.d === y.d && (!x.l || !y.l || x.l === y.l)); }
+/* Où le NCC de l'entreprise apparaît-il dans le texte de la pièce ? E = côté émetteur (en-tête, pied de page),
+   D = bloc client, U = place inconnue, fne = début d'un n° FNE (le n° FNE commence par le NCC de l'émetteur). */
+function nccScan(text, ncc){
+  const k = nccKey(ncc), t = String(text || ''), r = { E:0, D:0, U:0, fne:false };
+  if (!k || !t) return r;
+  const re = new RegExp('(^|[^0-9])0*' + k.d.split('').join('[ .\\-]?') + '(?:[ .\\-]?([A-Za-z])(?![A-Za-zÀ-ÿ]))?(?![0-9])', 'g');
+  const lines = t.split('\n'), starts = []; { let pos = 0; for (const l of lines){ starts.push(pos); pos += l.length + 1; } }
+  const lineAt = i => { let lo = 0, hi = starts.length - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (starts[m] <= i) lo = m; else hi = m - 1; } return lo; };
+  const cliLab = /^(?:client|doit|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|destinataire|acheteur|bill\s*to)\b/i;
+  const empLab = /^(?:fournisseur|[ée]metteur|prestataire|vendeur\s*:?\s*$)/i;
+  const cliWord = /client|acheteur|destinataire|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|bill\s*to/i, empWord = /fournisseur|[ée]metteur|prestataire/i;
+  const iL = t.indexOf('[BLOC GAUCHE'), iR = t.indexOf('[BLOC DROIT');
+  let rEnd = -1; if (iL > -1 && iR > iL){ const q = t.slice(iR).search(/\n\n/); rEnd = q > -1 ? iR + q : t.length; }
+  const firstCli = lines.findIndex(l=>cliLab.test(l.trim()) || l.split(/\s{3,}/).some(sg=>cliLab.test(sg.trim())));
+  let m;
+  while ((m = re.exec(t))){
+    const at = m.index + m[1].length, lt = m[2], end = m.index + m[0].length, rest = t.slice(end);
+    if (end === re.lastIndex && m[0].length === m[1].length) re.lastIndex++;
+    if (lt && k.l && lt.toUpperCase() !== k.l) continue;                            // autre NCC (lettre différente)
+    if (/\d[ .\-]$/.test(t.slice(Math.max(0, at - 2), at)) || (!lt && /^[ .\-]\d/.test(rest))) continue;   // morceau d'un téléphone ou d'un autre numéro
+    if (!lt && /^[ .\-]?[A-Za-z][ .\-]?\d{2}/.test(rest)){ r.fne = true; continue; } // début d'un n° FNE
+    if (iL > -1 && iR > iL && at > iL && at < iR){ r.E++; continue; }
+    if (iL > -1 && iR > iL && at > iR && at < rEnd){ r.D++; continue; }
+    const li = lineAt(at), line = lines[li], col = at - starts[li];
+    // libellé sur la même ligne : segment du numéro et segment juste avant (« NCC client :   1234567 A »)
+    const segs = []; { const rx = /\S(?:.*?\S)?(?=\s{3,}|$)/g; let g; while ((g = rx.exec(line))) segs.push({ a:g.index, t:g[0] }); }
+    const si = segs.findIndex(sg=>col >= sg.a && col < sg.a + sg.t.length), near = segs.slice(Math.max(0, si - 1), si + 1).map(sg=>sg.t).join(' ');
+    if (cliWord.test(near)){ r.D++; continue; }
+    if (empWord.test(near)){ r.E++; continue; }
+    // libellé de bloc dans les 6 lignes au-dessus
+    let z = '';
+    for (let j = li - 1; j >= Math.max(0, li - 6) && !z; j--){ const l = lines[j].trim(); if (!l || TABLE_END.test(l) || /d[ée]signation|^merci\b/i.test(l)) break; const sg = l.split(/\s{3,}/); if (sg.some(x=>cliLab.test(x.trim()))) z = 'D'; else if (sg.some(x=>empLab.test(x.trim()))) z = 'E'; }
+    if (z){ r[z]++; continue; }
+    if (firstCli === -1 || li < firstCli || li >= lines.length - 8) r.E++;            // en-tête (avant le bloc client) ou pied de page
+    else r.U++;
+  }
+  return r;
+}
+/* Indices tirés du NCC de l'entreprise : chaque indice pointe vers la vente (V) ou l'achat (A). */
+function nccSignals(d, co, text, aiPos){
+  const me = co.ncc, out = { V:[], A:[] };
+  if (!nccKey(me)) return out;
+  const em = d.emetteur || {}, de = d.destinataire || {};
+  const eS = nccSame(em.ncc, me), dS = nccSame(de.ncc, me);
+  if (eS && !dS) out.V.push('le NCC de l’émetteur est le vôtre');
+  if (dS && !eS) out.A.push('le NCC du client est le vôtre');
+  const fneNcc = n => { const x = fneNorm(n).replace(/^[AB]/, '').match(/^(\d{5,9}[A-Z])\d{4,}$/); return x ? x[1] : ''; };
+  const fOwn = [d.fne, d.numero].map(fneNcc).filter(Boolean);
+  if (fOwn.some(x=>nccSame(x, me))) out.V.push('le n° FNE commence par votre NCC');
+  else if (fneNcc(d.fne) && fneCheck(d.fne).ok) out.A.push('le n° FNE a été émis par un autre NCC (' + fneNcc(d.fne) + ')');
+  const sc = nccScan(text, me);
+  if (sc.fne && !out.V.some(x=>/FNE/.test(x))) out.V.push('un n° FNE de la pièce commence par votre NCC');
+  if (sc.E && !sc.D) out.V.push('votre NCC figure du côté de l’émetteur');
+  if (sc.D && !sc.E) out.A.push('votre NCC figure dans le bloc client');
+  if (aiPos === 'emetteur' && !sc.D) out.V.push('la lecture situe votre NCC chez l’émetteur');
+  if (aiPos === 'destinataire' && !sc.E) out.A.push('la lecture situe votre NCC dans le bloc client');
+  return out;
+}
+function decideSens(d, aiSens, co, forced, ctx){
   const em = d.emetteur || {}, de = d.destinataire || {};
   const me = selfRef(co);
   const sE = partyScore(em, me), sD = partyScore(de, me);
   const res = (sens, how, sure) => ({ sens, how, sure });
   if (forced === 'A' || forced === 'V') return res(forced, forced==='A'?'Import en mode « factures fournisseurs »':'Import en mode « factures clients »', true);
+  let sig = { V:[], A:[] }; try{ sig = nccSignals(d, co, ctx && ctx.text, ctx && ctx.aiPos); }catch(e){}
+  if (sig.V.length && !sig.A.length) return res('V', `Facture client : ${sig.V[0]}, c’est donc vous le fournisseur`, true);
+  if (sig.A.length && !sig.V.length) return res('A', `Facture fournisseur : ${sig.A[0]}`, true);
+  if (sig.V.length && sig.A.length){
+    const base = decideSensBase(d, aiSens, co, sE, sD);
+    return res(base.sens, `Indices contradictoires (${sig.V[0]}, mais ${sig.A[0]}) : vérifiez`, false);
+  }
+  return decideSensBase(d, aiSens, co, sE, sD);
+}
+function decideSensBase(d, aiSens, co, sE, sD){
+  const em = d.emetteur || {}, de = d.destinataire || {};
+  const res = (sens, how, sure) => ({ sens, how, sure });
   if (Math.max(sE, sD) >= .7 && Math.abs(sE - sD) >= .25){
     const strong = Math.max(sE, sD) >= 1 ? 'NCC / RCCM' : 'nom';
     return sE > sD ? res('V', `Votre entreprise est l’émetteur (${strong} reconnu)`, true) : res('A', `Votre entreprise est le destinataire (${strong} reconnu)`, true);
@@ -2072,7 +2149,7 @@ function decideSens(d, aiSens, co, forced){
   if (cD && !fE) return res('V', `Le destinataire est votre client ${cD.tiers.code} ${cD.tiers.nom}`, true);
   if (cE && !fD) return res('V', `${cE.tiers.nom} est un de vos clients : vérifiez`, false);
   if (aiSens === 'achat' || aiSens === 'vente') return res(aiSens==='vente'?'V':'A', 'Proposition de la lecture (votre entreprise n’a pas été reconnue avec certitude sur la pièce)', false);
-  return res('A', 'Votre entreprise n’a pas été reconnue sur la pièce', false);
+  return res('A', nccKey(co.ncc) ? 'Votre entreprise (NCC ' + co.ncc + ') n’a pas été reconnue sur la pièce' : 'Votre entreprise n’a pas été reconnue sur la pièce. Renseignez son NCC dans Paramètres pour que le tri soit automatique', false);
 }
 function typeFor(sens, nature){
   if (nature === 'avoir') return sens==='V' ? 'avoirC' : 'avoirF';
@@ -2617,13 +2694,13 @@ function buildPrompt(co, text, hasImages){
 
 ÉTAPE 3 – Montants de la pièce, en nombres simples (pas d’espace ni séparateur de milliers, point décimal) : HT total, taux et montant de TVA, "autres_taxes" (timbre, taxe spécifique… inclus dans le TTC mais hors TVA), TTC / net à payer. Vérifie que la somme des lignes = HT et que HT + TVA + autres = TTC ; si la pièce elle-même est incohérente ou illisible, dis-le dans "remarques". Si la TVA est absente, tva = 0. Une facture normalisée (FNE) peut appliquer plusieurs taux selon les articles (code TVA = 18 %, TVAB = 9 %, TVAC ou TVAD = 0 %, exonéré) : donne le code dans "taxe" et le taux dans "taux_tva" de chaque ligne, et remplis "taxes" avec une entrée par taux (code, taux, base HT, montant de TVA) d’après le résumé de la facture ; "tva" = total de toutes les TVA ; "taux_tva" global = le taux unique, ou 0 s’il y en a plusieurs.
 
-ÉTAPE 4 – Aide au classement (sans modifier ce qui est écrit) : l’utilisateur tient la comptabilité de « ${co.nom} »${co.sigle?` (sigle ${co.sigle})`:''}${co.alias?`, aussi appelée ${co.alias}`:''}${co.ncc?`, NCC ${co.ncc}`:''}${co.rccm?`, RCCM ${co.rccm}`:''}. "sens_propose" = "vente" si cette entreprise est l’émetteur, "achat" si elle est le destinataire, "" si elle n’apparaît pas clairement.
+ÉTAPE 4 – Aide au classement (sans modifier ce qui est écrit) : l’utilisateur tient la comptabilité de « ${co.nom} »${co.sigle?` (sigle ${co.sigle})`:''}${co.alias?`, aussi appelée ${co.alias}`:''}${co.ncc?`, NCC ${co.ncc}`:''}${co.rccm?`, RCCM ${co.rccm}`:''}. "sens_propose" = "vente" si cette entreprise est l’émetteur, "achat" si elle est le destinataire, "" si elle n’apparaît pas clairement.${co.ncc?` "ncc_entreprise" = où le NCC ${co.ncc} figure sur la pièce (espaces, tirets ou lettre finale peuvent différer) : "emetteur" s’il est celui de l’émetteur (en-tête, pied de page, début du n° FNE), "destinataire" s’il est dans le bloc client, "" s’il n’y figure pas.`:''}
 Propose aussi le compte SYSCOHADA le plus précis dans les deux cas : "compte_si_achat" (classe 6, ou classe 2 pour une immobilisation) et "compte_si_vente" (classe 7). Comptes habituels : ${comptes}.
 
 Dates au format AAAA-MM-JJ. "" si une information est absente. "payee" = true seulement si la pièce indique clairement qu’elle est réglée (acquittée, payée, reçu). "confiance" entre 0 et 1 selon la lisibilité.
 
 Réponds uniquement avec un objet JSON de cette forme :
-{"nature":"facture","titre":"FACTURE","numero":"","fne":false,"fne_numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"","sens_propose":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","taux_tva":0,"remise":"","montant_ht":0}],"taxes":[{"code":"","taux":0,"base":0,"montant":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
+{"nature":"facture","titre":"FACTURE","numero":"","fne":false,"fne_numero":"","date":"","echeance":"","emetteur":${party},"destinataire":${party},"vendeur":{"nom":"","fonction":""},"point_vente":"","etablissement":"","objet":"","sens_propose":"","ncc_entreprise":"","mode_reglement":"","payee":false,"devise":"${co.devise}","designation":"résumé court de ce qui est facturé","lignes":[{"reference":"","designation":"","prix_unitaire":0,"quantite":0,"unite":"","taxe":"","taux_tva":0,"remise":"","montant_ht":0}],"taxes":[{"code":"","taux":0,"base":0,"montant":0}],"resume_fiscal":"","montant_lettres":"","ht":0,"taux_tva":0,"tva":0,"autres_taxes":0,"ttc":0,"compte_si_achat":"","libelle_si_achat":"","compte_si_vente":"","libelle_si_vente":"","confiance":0.9,"remarques":""}
 ${text ? `\nTexte extrait de la pièce (lignes dans l’ordre de lecture) :\n"""\n${text.slice(0, 24000)}\n"""` : ''}`;
 }
 function heuristicParse(text, co){
@@ -2646,12 +2723,13 @@ function heuristicParse(text, co){
     sl = t.slice(iL, iR).split('\n'); cl = (k > -1 ? rest.slice(0,k) : rest).split('\n');
   } else {
     const ci = lines.findIndex(l=>lab.test(l)); sl = ci > -1 ? lines.slice(0,ci) : lines.slice(0,14); cl = ci > -1 ? lines.slice(ci, ci+9) : [];
+    const ce = cl.findIndex((l,i)=>i > 0 && (TABLE_END.test(l) || /d[ée]signation|^facture\b|^merci\b/i.test(l))); if (ce > 0) cl = cl.slice(0, ce);
   }
   sl = sl.map(s=>s.trim()).filter(s=>s && s[0] !== '['); cl = cl.map(s=>s.trim()).filter(s=>s && s[0] !== '[');
   const bad = /vendeur|gestionnaire|caissi|op[ée]rateur|commercial|[ée]tabli par|r[ée]dig|pdv|point de vente/i;
   const code = (arr, re) => ((arr.join('\n').match(re)||[])[1]||'').replace(/\.$/,'').trim();
   const info = arr => ({
-    ncc: code(arr, /\b(?:ncc|compte\s*contribuable)\s*:?\s*\n?\s*([0-9]{5,}[A-Z]?)/i),
+    ncc: code(arr, /\b(?:ncc|n\.\s*c\.\s*c\.?|compte\s*contribuable)\b[^\n0-9]{0,24}\n?\s*([0-9](?:[ .\-]?[0-9]){4,10}(?:[ .\-]?[A-Z](?![A-Za-zÀ-ÿ]))?)/i),
     rccm: code(arr, /rccm\s*:?\s*\n?\s*([A-Z0-9][A-Z0-9\-\/ ]{5,40}?)\s*(?:\n|$)/i),
     regime: field(arr, /r[ée]gime\s*d[’']?\s*imposition\s*:?\s*(.*)$/i),
     centre_impots: field(arr, /centre\s*des\s*imp[ôo]ts\s*:?\s*(.*)$/i),
@@ -2752,7 +2830,14 @@ function applyExtraction(d, r, co, mode, forced){
   if (ht && ttc && Math.abs(ht + tva + autres - ttc) > 1) anom.push('Total HT + TVA + autres taxes différent du Total TTC.');
   d.controles = { nbLignes:d.lignes.length, anomalies:anom };
   d.lecture = { mode, confiance: typeof r.confiance==='number' ? r.confiance : (mode==='ia'?.8:.35), remarques:[str(r.remarques)].concat(anom).filter(Boolean).join(' '), erreur:'' };
-  const dec = decideSens(d, str(r.sens_propose), co, forced);
+  const dec = decideSens(d, str(r.sens_propose), co, forced, { text:r._texte || '', aiPos:str(r.ncc_entreprise).toLowerCase() });
+  if (dec.sure && !forced){
+    const me = selfRef(co), wrong = dec.sens === 'V' ? d.destinataire : d.emetteur, them = dec.sens === 'V' ? d.emetteur : d.destinataire;
+    if (wrong && them && (nccSame(wrong.ncc, co.ncc) || partyScore(wrong, me) >= .85) && !nccSame(them.ncc, co.ncc) && partyScore(them, me) < .5){
+      [d.emetteur, d.destinataire] = [d.destinataire, d.emetteur];
+      d.lecture.remarques = [d.lecture.remarques, 'Émetteur et client avaient été inversés à la lecture : remis dans l’ordre d’après votre NCC.'].filter(Boolean).join(' ');
+    }
+  }
   d.sensHow = dec.how; d.sensSure = dec.sure; d.sensConfirmed = false;
   if (d.compteSource !== 'manuel') d.compteSource = '';
   applySens(d, co, dec.sens);
@@ -2841,6 +2926,7 @@ async function readInvoice(id, forced){
         const n = c.nums || {}; if (n.q > 0 && n.pu > 0 && n.m > 0 && Math.abs(n.q * n.pu - n.m) <= Math.max(1, n.m * 0.02)){ l.quantite = n.q; l.prix_unitaire = n.pu; l.montant_ht = n.m; } });
       result.designations_colonne = colDes.map(x=>x.d);
     }
+    if (result && typeof result === 'object') Object.defineProperty(result, '_texte', { value:text, enumerable:false });
     applyExtraction(d, result || {}, co, mode, forced || d.forced);
     d.status = 'brouillon';
     audit('import', `Lecture de ${d.fileName} : ${TYPES[d.type].l} ${d.numero||''} ${d.tiers||''}`, {companyId:co.id, refId:d.id});
@@ -3405,7 +3491,7 @@ function pgFactures(){
   if (sub === 'importer') return head + tabs + `
     <section class="card">
       <h2>Importer des pièces pour ${esc(co.nom)}</h2>
-      <p class="lead">Chaque pièce est lue : émetteur, destinataire, n°, date, montants et compte. Le logiciel détermine s’il s’agit d’une facture client ou fournisseur en comparant l’émetteur et le destinataire avec votre entreprise et vos fiches tiers.</p>
+      <p class="lead">Chaque pièce est lue : émetteur, destinataire, n°, date, montants et compte. Le logiciel détermine s’il s’agit d’une facture client ou fournisseur d’après votre NCC (émetteur, bloc client ou n° FNE), puis votre nom et vos fiches tiers. En cas de doute, il vous demande de choisir.</p>
       <div class="row" style="margin-bottom:12px"><span class="muted">Type de pièces déposées :</span>
         <div class="seg" role="group">${[['auto','Détection automatique'],['A','Factures fournisseurs'],['V','Factures clients']].map(([v,l])=>`<button data-act="import-sens" data-v="${v}" class="${UI.importSens===v?'on':''}">${l}</button>`).join('')}</div></div>
       <div class="drop" id="drop">
@@ -3414,7 +3500,7 @@ function pgFactures(){
         <div class="row"><button class="btn" data-act="pick-files" ${can('factures')?'':'disabled'}>Choisir des fichiers</button><button class="btn secondary" data-act="pick-photo" ${can('factures')?'':'disabled'}>Prendre une photo</button></div>
       </div>
       <div class="status-line" id="aiStatus"><span class="dotst"></span><span class="muted">Vérification de la lecture automatique…</span></div>
-      ${!co.ncc && !co.rccm ? `<div class="alert" style="margin-top:12px">Renseignez le NCC et le RCCM de ${esc(co.nom)} dans Paramètres : c’est le moyen le plus sûr de distinguer vos ventes de vos achats.</div>` : ''}
+      ${!co.ncc ? `<div class="alert" style="margin-top:12px">Renseignez le NCC de ${esc(co.nom)} dans Paramètres &gt; Entreprise et logo : FINAREA le compare au NCC lu sur chaque facture pour savoir seul si c’est une vente (votre NCC est celui de l’émetteur) ou un achat (votre NCC est dans le bloc client).</div>` : ''}
     </section>`;
   if (!list.length) return head + tabs + `<div class="card empty">Aucune pièce en attente de validation.<br><button class="btn" data-act="sub" data-k="factures" data-v="importer">Importer des pièces</button></div>`;
   const ready = list.filter(d=>d.status!=='lecture' && !computeEcritures(d, co).blocked && !computeEcritures(d, co).alerts.some(a=>a.s==='warn'));
