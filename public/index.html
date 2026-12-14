@@ -14062,5 +14062,312 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
 })();
 </script>
 
+<style id="fm-css">
+/* =====================================================================
+   TÉLÉPHONE (iPhone, Android) : affichage allégé
+   - tableaux présentés en fiches, détails secondaires derrière « Détails »
+   - indicateurs sur deux colonnes, les moins utiles repliés
+   - barre de navigation en bas de l’écran, boutons à la taille du doigt
+   - fenêtres ouvertes depuis le bas de l’écran
+   Couche d’affichage seulement : aucune donnée ni aucun droit n’est modifié.
+   ===================================================================== */
+.fm-more, .fm-kmore, .fm-bar{ display:none; }
+.topbar [data-act="nav-open"] .fm-hb{ display:none; }
+@media (max-width:900px){
+  #side{ align-self:stretch !important; overscroll-behavior:contain; }
+  .topbar [data-act="nav-open"]{ display:inline-flex !important; align-items:center; justify-content:center; gap:6px; min-height:40px; min-width:40px; }
+  .topbar [data-act="nav-open"] .fm-hb{ display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+}
+@media (max-width:640px){
+  :root{ --pad:12px; --gap:10px; --fm-bar:62px; }
+  html, body{ overflow-x:hidden; }
+  main{ padding:10px 10px calc(var(--fm-bar) + 18px + env(safe-area-inset-bottom,0px)); }
+  body.fm-nobar main{ padding-bottom:20px; }
+  main img, main svg, main canvas, main video{ max-width:100%; }
+  main .card, main section, main .kpi{ min-width:0; }
+  .card{ padding:12px; border-radius:12px; }
+  .card h2{ font-size:1.05em !important; line-height:1.3; }
+  .dash-h{ font-size:1em; margin:14px 2px 8px; }
+  .grid{ grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
+  .grid.g3{ grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); }
+  .row > input, .row > select{ min-width:0 !important; flex:1 1 140px; }
+  .row > input:not([type]), .row > input[type=text], .row > input[type=search]{ flex:1 1 100%; }
+  .card:has(> .tablewrap:only-child > table.fm-cards){ background:none; border:0; box-shadow:none; padding:0; }
+  /* champs : 16 px évite le zoom automatique de l’iPhone */
+  input:not([type=checkbox]):not([type=radio]):not([type=color]), select, textarea{ font-size:16px; }
+  /* barre du haut : le titre garde la place, le menu devient une icône */
+  .topbar{ padding:8px 10px !important; gap:6px !important; }
+  .topbar [data-act="nav-open"] .fm-hbl{ display:none; }
+  .topbar [data-act="nav-open"]{ border:0 !important; padding:6px !important; }
+  .topbar .tt{ font-size:1.02em; }
+  .topbar .tb-bell{ width:38px; height:38px; }
+  /* en-tête de page compact */
+  .pagehead, .fv-hero{ padding:12px 14px 14px !important; gap:10px !important; margin:2px 0 12px !important; border-radius:12px !important; }
+  .pagehead .ph-ic{ display:none; }
+  .pagehead h1, .fv-hero h1{ font-size:1.15em !important; line-height:1.25; }
+  .pagehead p, .fv-hero .muted{ font-size:.88em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .pagehead p.fm-open, .fv-hero .muted.fm-open{ -webkit-line-clamp:unset; display:block; }
+  .pagehead > div, .pagehead > .row{ min-width:0; max-width:100%; }
+  .pagehead .btn, .fv-hero .btn{ flex:1 1 auto; }
+  .pagehead select{ max-width:100%; }
+  .fv-hero > div:first-child[style*="width:72px"]{ width:48px !important; height:48px !important; }
+  .fv-hero > div[style*="min-width:200px"]{ min-width:0 !important; flex:1 1 160px !important; }
+  /* indicateurs : deux par ligne, les suivants repliés */
+  .kpis{ grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:8px !important; }
+  .kpi{ padding:11px 12px 10px !important; border-radius:12px !important; }
+  .kpi .lbl{ font-size:.8em; line-height:1.25; }
+  .kpi .val{ font-size:1.12em !important; overflow-wrap:anywhere; line-height:1.2; margin:3px 0 2px; }
+  .kpi .val small{ font-size:.65em; }
+  .kpi .sub{ font-size:.75em; line-height:1.25; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .kpis.fm-fold:not(.fm-all) > .fm-kx{ display:none !important; }
+  .fm-kmore{ display:flex; width:100%; justify-content:center; margin:-2px 0 var(--gap); }
+  /* accès rapides : une rangée qui défile */
+  .ux-quick{ display:flex !important; overflow-x:auto; gap:8px !important; padding:2px 2px 6px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .ux-quick::-webkit-scrollbar{ display:none; }
+  .ux-q{ flex:0 0 auto; padding:8px 12px !important; font-size:.9em; white-space:nowrap; }
+  .ux-q svg{ width:16px !important; height:16px !important; padding:5px !important; }
+  /* onglets */
+  .fa-tabs{ margin-left:-10px; margin-right:-10px; padding:0 8px; scrollbar-width:none; }
+  .fa-tabs::-webkit-scrollbar{ display:none; }
+  .fa-tabs button{ padding:10px 12px; }
+  .seg{ display:flex !important; overflow-x:auto; flex-wrap:nowrap !important; max-width:100%; scrollbar-width:none; }
+  .seg::-webkit-scrollbar{ display:none; }
+  .seg button{ flex:0 0 auto; white-space:nowrap; }
+  /* tableaux en fiches */
+  table.fm-cards, table.fm-cards > tbody, table.fm-cards > tfoot{ display:block; width:100%; }
+  table.fm-cards{ border-spacing:0; }
+  table.fm-cards > thead{ display:none; }
+  table.fm-cards > tbody > tr, table.fm-cards > tfoot > tr{ display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; padding:10px 12px; margin:0 0 8px; border:1px solid var(--border); border-radius:12px; background:var(--card); box-shadow:0 1px 2px rgba(11,42,91,.05); }
+  table.fm-cards > tbody > tr[hidden], table.fm-cards > tfoot > tr[hidden]{ display:none !important; }
+  table.fm-cards > tbody > tr > td, table.fm-cards > tfoot > tr > td{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex:1 1 100%; min-width:0; padding:3px 0 !important; border:0 !important; background:none !important; text-align:right; white-space:normal; overflow-wrap:anywhere; }
+  table.fm-cards td[data-label]::before{ content:attr(data-label); flex:0 1 auto; max-width:48%; text-align:left; color:var(--muted); font-size:.85em; font-weight:600; white-space:normal; }
+  table.fm-cards td.fm-t{ order:-2; flex:1 1 60%; justify-content:flex-start; text-align:left; font-weight:700; font-size:1.02em; }
+  table.fm-cards td.fm-t::before, table.fm-cards td.fm-a::before{ display:none; }
+  table.fm-cards td.fm-g{ order:-1; flex:0 0 auto; justify-content:flex-end; }
+  table.fm-cards td.fm-g::before{ display:none; }
+  table.fm-cards td.fm-k{ font-weight:700; font-size:1.02em; }
+  table.fm-cards td.fm-w{ justify-content:flex-start; text-align:left; }
+  table.fm-cards td.fm-e{ display:none !important; }
+  table.fm-cards > tbody > tr:not(.fm-open) > td.fm-x{ display:none !important; }
+  table.fm-cards td.fm-a{ order:20; justify-content:flex-start; flex-wrap:wrap; gap:6px; padding-top:8px !important; margin-top:4px; border-top:1px solid color-mix(in srgb, var(--border) 70%, transparent) !important; text-align:left; white-space:normal !important; }
+  table.fm-cards td.fm-a .btn{ min-height:38px; }
+  table.fm-cards td.fm-more{ display:flex !important; order:19; flex:1 1 100%; justify-content:flex-start; padding:2px 0 0 !important; }
+  table.fm-cards td.fm-more button{ background:none; border:0; color:var(--accent-ink,var(--accent)); font:inherit; font-weight:600; font-size:.88em; padding:6px 0; min-height:32px; cursor:pointer; }
+  table.fm-cards td.fm-c{ display:block; text-align:left; }
+  table.fm-cards td.fm-c::before{ display:block; max-width:none; margin-bottom:3px; }
+  table.fm-cards td input:not([type=checkbox]):not([type=radio]), table.fm-cards td select, table.fm-cards td textarea{ width:100% !important; max-width:none !important; min-width:0 !important; }
+  table.fm-cards td.fm-i{ flex-wrap:wrap; }
+  table.fm-cards td.fm-i > input, table.fm-cards td.fm-i > select{ flex:1 1 55%; }
+  table.fm-cards > tbody > tr.cancel{ opacity:.7; }
+  table.fm-cards > tbody > tr.fm-full > td{ justify-content:center; text-align:center; }
+  table.fm-cards > tfoot > tr{ background:var(--fv-head, var(--card2)); border-color:color-mix(in srgb, var(--accent) 25%, var(--border)); }
+  table.fm-cards > tfoot > tr > td:first-child{ font-weight:800; justify-content:flex-start; }
+  table.fm-cards > tfoot > tr > td{ font-weight:700; }
+  .tablewrap:has(> table.fm-cards){ overflow:visible; border-radius:0; }
+  .card > .tablewrap:has(> table.fm-cards){ margin-left:-4px; margin-right:-4px; }
+  /* fenêtres : ouvertes depuis le bas, boutons toujours visibles */
+  .modal-back{ align-items:flex-end !important; padding:0 !important; }
+  .modal, .modal.wide{ width:100% !important; max-width:100% !important; border-radius:16px 16px 0 0 !important; max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px)) !important; padding:16px 14px 0 !important; }
+  .modal-actions{ position:sticky; bottom:0; z-index:2; margin:14px -14px 0 !important; padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px)); background:var(--card); border-top:1px solid var(--border); }
+  .modal-actions .btn{ flex:1 1 auto; min-height:44px; }
+  .modal .grid{ grid-template-columns:1fr 1fr; }
+  .grid > label:has(select), .grid > label:has(textarea), .grid > .f:has(select){ grid-column:1 / -1; }
+  .modal .grid > label:has(input[type=date]), .modal .grid > label:has(input[type=number]){ min-width:0; }
+  .ux-pal-back{ padding-top:8px !important; align-items:flex-start !important; }
+  .ux-pal{ width:calc(100vw - 16px) !important; }
+  /* pied de page, sauvegarde et messages au-dessus de la barre du bas */
+  footer{ font-size:.72em; padding:6px 16px calc(var(--fm-bar) + 20px + env(safe-area-inset-bottom,0px)); margin-top:-6px; }
+  .syncbadge{ bottom:calc(var(--fm-bar) + 14px + env(safe-area-inset-bottom,0px)) !important; right:10px !important; font-size:.72em; padding:5px 9px; }
+  .toasts{ bottom:calc(var(--fm-bar) + 16px + env(safe-area-inset-bottom,0px)) !important; width:calc(100vw - 24px); }
+  body.fm-nobar .syncbadge{ bottom:calc(12px + env(safe-area-inset-bottom,0px)) !important; }
+  body.fm-nobar .toasts{ bottom:calc(16px + env(safe-area-inset-bottom,0px)) !important; }
+  /* barre de navigation du bas */
+  .fm-bar{ display:grid; grid-auto-flow:column; grid-auto-columns:1fr; position:fixed; left:0; right:0; bottom:0; z-index:40; height:calc(var(--fm-bar) + env(safe-area-inset-bottom,0px)); padding:0 4px env(safe-area-inset-bottom,0px); background:color-mix(in srgb, var(--card) 94%, transparent); border-top:1px solid var(--border); box-shadow:0 -6px 20px rgba(11,42,91,.08); -webkit-backdrop-filter:saturate(1.5) blur(12px); backdrop-filter:saturate(1.5) blur(12px); }
+  .fm-bar[hidden], body.login .fm-bar, body.fm-nobar .fm-bar{ display:none !important; }
+  .fm-bar button{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-width:0; background:none; border:0; color:var(--muted); font:inherit; font-size:.7em; font-weight:600; cursor:pointer; padding:6px 2px; border-radius:10px; position:relative; }
+  .fm-bar button span{ max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fm-bar button svg{ width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .fm-bar button.on{ color:var(--accent-ink, var(--accent)); }
+  .fm-bar button.on::before{ content:""; position:absolute; top:0; left:28%; right:28%; height:3px; border-radius:0 0 3px 3px; background:var(--accent2, #f28c28); }
+  .fm-bar .fm-n{ position:absolute; top:4px; left:calc(50% + 6px); min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#dc2626; color:#fff; font-size:10px; line-height:16px; font-weight:700; }
+  /* messagerie : toute la hauteur, sans la barre du bas */
+  .msg-wrap{ height:calc(100dvh - 96px) !important; }
+  /* menu latéral : lignes plus hautes au doigt */
+  #nav button{ min-height:42px; }
+  .umenu{ right:6px !important; width:calc(100vw - 12px) !important; }
+  #bellPanel{ right:6px !important; width:calc(100vw - 12px) !important; }
+}
+/* écrans tactiles : cibles à la taille du doigt */
+@media (pointer:coarse){
+  .btn{ min-height:40px; }
+  .btn.sm{ min-height:36px; }
+  .btn.ghost.sm{ min-height:36px; min-width:36px; }
+  .seg button, .fa-tabs button{ min-height:40px; }
+  .ux-menu .btn{ min-height:44px; }
+  input[type=checkbox], input[type=radio]{ width:20px; height:20px; }
+}
+@media print{ .fm-bar, .fm-kmore, .fm-more{ display:none !important; } }
+</style>
+<script id="fm-js">
+/* Téléphone : fiches à la place des tableaux, indicateurs repliés, barre de navigation du bas.
+   Ne touche ni aux données ni aux droits : uniquement la présentation à l’écran. */
+(()=>{
+  'use strict';
+  const MQ = window.matchMedia('(max-width:640px)');
+  const KEY_TXT = /libell|client|fournisseur|tiers|nom|d[ée]signation|article|patient|objet|description|intitul|salari|employ|v[ée]hicule|conducteur|demande|motif|produit/i;
+  const KEY_NUM = /reste|solde|ttc|total|montant|net|stock|quantit|qt[ée]|valeur|à payer|prix/i;
+  const KEY_NUM2 = /entr[ée]e|sortie|d[ée]bit|cr[ée]dit|montant|ttc/i;
+  const KPI_SHOW = 6;
+  const txt = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
+  const hasCtl = el => !!el.querySelector('input:not([type=hidden]),select,textarea');
+  function heads(table){
+    const tr = table.tHead && table.tHead.rows[table.tHead.rows.length - 1]; if (!tr) return null;
+    const out = [];
+    [...tr.cells].forEach(th=>{ const n = Math.max(1, +th.colSpan || 1); const t = txt(th); for (let i = 0; i < n; i++) out.push({ t, n:th.classList.contains('n') }); });
+    return out;
+  }
+  function cardRow(tr, H, foot){
+    tr.dataset.fm = '1';
+    const cells = [...tr.cells].filter(td=>!td.classList.contains('fm-more'));
+    let col = 0;
+    const info = cells.map(td=>{ const h = H[col] || { t:'' }; const span = Math.max(1, +td.colSpan || 1); col += span; return { td, h, span }; });
+    if (cells.length === 1 && (+cells[0].colSpan || 1) > 1){ tr.classList.add('fm-full'); return; }
+    let edit = false, firstDone = false, keyTxt = null, keyNum = null, lastNum = null;
+    info.forEach((o, idx)=>{
+      const { td, h } = o; const t = txt(td), ctl = hasCtl(td);
+      const act = !!td.querySelector('.btn, .ux-more') && !(idx === 0 && t);
+      if (ctl) edit = true;
+      if (h.t && o.span === 1) td.dataset.label = h.t;
+      o.kind = ctl ? 'ctl' : act ? 'act'
+        : (!t && !td.querySelector('img,svg,.tag')) ? 'empty'
+        : (td.querySelector('.tag') && t.length < 40) ? 'tag'
+        : (td.classList.contains('n') || h.n) ? 'num' : 'txt';
+    });
+    if (foot){
+      info.forEach(o=>{ if (o.kind === 'empty') o.td.classList.add('fm-e'); });
+      return;
+    }
+    info.forEach(o=>{
+      if (o.kind === 'txt' && !firstDone){ o.role = 't'; firstDone = true; return; }
+      if (o.kind === 'txt' && !keyTxt && KEY_TXT.test(o.h.t)) keyTxt = o;
+      if (o.kind === 'num'){ lastNum = o; if (KEY_NUM.test(o.h.t)) keyNum = o; }
+    });
+    if (!firstDone && !edit){ const f = info.find(o=>o.kind === 'num'); if (f){ f.role = 't'; if (lastNum === f) lastNum = null; } }
+    if (!keyNum) keyNum = lastNum;
+    const num2 = info.find(o=>o.kind === 'num' && o !== keyNum && o.role !== 't' && KEY_NUM2.test(o.h.t));
+    let hidden = 0;
+    info.forEach(o=>{
+      const td = o.td;
+      if (o.role === 't'){ td.classList.add('fm-t'); return; }
+      if (o.kind === 'empty'){ td.classList.add('fm-e'); return; }
+      if (o.kind === 'act'){ td.classList.add('fm-a'); return; }
+      if (o.kind === 'tag'){ td.classList.add('fm-g'); return; }
+      if (o.kind === 'ctl'){ td.classList.add('fm-i'); if (txt(td).length > 30 || td.querySelector('textarea')) td.classList.add('fm-c'); return; }
+      if (o === keyNum){ td.classList.add('fm-k'); return; }
+      if (o === num2) return;
+      if (o === keyTxt){ td.classList.add('fm-w'); return; }
+      if (edit) return;
+      if (o.kind === 'txt' && txt(td).length > 60) td.classList.add('fm-c');
+      td.classList.add('fm-x'); hidden++;
+    });
+    if (hidden === 1 || info.length <= 4) tr.querySelectorAll('td.fm-x').forEach(td=>td.classList.remove('fm-x'));
+    else if (hidden > 1){
+      const td = document.createElement('td'); td.className = 'fm-more';
+      td.innerHTML = `<button type="button" aria-expanded="false">Détails (${hidden}) ▾</button>`;
+      tr.appendChild(td);
+    }
+  }
+  function cardTable(table){
+    if (table.closest('.fm-keep, .chart, svg')) return;
+    const H = heads(table); if (!H || H.length < 4) return;
+    table.classList.add('fm-cards');
+    [...table.tBodies].forEach(tb=>[...tb.rows].forEach(tr=>{ if (!tr.dataset.fm) cardRow(tr, H, false); }));
+    if (table.tFoot) [...table.tFoot.rows].forEach(tr=>{ if (!tr.dataset.fm) cardRow(tr, H, true); });
+  }
+  function foldKpis(root){
+    root.querySelectorAll('.kpis').forEach(k=>{
+      if (k.dataset.fm) return; k.dataset.fm = '1';
+      const items = [...k.children]; if (items.length <= KPI_SHOW + 1) return;
+      items.slice(KPI_SHOW).forEach(x=>x.classList.add('fm-kx'));
+      k.classList.add('fm-fold');
+      const b = document.createElement('div'); b.className = 'fm-kmore';
+      b.innerHTML = `<button type="button" class="btn secondary sm" aria-expanded="false">Voir les ${items.length - KPI_SHOW} autres indicateurs</button>`;
+      k.after(b);
+      b.firstChild.addEventListener('click', ()=>{ const on = k.classList.toggle('fm-all'); b.firstChild.setAttribute('aria-expanded', on); b.firstChild.textContent = on ? 'Réduire les indicateurs' : `Voir les ${items.length - KPI_SHOW} autres indicateurs`; });
+    });
+  }
+  function pass(){
+    if (!MQ.matches) return;
+    const roots = [document.getElementById('main'), ...document.querySelectorAll('.modal-back')].filter(Boolean);
+    roots.forEach(r=>{
+      r.querySelectorAll('table').forEach(t=>{ if (!t.classList.contains('fm-cards') || t.querySelector(':scope > tbody > tr:not([data-fm]), :scope > tfoot > tr:not([data-fm])')) cardTable(t); });
+      foldKpis(r);
+    });
+  }
+  /* détails d’une fiche, et description complète d’un en-tête de page */
+  document.addEventListener('click', e=>{
+    const b = e.target.closest('td.fm-more > button');
+    if (b){ const tr = b.closest('tr'), on = tr.classList.toggle('fm-open'); b.setAttribute('aria-expanded', on);
+      b.textContent = on ? 'Masquer les détails ▴' : `Détails (${tr.querySelectorAll('td.fm-x').length}) ▾`; return; }
+    const p = e.target.closest('.pagehead p, .fv-hero .muted');
+    if (p && MQ.matches) p.classList.toggle('fm-open');
+  });
+  /* barre de navigation du bas */
+  const SVG = {
+    search:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+    menu:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+  };
+  let bar = null, barKey = '';
+  function barItems(){
+    let m = {}; try{ m = JSON.parse(localStorage.getItem(uxFreqKey()) || '{}'); }catch(e){}
+    const items = navGroups().flatMap(g=>g.items);
+    const home = items.find(n=>n.r === 'dashboard');
+    const rest = items.filter(n=>!['dashboard','notifications'].includes(n.r) && !/param|maintenance|plateforme|utilisateurs/.test(n.r));
+    const top = rest.slice().sort((a, b)=>(m[b.r] || 0) - (m[a.r] || 0) || rest.indexOf(a) - rest.indexOf(b)).slice(0, home ? 2 : 3);
+    return { home, top, many:items.length > 1 };
+  }
+  function syncBar(){
+    const app = document.getElementById('app'); if (!app) return;
+    let ok = false; try{ ok = !document.body.classList.contains('login') && !!company() && !!currentUser(); }catch(e){}
+    if (!ok){ if (bar) bar.hidden = true; return; }
+    const { home, top, many } = barItems();
+    const short = n => { const m = MENU.find(x=>x.rs && x.rs.some(r=>r[0] === n.r)); if (!m) return n.t; const i = m.rs.findIndex(r=>r[0] === n.r); return i === 0 ? m.t : m.rs[i][1]; };
+    const key = [home && home.r, ...top.map(n=>n.r)].join('|');
+    if (!bar){ bar = document.createElement('nav'); bar.className = 'fm-bar'; bar.setAttribute('aria-label', 'Navigation rapide'); document.body.appendChild(bar); }
+    if (key !== barKey){
+      barKey = key;
+      bar.innerHTML = (home ? `<button type="button" data-act="go" data-r="dashboard">${icon('home')}<span>Accueil</span></button>` : '')
+        + top.map(n=>`<button type="button" data-act="go" data-r="${n.r}">${icon(n.i)}<span>${esc(short(n))}</span></button>`).join('')
+        + (many ? `<button type="button" data-act="ux-palette">${SVG.search}<span>Rechercher</span></button>` : '')
+        + `<button type="button" data-act="nav-open" class="fm-menu">${SVG.menu}<span>Menu</span></button>`;
+    }
+    bar.hidden = false;
+    let cur = false;
+    bar.querySelectorAll('[data-r]').forEach(b=>{ const on = b.dataset.r === UI.route; b.classList.toggle('on', on); if (on){ b.setAttribute('aria-current', 'page'); cur = true; } else b.removeAttribute('aria-current'); });
+    const mb = bar.querySelector('.fm-menu'); if (mb) mb.classList.toggle('on', !!UI.navOpen || !cur);
+    document.body.classList.toggle('fm-nobar', UI.route === 'messagerie');
+  }
+  /* bouton de la barre du haut : icône de menu */
+  function topBtn(){
+    const b = document.querySelector('.topbar [data-act="nav-open"]'); if (!b || b.dataset.fm) return;
+    b.dataset.fm = '1'; b.innerHTML = `<svg class="fm-hb" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="fm-hbl">Menu</span>`;
+  }
+  /* clavier ouvert : la barre du bas s’efface pour laisser la place à la saisie */
+  document.addEventListener('focusin', e=>{ if (MQ.matches && e.target.matches && e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,select')) document.body.classList.add('fm-typing'); });
+  document.addEventListener('focusout', ()=>setTimeout(()=>{ const a = document.activeElement; if (!a || !a.matches || !a.matches('input,textarea,select')) document.body.classList.remove('fm-typing'); }, 60));
+  let raf = 0;
+  const schedule = () => { if (raf) return; raf = requestAnimationFrame(()=>{ raf = 0; try{ pass(); }catch(e){} try{ syncBar(); topBtn(); }catch(e){} }); };
+  function boot(){
+    new MutationObserver(schedule).observe(document.body, { childList:true, subtree:true });
+    if (MQ.addEventListener) MQ.addEventListener('change', schedule); else if (MQ.addListener) MQ.addListener(schedule);
+    schedule();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
+<style id="fm-css2">
+@media (max-width:640px){ body.fm-typing .fm-bar{ display:none !important; } body.fm-typing main{ padding-bottom:20px; } }
+</style>
+
 </body>
 </html>
