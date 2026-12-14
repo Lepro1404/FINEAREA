@@ -13483,6 +13483,7 @@ function msgOldKeys(){
       try{ out.push({ raw, key: await crypto.subtle.importKey('raw', Vault.unb64(raw), 'AES-GCM', true, ['encrypt','decrypt']) }); }catch(e){} };
     const co = S.companies.find(c=>c.id===cid);
     for (const raw of (co && Array.isArray(co.anciennesCles) ? co.anciennesCles : [])) await add(raw);
+    for (const o of ((Vault.old && Vault.old[cid]) || [])) if (o && o.b) await add(o.b);   // anciennes clés déjà retrouvées à l’ouverture de l’entreprise
     if (Vault.priv && window.FNMSG.keys){
       try{ const j = await window.FNMSG.keys(cid);
         for (const w of (j && j.keys) || []){ try{ await add(Vault.b64(await crypto.subtle.decrypt({ name:'RSA-OAEP' }, Vault.priv, Vault.unb64(w)))); }catch(e){} } }catch(e){ MSG.oldKeysP = null; }
