@@ -14262,7 +14262,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
       if (o.kind === 'txt' && txt(td).length > 60) td.classList.add('fm-c');
       td.classList.add('fm-x'); hidden++;
     });
-    if (hidden === 1) tr.querySelectorAll('td.fm-x').forEach(td=>td.classList.remove('fm-x'));
+    if (hidden === 1 || info.length <= 4) tr.querySelectorAll('td.fm-x').forEach(td=>td.classList.remove('fm-x'));
     else if (hidden > 1){
       const td = document.createElement('td'); td.className = 'fm-more';
       td.innerHTML = `<button type="button" aria-expanded="false">Détails (${hidden}) ▾</button>`;
@@ -14367,7 +14367,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
  setInterval(function(){ try{
   if(document.querySelector('#suNom') && !window.__dm1){ window.__dm1=1; suNom.value='Awa Kone'; if(window.suCo) suCo.value='Boutique Awa'; suLogin.value='awa'; suPwd.value=P; suPwd2.value=P; doSetupAdmin(); }
   else if(document.querySelector('#lgLogin') && !window.__dm2 && !loginBusy){ window.__dm2=1; lgLogin.value='awa'; lgPwd.value=P; doLogin(); }
- if(window.__dm3===undefined && typeof UI!=='undefined' && !document.body.classList.contains('login') && company()){ window.__dm3=1; var q=new URLSearchParams(location.search); if(q.get('r')){ UI.route=q.get('r'); if(q.get('s')) UI.sub[q.get('r')]=q.get('s'); render(); } }
+ if(window.__dm3===undefined && typeof UI!=='undefined' && !document.body.classList.contains('login') && document.querySelector('#main .fv-hero, #main .pagehead')){ window.__dm3=1; var q=new URLSearchParams(location.search); if(q.get('r')){ UI.route=q.get('r'); if(q.get('s')) UI.sub[q.get('r')]=q.get('s'); render(); } }
  }catch(e){ console.log(e); } }, 900);
  if(/fake/.test(location.search)){
   var fake=function(){ document.querySelectorAll('#main table, .modal-back table').forEach(function(t){ var tb=t.tBodies[0]; if(!tb||tb.dataset.fk) return; var r=tb.rows; if(!(r.length===1&&r[0].cells.length===1&&r[0].cells[0].colSpan>1)) return; var H=t.tHead&&t.tHead.rows[0]; if(!H) return; tb.dataset.fk=1; var html='';
