@@ -14170,6 +14170,8 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   .modal-actions{ position:sticky; bottom:0; z-index:2; margin:14px -14px 0 !important; padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px)); background:var(--card); border-top:1px solid var(--border); }
   .modal-actions .btn{ flex:1 1 auto; min-height:44px; }
   .modal .grid{ grid-template-columns:1fr 1fr; }
+  .grid > label:has(select), .grid > label:has(textarea), .grid > .f:has(select){ grid-column:1 / -1; }
+  .modal .grid > label:has(input[type=date]), .modal .grid > label:has(input[type=number]){ min-width:0; }
   .ux-pal-back{ padding-top:8px !important; align-items:flex-start !important; }
   .ux-pal{ width:calc(100vw - 16px) !important; }
   /* pied de page, sauvegarde et messages au-dessus de la barre du bas */
@@ -14213,6 +14215,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   const MQ = window.matchMedia('(max-width:640px)');
   const KEY_TXT = /libell|client|fournisseur|tiers|nom|d[ée]signation|article|patient|objet|description|intitul|salari|employ|v[ée]hicule|conducteur|demande|motif|produit/i;
   const KEY_NUM = /reste|solde|ttc|total|montant|net|stock|quantit|qt[ée]|valeur|à payer|prix/i;
+  const KEY_NUM2 = /entr[ée]e|sortie|d[ée]bit|cr[ée]dit|montant|ttc/i;
   const KPI_SHOW = 6;
   const txt = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
   const hasCtl = el => !!el.querySelector('input:not([type=hidden]),select,textarea');
@@ -14250,6 +14253,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
     });
     if (!firstDone){ const f = info.find(o=>o.kind === 'num'); if (f){ f.role = 't'; if (lastNum === f) lastNum = null; } }
     if (!keyNum) keyNum = lastNum;
+    const num2 = info.find(o=>o.kind === 'num' && o !== keyNum && o.role !== 't' && KEY_NUM2.test(o.h.t));
     let hidden = 0;
     info.forEach(o=>{
       const td = o.td;
@@ -14259,6 +14263,7 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
       if (o.kind === 'tag'){ td.classList.add('fm-g'); return; }
       if (o.kind === 'ctl'){ td.classList.add('fm-i'); if (txt(td).length > 30 || td.querySelector('textarea')) td.classList.add('fm-c'); return; }
       if (o === keyNum){ td.classList.add('fm-k'); return; }
+      if (o === num2) return;
       if (o === keyTxt){ td.classList.add('fm-w'); return; }
       if (edit) return;
       if (o.kind === 'txt' && txt(td).length > 60) td.classList.add('fm-c');
