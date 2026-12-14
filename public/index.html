@@ -614,13 +614,16 @@ label.busy{ opacity:.6; pointer-events:none; }
   /* détection : serveur FINAREA présent, absent (fichier ou hébergement statique) ou momentanément injoignable */
   const probe = (async ()=>{
     if (!/^https?:$/.test(location.protocol)) return { mode:'none' };
+    /* serveur déjà vu depuis cet appareil : une réponse inattendue (réseau qui revient après une coupure, portail Wi-Fi…)
+       ne fait jamais basculer sur un espace vide de l’appareil, qui proposerait de créer un compte et une entreprise */
+    let seen = false; try{ seen = localStorage.getItem('fn_srv_vu') === '1' || location.hostname === 'fineareaci.vercel.app'; }catch(e){}
     for (let i = 0; i < 3; i++){
       try{
         const r = await fetch('/api/health', { cache:'no-store' });
-        if (r.status === 404 || r.status === 405) return { mode:'none' };
+        if (!seen && (r.status === 404 || r.status === 405)) return { mode:'none' };
         const j = await r.json().catch(()=>null);
-        if (r.ok && j && j.app === 'finarea') return { mode:'server', instance:j.instance };
-        if (r.ok) return { mode:'none' };                                    // page statique, pas d’API
+        if (r.ok && j && j.app === 'finarea'){ try{ localStorage.setItem('fn_srv_vu', '1'); }catch(e){} return { mode:'server', instance:j.instance }; }
+        if (!seen && r.ok) return { mode:'none' };                           // page statique, pas d’API
       }catch(e){}
       await new Promise(res=>setTimeout(res, 800 * (i + 1)));
     }
@@ -695,6 +698,8 @@ label.busy{ opacity:.6; pointer-events:none; }
   const ASSETS = { upload: async file => api('POST', '/api/assets', file, true), delete: async id => api('DELETE', '/api/assets/' + enc(id)) };
   /* messagerie interne : routes /api/msg/… (contrôle d’accès fait par le serveur) */
   /* vue « Mes entreprises » : création d’une entreprise par son patron et messages non lus, contrôlés par le serveur */
+  /* anciennes clés d’une entreprise remises à ce compte, d’après l’historique du serveur (fiche chiffrée avec une clé qui n’est plus dans le trousseau) */
+  window.FNKEYS = { hist: co => api('GET', `/api/keyhist?co=${enc(co)}`) };
   window.FNGROUP = { create: b => api('POST', '/api/company/create', b), unread: () => api('GET', '/api/msg/unread') };
   window.FNMSG = { co:null, onTick:null,
     state: co => api('GET', `/api/msg/state?co=${enc(co)}`),
@@ -1201,7 +1206,7 @@ function audit(action, detail, extra={}){
    lisant directement la base.
    ===================================================================== */
 const Vault = {
-  keys:{}, priv:null,
+  keys:{}, old:{}, tried:new Set(), priv:null,
   get on(){ return !!(S.securite && S.securite.chiffrement) || Object.values((RAW.docs||{}).entreprises || {}).some(d=>d && d.e !== undefined); },
   b64(buf){ const b = new Uint8Array(buf); let s = ''; for (let i=0;i<b.length;i+=0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i+0x8000)); return btoa(s); },
   unb64(s){ const bin = atob(s); const b = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) b[i] = bin.charCodeAt(i); return b; },
@@ -1222,15 +1227,35 @@ const Vault = {
   async unwrapAll(privKey, holder){
     let n = 0;
     for (const [cid, m] of Object.entries(S.keyring || {})){
-      if (!m || !m[holder]) continue;
-      try{ const raw = await crypto.subtle.decrypt({ name:'RSA-OAEP' }, privKey, this.unb64(m[holder])); this.keys[cid] = await crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt','decrypt']); n++; }catch(e){}
+      if (!m) continue;
+      if (m[holder]) try{ const raw = await crypto.subtle.decrypt({ name:'RSA-OAEP' }, privKey, this.unb64(m[holder])); this.keys[cid] = await crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt','decrypt']); n++; }catch(e){}
+      for (const w of (Array.isArray(m['~' + holder]) ? m['~' + holder] : [])) await this.addOld(cid, w, privKey);   // anciennes clés (avant un renouvellement)
     }
     return n;
   },
+  /* anciennes clés d'une entreprise : les données écrites avant un renouvellement de clé restent lisibles */
+  async addOld(cid, wrapped, privKey){
+    try{
+      const raw = new Uint8Array(await crypto.subtle.decrypt({ name:'RSA-OAEP' }, privKey || this.priv, this.unb64(wrapped)));
+      const b = this.b64(raw), list = this.old[cid] = this.old[cid] || [];
+      if (list.some(x=>x.b === b)) return false;
+      list.push({ b, key: await crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt','decrypt']) });
+      return true;
+    }catch(e){ return false; }
+  },
+  async addOldRaw(cid, b){
+    if (typeof b !== 'string' || !b || (this.old[cid] || []).some(x=>x.b === b)) return false;
+    try{ const key = await crypto.subtle.importKey('raw', this.unb64(b), 'AES-GCM', true, ['encrypt','decrypt']); (this.old[cid] = this.old[cid] || []).push({ b, key }); return true; }catch(e){ return false; }
+  },
+  async wrapKey(key, pubJwk){ const pub = await crypto.subtle.importKey('jwk', pubJwk, { name:'RSA-OAEP', hash:'SHA-256' }, false, ['encrypt']); return this.b64(await crypto.subtle.encrypt({ name:'RSA-OAEP' }, pub, await crypto.subtle.exportKey('raw', key))); },
   async newKey(cid){ this.keys[cid] = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, true, ['encrypt','decrypt']); },
   async seal(cid, obj, key){ const k = key || this.keys[cid]; if (!k) throw new Error('Accès refusé : la clé de cette entreprise n’est pas disponible pour votre compte.'); return this.aesEnc(k, new TextEncoder().encode(JSON.stringify(obj))); },
-  async open(cid, str, key){ const k = key || this.keys[cid]; if (!k) return null; try{ return JSON.parse(new TextDecoder().decode(await this.aesDec(k, str))); }catch(e){ return null; } },
-  clear(){ this.keys = {}; this.priv = null; DEC.clear(); JBLOB.clear(); JMETA.clear(); }
+  async open(cid, str, key){
+    const ks = key ? [key] : [this.keys[cid], ...(this.old[cid] || []).map(x=>x.key)].filter(Boolean);
+    for (const k of ks){ try{ return JSON.parse(new TextDecoder().decode(await this.aesDec(k, str))); }catch(e){} }
+    return null;
+  },
+  clear(){ this.keys = {}; this.old = {}; this.tried = new Set(); this.priv = null; DEC.clear(); JBLOB.clear(); JMETA.clear(); }
 };
 const DEC = new Map();
 const JBLOB = new Map(), JMETA = new Map();   // pièces justificatives déchiffrées (mémoire de session uniquement)
@@ -1335,7 +1360,7 @@ const Store = {
       const prev = RAW.meta, old = prev?._rev || null;
       if (prev && jeq({ ...prev, _rev:undefined }, d)) return;            // rien n’a changé : aucune écriture
       d._rev = uid(); Sync.own.add(d._rev); RAW.meta = d; this.saveLocal();
-      if (this.mode === 'db') await syncPut({ key:'m', kind:'meta' }, old, d, direct, ()=>this.root.set(d), prev);
+      if (this.mode === 'db') await syncPut({ key:'m', kind:'meta' }, old, d, direct, ()=>metaSetSafe(this.root, d, prev, old), prev);
     });
     this.saveCompanies();
   },
@@ -1459,12 +1484,15 @@ function syncAdopt(){
   return n;
 }
 /* les modifications locales non encore envoyées restent visibles, même quand le serveur renvoie ses données */
+/* version du serveur recouverte par une modification en attente de ce poste : reprise si la version de ce poste
+   ne peut plus être déchiffrée (clé de l’entreprise renouvelée entre-temps, par exemple après une coupure) */
+const SYNC_UNDER = {};
 function syncOverlay(coll){
   for (const e of Sync.pend.values()){
     if (e.kind === 'meta'){ if (!coll) RAW.meta = e.data; continue; }
     if (coll && e.coll !== coll) continue;
     const all = RAW.docs[e.coll] = RAW.docs[e.coll] || {};
-    if (e.kind === 'doc'){ if (e.data) all[e.id] = e.data; else delete all[e.id]; }
+    if (e.kind === 'doc'){ if (all[e.id] && all[e.id] !== e.data) (SYNC_UNDER[e.coll] = SYNC_UNDER[e.coll] || {})[e.id] = all[e.id]; if (e.data) all[e.id] = e.data; else delete all[e.id]; }
     else { const b = all[e.bucket] = all[e.bucket] || { ...(e.hdr || {}), items:{} }; b.items = b.items || {}; b.items[e.id] = e.data; }
   }
 }
@@ -1488,6 +1516,21 @@ function syncKeepMine(local, srv){
   if (local._rev && srv._rev && local._rev !== srv._rev && Sync.own.has(srv._rev) && Sync.own.has(local._rev)) return local;
   if (local.items && srv.items){ const it = { ...srv.items }; for (const [k, v] of Object.entries(local.items)){ const w = it[k]; if (v && w && v._rev !== w._rev && Sync.own.has(w._rev) && Sync.own.has(v._rev)) it[k] = v; } return { ...srv, items:it }; }
   return srv;
+}
+/* écriture directe du document des comptes : jamais une version périmée par-dessus celle du serveur.
+   Si un autre poste l’a modifié entre-temps (par exemple après un renouvellement de clé), les deux versions sont fusionnées ;
+   sinon l’écriture passe par la file normale, qui signale le conflit. */
+async function metaSetSafe(ref, d, prev, old){
+  if (srvOn() && prev && old){
+    const sn = await tmo(ref.get()), cur = sn.exists ? sn.data() : null;
+    if (cur && cur._rev && cur._rev !== old && cur._rev !== d._rev){
+      const merged = mergeMeta(prev, d, cur);
+      if (!merged){ const e = new Error('Réglages généraux modifiés sur un autre poste'); e.code = 'meta_moved'; throw e; }
+      const w = { ...merged, _rev:d._rev };
+      await ref.set(w); RAW.meta = w; applyMeta(w); scheduleRender(); return;
+    }
+  }
+  return ref.set(d);
 }
 function syncSchedule(ms){ clearTimeout(Sync.timer); Sync.timer = setTimeout(syncFlush, ms); }
 async function syncFlush(){
@@ -1607,9 +1650,10 @@ function syncUI(){
 async function syncDescribe(e){
   if (e.kind === 'meta') return { label:'Réglages généraux (utilisateurs, profils, sécurité)', mine:e.data, theirs:e.srv, readable:true };
   const cid = e.cid || '';
-  const mine = e.data ? await decObj(cid, e.data) : null, theirs = e.srv ? await decObj(cid, e.srv) : null;
+  let mine = e.data ? await decObj(cid, e.data) : null, theirs = e.srv ? await decObj(cid, e.srv) : null;
+  if (cid && ((e.data && !mine) || (e.srv && !theirs)) && await keyHist(cid, currentUser())){ mine = e.data ? await decObj(cid, e.data) : null; theirs = e.srv ? await decObj(cid, e.srv) : null; }
   const o = mine || theirs || {}, nm = o.nom || o.numero || o.piece || o.libelle || o.login || o.code || '', co = companyById(cid);
-  return { label:`${SYNC_LABELS[e.coll] || e.coll}${nm ? ' — ' + nm : ''}${co ? ' (' + co.nom + ')' : ''}`, mine, theirs, readable: !(e.data && !mine) && !(e.srv && !theirs) };
+  return { label:`${SYNC_LABELS[e.coll] || e.coll}${nm ? ' — ' + nm : ''}${co ? ' (' + co.nom + ')' : ''}`, mine, theirs, readable: !(e.data && !mine) && !(e.srv && !theirs), srvOk: !(e.srv && !theirs), mineLost: !!(e.data && !mine) };
 }
 const syncShort = v => v === undefined || v === null || v === '' ? '—' : Array.isArray(v) ? `${v.length} élément(s)` : typeof v === 'object' ? '(détail modifié)' : String(v).slice(0, 80);
 function syncDiff(a, b){
@@ -1631,11 +1675,12 @@ async function syncPanel(){
       const d = await syncDescribe(e), G = isAdminG(currentUser());
       const may = e.kind === 'meta' ? true : canCompany(e.cid), mayMine = e.kind === 'meta' ? G : may;
       html += `<div class="synccf"><strong>${esc(d.label)}</strong><br><small class="muted">Modifié sur ce poste par ${esc(e.by || '—')} le ${esc(frDateTime(e.ts))} · conflit détecté le ${esc(frDateTime(e.detectedAt))}</small>
-        ${!d.readable ? '<p class="muted">Contenu chiffré : connectez-vous avec un compte autorisé sur cette entreprise pour le voir.</p>'
+        ${!d.readable && d.mineLost && d.srvOk && may ? '<p>La version de ce poste a été chiffrée avec une clé de l’entreprise qui n’existe plus (renouvellement de clé interrompu). Elle ne peut plus être lue : gardez la version du serveur. La version de ce poste reste archivée sur ce poste.</p>'
+          : !d.readable ? '<p class="muted">Contenu chiffré : connectez-vous avec un compte autorisé sur cette entreprise pour le voir.</p>'
           : !d.mine ? '<p>Sur ce poste, l’élément a été <strong>supprimé</strong> ; sur le serveur il a été modifié.</p>'
           : !d.theirs ? '<p>Sur le serveur, l’élément a été <strong>supprimé</strong> ; sur ce poste il a été modifié.</p>'
           : `<div class="tablewrap"><table><thead><tr><th>Champ</th><th>Version de ce poste</th><th>Version du serveur</th></tr></thead><tbody>${syncDiff(d.mine, d.theirs).map(([k, a, b])=>`<tr><td>${esc(k)}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Contenus identiques.</td></tr>'}</tbody></table></div>`}
-        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${mayMine && d.readable ? `<button class="btn sm" data-act="sync-mine" data-k="${esc(e.key)}">Garder la version de ce poste</button>` : ''}${may && d.readable ? `<button class="btn secondary sm" data-act="sync-theirs" data-k="${esc(e.key)}">Garder la version du serveur</button>` : ''}${!may || !d.readable || (e.kind === 'meta' && !G) ? '<small class="muted">Un utilisateur autorisé (administrateur pour les réglages généraux) doit choisir la version.</small>' : ''}</div></div>`;
+        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${mayMine && d.readable ? `<button class="btn sm" data-act="sync-mine" data-k="${esc(e.key)}">Garder la version de ce poste</button>` : ''}${may && (d.readable || (d.mineLost && d.srvOk)) ? `<button class="btn secondary sm" data-act="sync-theirs" data-k="${esc(e.key)}">Garder la version du serveur</button>` : ''}${!may || (!d.readable && !(d.mineLost && d.srvOk)) || (e.kind === 'meta' && !G) ? '<small class="muted">Un utilisateur autorisé (administrateur pour les réglages généraux) doit choisir la version.</small>' : ''}</div></div>`;
     }
   }
   if (errs.length){
@@ -1735,10 +1780,18 @@ async function decodeAll(opts={}){
   if (!u) return;
   const cos = [], pre = {};
   for (const [id, doc] of Object.entries(RAW.docs.entreprises || {})){
-    const o = await decObj(id, doc); if (!o) continue;
-    if (u.implicit || (o.acces || {})[u.id] || opts.recovery) { pre[o.id] = JSON.stringify(o); cos.push(upgradeCompany(o)); }
+    let o = await decObj(id, doc), stale = false;
+    if (doc && doc.e !== undefined){
+      if (!o && await keyHist(id, u)) o = await decObj(id, doc);       // fiche chiffrée avec une ancienne clé : clé retrouvée dans l’historique
+      const under = (SYNC_UNDER.entreprises || {})[id] || (Sync.pend.get('d|entreprises|' + id) || {}).srv;
+      if (!o && under && under !== doc){ o = await decObj(id, under); if (o){ stale = true; syncArchive({ key:'d|entreprises|' + id, label:'Fiche entreprise — version de ce poste illisible (clé remplacée)', choix:'theirs', ecarte:doc }); } }   // modification de ce poste illisible : la fiche du serveur reste affichée, le conflit reste à résoudre
+      if (o && Vault.keys[id] && !(await Vault.open(id, doc.e, Vault.keys[id]))) stale = true;
+    }
+    if (!o) continue;
+    if (u.implicit || (o.acces || {})[u.id] || opts.recovery) { if (!stale) pre[o.id] = JSON.stringify(o); cos.push(upgradeCompany(o)); }   // stale : réenregistrée avec la clé actuelle
   }
   S.companies = cos;
+  for (const c of cos) for (const b of (Array.isArray(c.anciennesCles) ? c.anciennesCles : [])) await Vault.addOldRaw(c.id, b);   // données écrites avant un renouvellement de clé
   const ok = new Set(cos.map(c=>c.id));
   Store.coSaved = pre;
   const dec = async coll => { const okc = okFor(coll, ok), out = []; for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){ const cid = doc.companyId || id; if (!okc.has(cid)) continue; const o = await decObj(cid, doc); if (o) out.push(o); } return out; };
@@ -1758,6 +1811,17 @@ async function decodeAll(opts={}){
   S.audit.sort((a,b)=>b.ts.localeCompare(a.ts)); if (S.audit.length > 3000) S.audit.length = 3000;
   finishLoad();
   Store.saveCompanies();
+}
+/* clés d’une entreprise retrouvées dans l’historique du serveur (fiche écrite avec une clé qui n’est plus dans le trousseau,
+   par exemple après un renouvellement de clé interrompu par une coupure). Une seule demande par entreprise et par session. */
+async function keyHist(cid, u){
+  if (!srvOn() || !Vault.priv || !u || u.implicit || Vault.tried.has(cid) || !window.FNKEYS) return false;
+  if (!isAdminG(u) && !(S.keyring[cid] || {})[u.id] && !(u.acces || {})[cid]) return false;
+  Vault.tried.add(cid);
+  let j; try{ j = await FNKEYS.hist(cid); }catch(e){ Vault.tried.delete(cid); return false; }
+  let n = 0; for (const w of (j && j.keys) || []) if (await Vault.addOld(cid, w)) n++;
+  if (n) DEC.clear();
+  return n > 0;
 }
 async function decBucket(coll, ok){
   const out = [];
@@ -1923,33 +1987,66 @@ async function syncGrants(){
     const kr = S.keyring[co.id] = S.keyring[co.id] || {};
     for (const [id, a] of Object.entries(co.acces || {})){ const u = S.users.find(x=>x.id===id); if (!a || !u || !u.actif || !u.pub || kr[id]) continue; if (!(await trustKey(co, id, u.pub))) continue; kr[id] = await Vault.wrap(co.id, u.pub); changed = true; }
     if (S.recovery?.pub && !kr._recovery && await trustKey(co, '_recovery', S.recovery.pub)){ kr._recovery = await Vault.wrap(co.id, S.recovery.pub); changed = true; }
-    for (const id of Object.keys(kr)){ if (id === '_recovery') continue; const u = S.users.find(x=>x.id===id); if (!co.acces?.[id] || !u || !u.actif){ delete kr[id]; if (co.cles) delete co.cles[id]; changed = true; rotate.push(co.id); } }
+    for (const id of Object.keys(kr)){ if (id === '_recovery' || id.startsWith('~')) continue; const u = S.users.find(x=>x.id===id); if (!co.acces?.[id] || !u || !u.actif) rotate.push(co.id); }
   }
   if (changed) Store.saveMeta(); else Store.saveCompanies();
-  for (const cid of [...new Set(rotate)]) await rotateCompanyKey(cid);
+  for (const cid of [...new Set(rotate)]){
+    let done = false; try{ done = await rotateCompanyKey(cid); }catch(e){ console.warn('Renouvellement de clé reporté', e); }
+    if (!done){                                                       // renouvellement impossible pour l’instant (hors connexion, autre poste) : accès retiré du trousseau, renouvellement à la prochaine ouverture
+      const co = S.companies.find(c=>c.id===cid), kr = S.keyring[cid] || {};
+      for (const id of Object.keys(kr)){ if (id === '_recovery' || id.startsWith('~')) continue; const u = S.users.find(x=>x.id===id); if (!co?.acces?.[id] || !u || !u.actif){ delete kr[id]; delete kr['~' + id]; if (co?.cles) delete co.cles[id]; changed = true; } }
+      if (changed) Store.saveMeta();
+    } else changed = true;
+  }
   return changed;
 }
+/* Renouvellement de la clé d’une entreprise après un retrait d’accès.
+   Ordre sûr, même si le courant ou la connexion coupe au milieu :
+   1. verrou du serveur, et contrôle qu’aucun autre poste n’a déjà renouvelé la clé ;
+   2. le nouveau trousseau est enregistré d’abord, avec l’ancienne clé gardée pour chaque personne autorisée ;
+   3. les documents sont ensuite rechiffrés. Un document resté avec l’ancienne clé reste lisible. */
 async function rotateCompanyKey(cid){
-  const old = Vault.keys[cid]; if (!old) return;
-  let oldRaw = null; try{ oldRaw = Vault.b64(await crypto.subtle.exportKey('raw', old)); }catch(e){}
-  await Vault.newKey(cid);
-  const co = S.companies.find(c=>c.id===cid);
-  const rewrap = async () => { const kr = {}; for (const id of Object.keys(co.acces||{})){ const u = S.users.find(x=>x.id===id); if (u && u.actif && u.pub && await trustKey(co, id, u.pub)) kr[id] = await Vault.wrap(cid, u.pub); } if (S.recovery?.pub && await trustKey(co, '_recovery', S.recovery.pub)) kr._recovery = await Vault.wrap(cid, S.recovery.pub); S.keyring[cid] = kr; };
-  const reenc = async doc => doc.e === undefined ? clone(doc) : { ...doc, e: await Vault.seal(cid, await Vault.open(cid, doc.e, old)) };
-  for (const coll of COLLS) for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){
-    if ((doc.companyId || id) !== cid || doc.e === undefined) continue;
-    const nd = await reenc(doc); RAW.docs[coll][id] = nd; if (Store.mode === 'db') Store.write(coll+'/'+id, ()=>Store.path(coll, id).set(nd));
-  }
-  for (const coll of BUCKETS) for (const [bid, b] of Object.entries(RAW.docs[coll] || {})){
-    let touched = false;
-    for (const [id, it] of Object.entries(b.items || {})){ const c = coll === 'audit' ? it.companyId : b.companyId; if (c !== cid || it.e === undefined) continue; b.items[id] = await reenc(it); touched = true; }
-    if (touched && Store.mode === 'db') Store.write(coll+'/'+bid, ()=>Store.path(coll, bid).set(b));
-  }
-  await rewrap();
-  /* l’ancienne clé reste dans la fiche entreprise (chiffrée avec la nouvelle) : les messages déjà échangés restent lisibles */
-  if (co && oldRaw){ co.anciennesCles = [...new Set([...(Array.isArray(co.anciennesCles) ? co.anciennesCles : []), oldRaw])].slice(-100); Store.saveCompany(co); }
-  Store.saveMeta(); saveLocal();
-  audit('securite', `Clé de chiffrement de l’entreprise renouvelée après un retrait d’accès`, { companyId:cid, module:'securite' });
+  const old = Vault.keys[cid]; if (!old) return false;
+  const me = currentUser(), co = S.companies.find(c=>c.id===cid); if (!me || !co) return false;
+  return Store.lock(async ()=>{
+    if (Store.mode === 'db'){                                         // un autre poste a-t-il déjà renouvelé la clé ?
+      const snap = await tmo(Store.root.get()), cur = snap.exists ? snap.data() : null;
+      const srvKr = ((cur && cur.keyring) || {})[cid] || {}, myKr = S.keyring[cid] || {};
+      if (srvKr[me.id] !== myKr[me.id]) return false;
+    }
+    let oldRaw = null; try{ oldRaw = Vault.b64(await crypto.subtle.exportKey('raw', old)); }catch(e){}
+    const prevKr = S.keyring[cid] || {}, prevOld = Vault.old[cid] || [];
+    await Vault.newKey(cid);
+    const kr = {};
+    const keepOld = async (id, pub) => { const list = [await Vault.wrapKey(old, pub)]; for (const x of prevOld) if (list.length < 10) list.push(await Vault.wrapKey(x.key, pub)); return list; };
+    for (const id of Object.keys(co.acces||{})){ const u = S.users.find(x=>x.id===id); if (u && u.actif && u.pub && await trustKey(co, id, u.pub)){ kr[id] = await Vault.wrap(cid, u.pub); kr['~' + id] = await keepOld(id, u.pub); } }
+    if (S.recovery?.pub && await trustKey(co, '_recovery', S.recovery.pub)){ kr._recovery = await Vault.wrap(cid, S.recovery.pub); kr['~_recovery'] = await keepOld('_recovery', S.recovery.pub); }
+    if (!kr[me.id]){ Vault.keys[cid] = old; return false; }           // jamais de clé que soi-même ne pourrait plus ouvrir
+    S.keyring[cid] = kr;
+    Vault.old[cid] = [{ b:oldRaw || '', key:old }, ...prevOld];
+    Store.saveMeta();
+    try{ await Store.chains.meta; }catch(e){ S.keyring[cid] = prevKr; Vault.keys[cid] = old; Vault.old[cid] = prevOld; throw e; }
+    if (Sync.pend.has('m')){ S.keyring[cid] = prevKr; Vault.keys[cid] = old; Vault.old[cid] = prevOld; Store.saveMeta(); return false; }   // trousseau pas encore sur le serveur : on n’écrit rien avec la nouvelle clé
+    const reenc = async doc => {
+      if (doc.e === undefined) return clone(doc);
+      const o = await Vault.open(cid, doc.e, old) || await Vault.open(cid, doc.e);
+      return o ? { ...doc, e: await Vault.seal(cid, o) } : clone(doc);   // illisible : laissé tel quel, jamais remplacé par un document vide
+    };
+    for (const coll of COLLS) for (const [id, doc] of Object.entries(RAW.docs[coll] || {})){
+      if ((doc.companyId || id) !== cid || doc.e === undefined) continue;
+      const nd = await reenc(doc); RAW.docs[coll][id] = nd; if (Store.mode === 'db') Store.write(coll+'/'+id, ()=>Store.path(coll, id).set(nd));
+    }
+    for (const coll of BUCKETS) for (const [bid, b] of Object.entries(RAW.docs[coll] || {})){
+      let touched = false;
+      for (const [id, it] of Object.entries(b.items || {})){ const c = coll === 'audit' ? it.companyId : b.companyId; if (c !== cid || it.e === undefined) continue; b.items[id] = await reenc(it); touched = true; }
+      if (touched && Store.mode === 'db') Store.write(coll+'/'+bid, ()=>Store.path(coll, bid).set(b));
+    }
+    /* l’ancienne clé reste dans la fiche entreprise (chiffrée avec la nouvelle) : les messages déjà échangés restent lisibles */
+    if (oldRaw){ co.anciennesCles = [...new Set([...(Array.isArray(co.anciennesCles) ? co.anciennesCles : []), oldRaw])].slice(-100); Store.saveCompany(co); }
+    saveLocal();
+    audit('securite', `Clé de chiffrement de l’entreprise renouvelée après un retrait d’accès`, { companyId:cid, module:'securite' });
+    return true;
+  });
 }
 /* --- activation / désactivation du cloisonnement chiffré --- */
 async function enableEncryption(pwd){
@@ -5885,7 +5982,16 @@ function renderChooser(){
     ${can('entreprises') ? '<button class="btn ghost sm" data-act="co-menu-new" style="margin-top:10px">+ Créer une entreprise</button>' : ''}`);
 }
 function renderNoCompany(){
-  const u = currentUser(), pending = Vault.on && u && !u.implicit && Object.values(S.keyring||{}).every(m=>!m[u.id]);
+  const u = currentUser(), pending = Vault.on && u && !u.implicit && Object.values(S.keyring||{}).every(m=>!m || !m[u.id]);
+  /* le compte a des entreprises (accès ou clé enregistrés) mais aucune n’a pu être ouverte : jamais de proposition d’en créer une autre */
+  const mine = !u || u.implicit ? [] : [...new Set([...Object.keys(u.acces || {}), ...Object.entries(S.keyring || {}).filter(([, m])=>m && typeof m[u.id] === 'string').map(([c])=>c)])];
+  if (mine.length){
+    loginShell(`<h1 style="margin:0 0 6px;font-size:1.3em">Votre entreprise n’a pas pu être ouverte</h1>
+      <p>Votre compte a bien accès à ${mine.length > 1 ? mine.length + ' entreprises' : 'votre entreprise'}, mais ${mine.length > 1 ? 'elles n’ont' : 'elle n’a'} pas pu être ${mine.length > 1 ? 'ouvertes' : 'ouverte'} sur cet appareil : connexion interrompue, ou clé de chiffrement en cours de mise à jour sur un autre appareil.</p>
+      <p><strong>Ne créez pas de nouvelle entreprise</strong> : vos données sont conservées sur le serveur.</p>
+      <button class="btn" onclick="location.reload()">Réessayer</button>`);
+    return;
+  }
   loginShell(`<h1 style="margin:0 0 6px;font-size:1.3em">Aucune entreprise accessible</h1>
     <p>${pending ? 'Votre compte est prêt, mais vos accès n’ont pas encore été activés : ils le seront automatiquement à la prochaine connexion d’un administrateur de votre entreprise.' : 'Aucune entreprise n’est attribuée à votre compte. Contactez l’administrateur.'}</p>
     ${can('entreprises') ? '<button class="btn" data-act="co-menu-new">Créer une entreprise</button>' : ''}`);
