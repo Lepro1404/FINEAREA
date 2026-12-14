@@ -1116,6 +1116,10 @@ function modReadFallback(u, cid, perm, has){
 }
 const modsLabel = (u, cid) => { const m = modsOf(u, cid); return m ? (MODULES.filter(([k])=>m[k]).map(([k, l])=>l + (m[k]==='gere' ? ' (responsable)' : '')).join(', ') || 'Aucun module') : ''; };
 function canCompany(cid){ if (!cid) return false; const u = currentUser(); if (!accessOf(u, cid)) return false; if (!isAdminG(u) && pzSuspended(cid)) return false; return !Vault.on || u.implicit || !!Vault.keys[cid]; }
+function modOffWhy(cid, mod){   // pourquoi un module n’est pas ouvert dans cette entreprise ('' s’il l’est)
+  const co = S.companies.find(c=>c.id===cid); if (!co || moduleOn(cid, mod)) return '';
+  return ((pzOrg(cid) || {}).modules || {})[mod] === false ? 'non inclus dans l’abonnement' : 'pas encore activé pour cette entreprise';
+}
 function moduleOn(cid, mod){ const co = S.companies.find(c=>c.id===cid); return !!co && (!mod || ((co.modules || MODULE_DEFAULTS)[mod] !== false && ((pzOrg(cid) || {}).modules || {})[mod] !== false)); }   // licence de l’éditeur + choix de l’entreprise
 function can(perm, cid){
   const u = currentUser(); if (!u) return false;
@@ -5252,10 +5256,10 @@ function userModal(u){
   const cos = S.companies.filter(c=>canAdminCompany(c.id)).sort((a,b)=>a.nom.localeCompare(b.nom));
   const roleOpts = Object.entries(ROLE_NAMES).filter(([k])=>k!=='admin' && (G || k!=='admin_ent' || true));
   const lvl = [['','Selon le profil'],['aucun','Aucun'],['lecture','Consultation'],['complet','Complet']];
-  const row = c => { const a = c.acces?.[u.id] || (isNew && u.role==='admin' ? {role:'admin'} : null), on = !!a, mods = MODULES.filter(([m])=>(c.modules||MODULE_DEFAULTS)[m]!==false);
+  const row = c => { const a = c.acces?.[u.id] || (isNew && u.role==='admin' ? {role:'admin'} : null), on = !!a, mods = MODULES, off = mods.filter(([m])=>!moduleOn(c.id, m));
     return `<tr data-co="${c.id}"><td><input type="checkbox" class="uaOn" ${on?'checked':''} aria-label="Accès à ${esc(c.nom)}"></td><td><strong>${esc(c.nom)}</strong></td>
       <td><select class="uaRole" style="width:auto">${[['admin','Administrateur général'], ...roleOpts].filter(([k])=>k!=='admin' || G).map(([k,l])=>`<option value="${k}" ${(a?.role|| (u.role!=='admin'?u.role:'comptable'))===k?'selected':''}>${esc(l)}</option>`).join('')}</select></td>
-      <td>${mods.map(([m, l])=>`<label class="row" style="gap:4px;display:inline-flex;margin:0 8px 4px 0;font-size:.88em">${esc(l)} <select class="uaLvl" data-m="${m}" style="width:auto;padding:3px 5px">${lvl.map(([v,t])=>`<option value="${v}" ${levelOf(a, m)===v?'selected':''}>${t}</option>`).join('')}</select></label>`).join('')}</td></tr>`; };
+      <td>${mods.map(([m, l])=>`<label class="row" style="gap:4px;display:inline-flex;margin:0 8px 4px 0;font-size:.88em">${esc(l)}${moduleOn(c.id, m)?'':' <small class="muted">(non activé)</small>'} <select class="uaLvl" data-m="${m}" style="width:auto;padding:3px 5px">${lvl.map(([v,t])=>`<option value="${v}" ${levelOf(a, m)===v?'selected':''}>${t}</option>`).join('')}</select></label>`).join('')}${off.length ? `<small class="muted" style="display:block;margin-top:2px">${esc(off.map(m=>m[1]).join(', '))} : ${off.some(([m])=>modOffWhy(c.id, m)==='non inclus dans l’abonnement') ? 'pas encore ouverts pour cette entreprise' : 'pas encore activés pour cette entreprise'}. Le niveau choisi s’appliquera dès leur activation (Paramètres, Modules activés).</small>` : ''}</td></tr>`; };
   modal(isNew ? 'Ajouter un utilisateur' : `Utilisateur ${esc(u.login)}`, `
     <div class="grid"><label class="f"><span>Identifiant</span><input id="uLogin" value="${esc(u.login)}" autocapitalize="off" ${isNew?'':'disabled'}></label>
     <label class="f"><span>Nom complet</span><input id="uNom" value="${esc(u.nom)}"></label>
@@ -11192,7 +11196,7 @@ function pzUserModal(u){
   const roles = Object.entries(ROLE_NAMES).filter(([k])=>k !== 'admin');
   const ds = pzDepts(co, true), mine = u ? pzUserDepts(co, u.id).map(d=>d.id) : [];
   const custom = !!(a && a.perms);
-  const msNow = u ? modsOf(u, co.id) : null, msMods = MODULES.filter(([m])=>moduleOn(co.id, m));
+  const msNow = u ? modsOf(u, co.id) : null, msMods = MODULES;
   modal(isNew ? 'Créer un utilisateur' : `Modifier : ${esc(u.nom)}`, `
     <div class="grid"><label class="f"><span>Nom</span><input id="pzNom" value="${esc(p.nom || (u ? u.nom : ''))}"></label><label class="f"><span>Prénom</span><input id="pzPrenom" value="${esc(p.prenom || '')}"></label></div>
     <div class="grid"><label class="f"><span>Adresse e-mail</span><input id="pzMail" type="email" value="${esc(p.email || '')}"></label><label class="f"><span>Téléphone</span><input id="pzTel" type="tel" value="${esc(p.tel || '')}"></label></div>
@@ -11204,7 +11208,7 @@ function pzUserModal(u){
     <p class="muted" style="margin-top:-4px;font-size:.88em">Ce que cette personne peut ouvrir dans ${esc(co.nom)}. Les autres modules lui restent fermés, à l’écran comme sur le serveur.</p>
     <label class="check"><input type="radio" name="pzMs" value="tous" ${msNow?'':'checked'}><span>Tous les modules<small>Une même personne gère tout, selon son profil et ses départements.</small></span></label>
     <label class="check"><input type="radio" name="pzMs" value="certains" ${msNow?'checked':''}><span>Seulement certains modules<small>Par exemple uniquement le stock : elle ne voit rien d’autre.</small></span></label>
-    <div id="pzMsBox" class="pzms" style="${msNow?'':'display:none'}">${msMods.map(([m, l])=>`<label class="pzms-row"><span>${esc(l)}</span><select class="pzM" data-m="${m}" aria-label="Accès au module ${esc(l)}">${MOD_LEVELS.map(([v, t])=>`<option value="${v}" ${(msNow && msNow[m] || '')===v?'selected':''}>${esc(t)}</option>`).join('')}</select><small class="pzms-h" data-mh="${m}" style="display:none">Le profil choisi ne donne aucun droit dans ce module : consultation seulement. Pour y travailler, choisissez « Responsable » ou un profil adapté.</small></label>`).join('')}</div></div>
+    <div id="pzMsBox" class="pzms" style="${msNow?'':'display:none'}">${msMods.map(([m, l])=>`<label class="pzms-row"><span>${esc(l)}</span><select class="pzM" data-m="${m}" aria-label="Accès au module ${esc(l)}">${MOD_LEVELS.map(([v, t])=>`<option value="${v}" ${(msNow && msNow[m] || '')===v?'selected':''}>${esc(t)}</option>`).join('')}</select>${moduleOn(co.id, m) ? '' : `<small class="pzms-off">${esc(modOffWhy(co.id, m) === 'non inclus dans l’abonnement' ? 'Non inclus dans l’abonnement : ce choix s’appliquera si le module est ajouté.' : 'Pas encore activé pour l’entreprise : ce choix s’appliquera dès que vous l’activerez (Paramètres, Modules activés).')}</small>`}<small class="pzms-h" data-mh="${m}" style="display:none">Le profil choisi ne donne aucun droit dans ce module : consultation seulement. Pour y travailler, choisissez « Responsable » ou un profil adapté.</small></label>`).join('')}</div></div>
     <p id="pzMsAdm" class="muted" style="font-size:.88em;display:none">L’administrateur principal a accès à tous les modules.</p>
     <h3>Département(s) d’affectation</h3>
     ${ds.length ? `<div class="pzds">${ds.map(d=>`<label class="check" style="padding:3px 0"><input type="checkbox" class="pzD" value="${d.id}" ${mine.includes(d.id)?'checked':''}><span>${esc(d.nom)}${d.actif===false?' <small>(désactivé)</small>':''}<small>Code ${esc(pzPrefix(d))} · droits : ${esc(pzPermList(d.perms).join(', ') || 'aucun')}</small></span></label>`).join('')}</div>
@@ -14248,6 +14252,7 @@ body.login #main .btn:not(.ghost):not(.secondary){background:#0b2a5b;border-colo
 .pzms{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 14px;margin:6px 0 4px 28px}
 .pzms-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border,#dce1dd);border-radius:8px;font-weight:600}
 .pzms-row select{width:auto;max-width:62%;font-weight:400}
+.pzms-off{flex-basis:100%;font-weight:400;color:var(--muted,#6b7570);font-size:.82em;line-height:1.35}
 .pzms-h{flex-basis:100%;font-weight:400;color:var(--warn,#9a5b00);font-size:.82em;line-height:1.35}
 @media(max-width:640px){.pzms{margin-left:0;grid-template-columns:1fr}.pzms-row{flex-wrap:wrap}.pzms-row select{max-width:100%;width:100%}}
 </style>
