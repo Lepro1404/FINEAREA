@@ -490,6 +490,38 @@ label.busy{ opacity:.6; pointer-events:none; }
 .msg-toast button{ display:flex; flex-direction:column; gap:2px; text-align:left; background:none; border:0; color:inherit; font:inherit; padding:10px 14px; cursor:pointer; }
 .msg-toast span{ opacity:.8; font-size:.88em; }
 .tb-msg[hidden]{ display:none; }
+.msg-cbtn{ padding:0 9px; }
+.msg-cbtn svg, .msg-callb svg, .fc-b svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.msg-callb .msg-tx{ display:flex; align-items:center; gap:8px; font-weight:600; }
+.msg-callb.miss .msg-tx{ color:#dc2626; }
+.msg-callb .btn{ margin-top:4px; }
+.fn-call{ position:fixed; z-index:2000; right:16px; bottom:16px; width:330px; max-width:calc(100vw - 24px); background:#0b1f3a; color:#fff; border-radius:18px; box-shadow:0 18px 50px rgba(0,0,0,.4); overflow:hidden; display:flex; flex-direction:column; }
+.fn-call.vid.live{ width:440px; }
+.fc-media{ position:relative; background:#000; aspect-ratio:4/3; }
+.fn-call:not(.live) .fc-media{ position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; overflow:hidden; aspect-ratio:auto; }
+#fcRemote{ width:100%; height:100%; object-fit:cover; display:block; }
+#fcLocal{ position:absolute; right:10px; bottom:10px; width:28%; max-width:140px; border-radius:10px; object-fit:cover; transform:scaleX(-1); background:#222; box-shadow:0 2px 8px rgba(0,0,0,.4); }
+#fcLocal[hidden]{ display:none; }
+.fc-info{ display:flex; flex-direction:column; align-items:center; gap:8px; padding:20px 14px 8px; text-align:center; }
+.fc-info .msg-av{ width:68px; height:68px; font-size:1.4em; background:rgba(255,255,255,.16); color:#fff; }
+.fc-t{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.fc-t strong{ font-size:1.1em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fc-t small{ opacity:.85; font-variant-numeric:tabular-nums; }
+.fn-call.live .fc-info{ flex-direction:row; padding:8px 14px 0; text-align:left; }
+.fn-call.live .fc-info .msg-av{ display:none; }
+.fc-play{ margin:6px auto 0; }
+.fc-btns{ display:flex; justify-content:center; gap:18px; padding:12px 14px 18px; flex-wrap:wrap; }
+.fc-b{ display:flex; flex-direction:column; align-items:center; gap:5px; background:none; border:0; color:#fff; font:inherit; font-size:.76em; cursor:pointer; max-width:86px; text-align:center; }
+.fc-b span{ width:56px; height:56px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.35em; background:rgba(255,255,255,.16); }
+.fc-b span svg{ width:24px; height:24px; }
+.fc-b.red span{ background:#dc2626; } .fc-b.green span{ background:#16a34a; } .fc-b.on span{ background:#fff; color:#0b1f3a; }
+.fc-b.hang span svg{ transform:rotate(135deg); }
+@media (max-width:760px){
+  .fn-call, .fn-call.vid.live{ inset:0; width:auto; max-width:none; border-radius:0; justify-content:center; padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px); }
+  .fn-call.live .fc-media{ flex:1; aspect-ratio:auto; min-height:0; }
+  .fn-call:not(.live) .fc-info{ margin-top:auto; }
+  .fn-call:not(.live) .fc-btns{ margin-top:auto; margin-bottom:24px; gap:44px; }
+}
 @media (max-width:760px){
   .msg-wrap{ grid-template-columns:minmax(0,1fr); height:calc(100vh - 118px); height:calc(100dvh - 118px); min-height:360px; }
   .msg-wrap.has-conv .msg-side{ display:none; }
@@ -618,6 +650,7 @@ label.busy{ opacity:.6; pointer-events:none; }
       const j = await api('GET', `/api/changes?since=${since}${mco ? '&mco=' + enc(mco) : ''}`);
       S.base = j.seq;
       if (mco && typeof j.msg === 'number' && typeof window.FNMSG.onTick === 'function'){ try{ window.FNMSG.onTick(mco, j.msg); }catch(e){} }
+      if (mco && Array.isArray(j.calls) && typeof window.FNMSG.onCalls === 'function'){ try{ window.FNMSG.onCalls(mco, j.calls); }catch(e){} }
       const paths = new Set(j.paths || []), parents = new Set(j.parents || []);
       for (const l of [...S.listeners]){
         if (j.reset || (l.kind === 'doc' ? paths.has(l.path) : parents.has(l.path))){ try{ await l.run(); }catch(e){ l.onErr && l.onErr(e); } }
@@ -650,6 +683,11 @@ label.busy{ opacity:.6; pointer-events:none; }
       if (!r.ok){ let j = null; try{ j = await r.json(); }catch(e){} throw ERR('not_found', (j && j.error && j.error.message) || 'Pièce jointe introuvable.'); }
       return new Uint8Array(await r.arrayBuffer());
     },
+    callGet: (co, id) => api('GET', `/api/msg/call?co=${enc(co)}&id=${enc(id)}`),
+    callAct: b => api('POST', '/api/msg/call', b),
+    /* fin d’appel quand la page se ferme : la requête part même si la page disparaît */
+    callBye: b => { try{ fetch('/api/msg/call', { method:'POST', keepalive:true, credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-FN-Client':CLIENT }, body:JSON.stringify(b) }).catch(()=>{}); }catch(e){} },
+    onCalls:null,
     kick: () => { if (S.listeners.size) schedule(60); } };
   window.finBridge = { __finareaServer:true, use: async name => {
     const s = await probe;
@@ -13222,7 +13260,7 @@ function msgSyncCo(){
   if (!window.FNMSG) return;
   const cid = S.currentCompany, u = currentUser(), on = msgOn(cid);
   window.FNMSG.co = on ? cid : null;
-  window.FNMSG.onTick = msgTick;
+  window.FNMSG.onTick = msgTick; window.FNMSG.onCalls = callOnRing;
   if (!on){ if (MSG.co) msgReset(); msgBadges(); return; }
   if (MSG.co !== cid || MSG.user !== u.id){ msgReset(); MSG.co = cid; MSG.user = u.id; msgLoad(); }
   msgBadges();
@@ -13256,6 +13294,7 @@ async function msgOpen(m){
   let o = null;
   try{ o = m.enc ? await Vault.open(MSG.co, m.body) : JSON.parse(m.body); }catch(e){ o = null; }
   const v = o && typeof o === 'object' ? { t: typeof o.t === 'string' ? o.t : '', f: o.f && typeof o.f === 'object' ? { name:String(o.f.name || 'fichier'), type:String(o.f.type || ''), size:+o.f.size || 0 } : null } : { t:null, f:null, bad:true };
+  if (o && !m.enc && o.c && typeof o.c === 'object' && ['missed', 'declined', 'done', 'busy'].includes(o.c.s)) v.c = { v: o.c.v ? 1 : 0, s:o.c.s, d: Math.max(0, Math.round(+o.c.d || 0)) };   // trace d’appel notée par le serveur
   MSG.dec.set(m.id, v); return v;
 }
 async function msgFileUrl(m){
@@ -13275,7 +13314,7 @@ async function msgLoad(){
     try{
       const j = await window.FNMSG.state(cid);
       if (MSG.co !== cid || MSG.user !== uid0) return;
-      MSG.me = j.me; MSG.admin = !!j.admin; MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
+      MSG.me = j.me; MSG.admin = !!j.admin; MSG.ice = Array.isArray(j.ice) ? j.ice : null; MSG.people = j.people || []; MSG.groups = j.groups || []; MSG.roster = j.roster || null;
       MSG.convs = new Map((j.convs || []).map(c=>[c.conv, c])); MSG.convs.forEach(c=>MSG.got.add(c.last.id));
       MSG.reads = new Map(); (j.reads || []).forEach(r=>msgSetRead(r));
       MSG.max = Math.max(MSG.max, +j.max || 0);
@@ -13327,19 +13366,21 @@ function msgAdd(m){
 const msgVisible = () => UI.route === 'messagerie' && !document.hidden && (!document.hasFocus || document.hasFocus());
 /* son, notification du navigateur et petit message à l’écran */
 function msgAlert(list){
+  list = list.filter(m=>{ const c = MSG.dec.get(m.id)?.c; return !c || msgCallMissed(m, c); });   // appel refusé ou terminé : pas de son ni de petit message
   const all = list.filter(m=>msgMine(m.conv)), mine = all.filter(m=>!(m.conv === MSG.open && msgVisible()));
   if (!mine.length){ if (all.length) msgBeep(); return; }   // conversation ouverte à l’écran : le son joue aussi, sans petit message
   msgBeep();
   const last = mine[mine.length - 1], who = msgName(last.sender), where = msgDeptOf(last.conv) ? ` (${msgDeptName(msgDeptOf(last.conv))})` : '';
+  const lc = MSG.dec.get(last.id)?.c, what = lc ? `${msgCallLabel(last, lc).replace(/ \(.*\)$/, '')} de` : 'Message de';
   try{
     if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || (document.hasFocus && !document.hasFocus()))){
-      const n = new Notification(`Message de ${who}${where}`, { body: mine.length > 1 ? `${mine.length} nouveaux messages · Finarea` : 'Finarea · Messagerie', tag:'fnmsg-' + last.conv });
+      const n = new Notification(`${what} ${who}${where}`, { body: mine.length > 1 ? `${mine.length} nouveaux messages · Finarea` : 'Finarea · Messagerie', tag:'fnmsg-' + last.conv });
       n.onclick = ()=>{ try{ window.focus(); n.close(); }catch(e){} msgGo(last.conv); };
     }
   }catch(e){}
   if (UI.route !== 'messagerie' && !document.hidden){
     const t = document.createElement('div'); t.className = 'toast msg-toast';
-    t.innerHTML = `<button type="button" data-act="msg-go" data-conv="${esc(last.conv)}"><strong>Message de ${esc(who)}${esc(where)}</strong><span>Ouvrir la messagerie</span></button>`;
+    t.innerHTML = `<button type="button" data-act="msg-go" data-conv="${esc(last.conv)}"><strong>${esc(what)} ${esc(who)}${esc(where)}</strong><span>Ouvrir la messagerie</span></button>`;
     $('#toasts').appendChild(t); setTimeout(()=>t.remove(), 7000);
   }
 }
@@ -13522,6 +13563,7 @@ const msgSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') +
 function msgPreview(m){
   if (!m) return '';
   const d = MSG.dec.get(m.id); if (!d || d.bad) return 'Message illisible';
+  if (d.c) return '📞 ' + msgCallLabel(m, d.c);
   const who = m.sender === MSG.me ? 'Vous : ' : (msgDeptOf(m.conv) ? msgName(m.sender).split(' ')[0] + ' : ' : '');
   const txt = (d.t || '').replace(/\s+/g, ' ').trim();
   return who + (txt || (d.f ? (d.f.type === 'application/pdf' ? '📄 PDF' : '📷 Photo') : ''));
@@ -13546,6 +13588,11 @@ function msgListHtml(){
 }
 function msgBubble(m, prev, reads){
   const d = MSG.dec.get(m.id) || { bad:true }, mine = m.sender === MSG.me, grp = !!msgDeptOf(m.conv);
+  if (d.c){                                                    // trace d’un appel
+    const miss = msgCallMissed(m, d.c), peer = msgPeer(m.conv), again = d.c.s !== 'done' && peer && msgPerson(peer) && callSupported();
+    return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}"><div class="msg-bb msg-callb${miss ? ' miss' : ''}"><div class="msg-tx">${d.c.v ? CALL_VIDEO_ICON : CALL_ICON}<span>${esc(msgCallLabel(m, d.c))}</span></div>
+      ${again ? `<button type="button" class="btn ghost sm" data-act="msg-call" data-conv="${esc(m.conv)}" data-video="${d.c.v}">Rappeler</button>` : ''}<div class="msg-meta">${esc(msgTime(m.at))}</div></div></div>`;
+  }
   const head = grp && !mine && (!prev || prev.sender !== m.sender || msgDay(prev.at) !== msgDay(m.at)) ? `<div class="msg-who">${esc(msgName(m.sender))}</div>` : '';
   let file = '';
   if (d.f && m.file){
@@ -13581,7 +13628,8 @@ function msgHeadHtml(){
   return `<button type="button" class="btn ghost sm msg-back" data-act="msg-back" aria-label="Retour aux conversations">← Retour</button>
     <span class="msg-av${d ? ' grp' : ''}" aria-hidden="true">${d ? icon('users') : esc(initials(msgTitle(conv)))}</span>
     <div class="msg-h-t"><strong>${esc(msgTitle(conv))}</strong><small>${esc(sub)}</small></div>
-    ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}`;
+    ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}
+    ${peer && msgPerson(peer) && callSupported() ? `<button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="0" title="Appeler" aria-label="Appeler ${esc(msgTitle(conv))}">${CALL_ICON}</button><button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="1" title="Appel vidéo" aria-label="Appel vidéo avec ${esc(msgTitle(conv))}">${CALL_VIDEO_ICON}</button>` : ''}`;
 }
 function msgComposerHtml(){
   const conv = MSG.open; if (!conv) return '';
@@ -13700,6 +13748,308 @@ document.addEventListener('change', async e=>{
   if (!f) return;
   try{ MSG.attach = await msgPrepFile(f); msgRefresh(); }catch(err){ toast(err.message, true); }
 });
+
+/* =====================================================================
+   30 ter. APPELS DANS LA MESSAGERIE
+   Appel audio ou vidéo entre deux collègues, depuis une conversation privée.
+   • Le son et l’image passent directement d’un navigateur à l’autre (WebRTC),
+     chiffrés par le navigateur ; le serveur ne fait que la sonnerie et
+     l’échange des deux descriptions de connexion (chiffrées avec la clé de
+     l’entreprise quand elle existe).
+   • La sonnerie arrive par la synchronisation habituelle (toutes les 4 s,
+     30 s quand l’onglet est caché) ; sans réponse au bout de 45 s, l’appel
+     est noté « manqué » dans la conversation.
+   ===================================================================== */
+const CALL = { cur:null, seen:new Set(), snd:{}, ok:{} };
+const CALL_RING_MS = 45000, CALL_CONNECT_MS = 30000;
+const callSleep = ms => new Promise(r=>setTimeout(r, ms));
+const CALL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>';
+const CALL_VIDEO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>';
+function callSupported(){ return !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext !== false); }
+function callIce(){ return Array.isArray(MSG.ice) && MSG.ice.length ? MSG.ice : [{ urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]; }
+/* description de connexion chiffrée avec la clé de l’entreprise (elle contient les adresses réseau des appareils) */
+async function callSeal(cid, sdp){
+  if (Vault.keys[cid]) return { s: await Vault.seal(cid, { sdp }), enc:true };
+  if (Vault.on) throw new Error('La clé de chiffrement de cette entreprise n’est pas disponible pour votre compte.');
+  return { s: JSON.stringify({ sdp }), enc:false };
+}
+async function callUnseal(cid, str){
+  let o = null;
+  try{ o = JSON.parse(str); }catch(e){ o = null; }
+  if (!o || typeof o.sdp !== 'string') o = await Vault.open(cid, str).catch(()=>null);
+  if (!o || typeof o.sdp !== 'string') throw new Error('Appel illisible sur cet appareil (clé de l’entreprise indisponible).');
+  return o.sdp;
+}
+async function callMedia(video){
+  const audio = { echoCancellation:true, noiseSuppression:true, autoGainControl:true };
+  let err = null;
+  try{ return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: video ? { facingMode:'user', width:{ ideal:640 }, height:{ ideal:480 } } : false }), cam:!!video }; }
+  catch(e){ err = e; }
+  if (video){ try{ return { stream: await navigator.mediaDevices.getUserMedia({ audio }), cam:false, noCam:true }; }catch(e){ err = e; } }
+  const n = err && err.name;
+  throw new Error(n === 'NotAllowedError' || n === 'SecurityError' ? 'Finarea n’a pas accès au micro. Autorisez le micro pour ce site (sur iPhone : Réglages > Safari > Micro, ou « aA » dans la barre d’adresse), puis réessayez.'
+    : n === 'NotFoundError' ? 'Aucun micro trouvé sur cet appareil.' : n === 'NotReadableError' ? 'Le micro est déjà utilisé par une autre application (appel téléphonique, autre onglet…).' : 'Micro indisponible : ' + ((err && err.message) || err));
+}
+/* attend que le navigateur ait trouvé ses chemins réseau (au plus quelques secondes) */
+function callGather(pc, ms){
+  return new Promise(res=>{
+    if (pc.iceGatheringState === 'complete') return res();
+    const done = () => { clearTimeout(t); pc.removeEventListener('icegatheringstatechange', chk); res(); };
+    const chk = () => { if (pc.iceGatheringState === 'complete') done(); };
+    const t = setTimeout(done, ms); pc.addEventListener('icegatheringstatechange', chk);
+  });
+}
+function callPc(cur){
+  const pc = new RTCPeerConnection({ iceServers: callIce() });
+  cur.local.getTracks().forEach(t=>pc.addTrack(t, cur.local));
+  if (cur.role === 'out' && cur.video && !cur.local.getVideoTracks().length) pc.addTransceiver('video', { direction:'recvonly' });   // sans caméra : on reçoit quand même l’image
+  pc.ontrack = e => { if (CALL.cur !== cur) return; cur.remote = (e.streams && e.streams[0]) || cur.remote || new MediaStream(); if (!e.streams || !e.streams[0]) cur.remote.addTrack(e.track); callAttach(cur); };
+  pc.onconnectionstatechange = () => callConn(cur);
+  pc.oniceconnectionstatechange = () => callConn(cur);
+  return pc;
+}
+function callConn(cur){
+  if (CALL.cur !== cur || !cur.pc || cur.state === 'ended') return;
+  const s = cur.pc.connectionState || cur.pc.iceConnectionState, i = cur.pc.iceConnectionState;
+  if (s === 'connected' || i === 'connected' || i === 'completed'){
+    clearTimeout(cur.lost); cur.lost = null; clearTimeout(cur.connT);
+    if (cur.state !== 'in'){ cur.state = 'in'; cur.t0 = cur.t0 || Date.now(); callTone(null); callUi(); callAttach(cur); }
+    else callUi();
+  } else if (s === 'failed' || i === 'failed'){
+    callHang(cur, 'end', cur.t0 ? 'La connexion a été coupée.' : 'Connexion impossible : le réseau de l’un de vous bloque l’appel direct. Essayez en Wi-Fi.');
+  } else if (s === 'disconnected' || i === 'disconnected'){
+    if (cur.state === 'in' && !cur.lost) cur.lost = setTimeout(()=>{ if (CALL.cur === cur) callHang(cur, 'end', 'Connexion perdue.'); }, 12000);
+    callUi();
+  }
+}
+
+/* ---------- sons : sonnerie (appel reçu) et tonalité d’attente (appel émis) ---------- */
+function callWavUrl(kind){
+  const rate = 22050, ring = kind === 'ring', len = Math.round(rate * (ring ? 2.6 : 4));
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i)=>v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
+  const pings = ring ? [0, .16, .32, .48, .8, .96, 1.12, 1.28].map((t, i)=>[i % 2 ? 1319 : 988, t]) : [];
+  for (let k = 0; k < len; k++){
+    const t = k / rate; let x = 0;
+    if (ring) pings.forEach(([f, t0])=>{ const d = t - t0; if (d >= 0 && d < .3) x += .55 * Math.sin(2 * Math.PI * f * d) * Math.min(1, d / .006) * Math.exp(-d * 11); });
+    else if (t < 1.2) x = .28 * (Math.sin(2 * Math.PI * 425 * t)) * Math.min(1, t / .03, (1.2 - t) / .03);
+    v.setInt16(44 + k * 2, Math.max(-1, Math.min(1, x)) * 32000, true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type:'audio/wav' }));
+}
+function callSnd(kind){
+  if (CALL.snd[kind]) return CALL.snd[kind];
+  try{ const a = new Audio(callWavUrl(kind)); a.loop = true; a.preload = 'auto'; a.setAttribute('playsinline', ''); return CALL.snd[kind] = a; }catch(e){ return null; }
+}
+/* la sonnerie doit être « ouverte » une première fois pendant un toucher (iPhone, Android) */
+function callSndUnlock(){
+  if (!MSG.co || CALL.ok.ring || !callSupported()) return;
+  const a = callSnd('ring'); if (!a) return; CALL.ok.ring = 'wait';
+  try{ a.muted = true; const p = a.play(); const done = good => { if (!CALL.cur || CALL.cur.role !== 'in'){ try{ a.pause(); a.currentTime = 0; }catch(e){} } a.muted = false; CALL.ok.ring = good; };
+    if (p && p.then) p.then(()=>done(true), ()=>done(false)); else done(true); }catch(e){ a.muted = false; CALL.ok.ring = false; }
+}
+['touchend', 'click', 'keydown'].forEach(t=>document.addEventListener(t, callSndUnlock, { passive:true, capture:true }));
+function callTone(kind){
+  ['ring', 'back'].forEach(k=>{ if (k !== kind && CALL.snd[k]){ try{ CALL.snd[k].pause(); CALL.snd[k].currentTime = 0; }catch(e){} } });
+  try{ if (navigator.vibrate) navigator.vibrate(kind === 'ring' ? [600, 400, 600, 400, 600, 400, 600, 400, 600, 400, 600] : 0); }catch(e){}
+  if (!kind) return;
+  const a = callSnd(kind); if (!a) return;
+  try{ a.muted = false; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(()=>{ if (kind === 'ring') msgBeep(false, true); }); }catch(e){}
+}
+
+/* ---------- appel émis ---------- */
+async function callStart(conv, video){
+  if (!callSupported()) return toast('Ce navigateur ne permet pas les appels. Utilisez une version récente de Safari, Chrome, Edge ou Firefox.', true);
+  if (CALL.cur && CALL.cur.state === 'ended') callClose();
+  if (CALL.cur) return toast('Un appel est déjà en cours.', true);
+  const peer = msgPeer(conv); if (!peer || !msgPerson(peer)) return toast('Cette personne ne fait plus partie de l’entreprise.', true);
+  const cur = CALL.cur = { role:'out', conv, peer, name:msgName(peer), video:!!video, co:MSG.co, state:'start', id:null, mic:true, cam:true };
+  callUi();
+  try{
+    const m = await callMedia(!!video); if (CALL.cur !== cur){ m.stream.getTracks().forEach(t=>t.stop()); return; }
+    cur.local = m.stream; cur.cam = m.cam; if (m.noCam) toast('Caméra indisponible : votre collègue ne vous verra pas.', true);
+    callAttach(cur);
+    cur.pc = callPc(cur);
+    await cur.pc.setLocalDescription(await cur.pc.createOffer());
+    await callGather(cur.pc, 3000); if (CALL.cur !== cur) return;
+    const sealed = await callSeal(cur.co, cur.pc.localDescription.sdp);
+    const j = await window.FNMSG.callAct({ co:cur.co, act:'start', conv, video:!!video, offer:sealed.s, enc:sealed.enc });
+    if (CALL.cur !== cur || cur.state === 'ended'){ window.FNMSG.callAct({ co:cur.co, act:'cancel', id:j.call.id }).catch(()=>{}); return; }
+    cur.id = j.call.id; cur.state = 'ringing'; cur.until = Date.now() + CALL_RING_MS;
+    callTone('back'); callUi(); callLoop(cur);
+  }catch(e){ callEnd(cur, e.message || 'Appel impossible.'); window.FNMSG.kick(); }
+}
+/* ---------- appel reçu (appelé par la synchronisation) ---------- */
+function callOnRing(co, list){
+  if (co !== MSG.co || !MSG.loaded || !callSupported()) return;
+  for (const r of list){
+    if (!r || CALL.seen.has(r.id)) continue; CALL.seen.add(r.id);
+    if (CALL.cur && CALL.cur.state === 'ended') callClose();
+    if (CALL.cur) continue;                                    // déjà en communication sur cet appareil
+    const cur = CALL.cur = { role:'in', id:r.id, conv:r.conv, peer:r.from, name:msgName(r.from), video:!!r.video, co, state:'ringing', mic:true, cam:true };
+    callTone('ring'); callUi(); callNotify(cur); callLoop(cur);
+  }
+}
+function callNotify(cur){
+  try{
+    if (!('Notification' in window) || Notification.permission !== 'granted' || (!document.hidden && (!document.hasFocus || document.hasFocus()))) return;
+    const n = new Notification(`${cur.video ? 'Appel vidéo' : 'Appel'} de ${cur.name}`, { body:'Finarea · touchez pour répondre', tag:'fncall-' + cur.id, requireInteraction:true });
+    n.onclick = ()=>{ try{ window.focus(); n.close(); }catch(e){} };
+    cur.notif = n;
+  }catch(e){}
+}
+async function callAccept(){
+  const cur = CALL.cur; if (!cur || cur.role !== 'in' || cur.state !== 'ringing') return;
+  cur.state = 'accepting'; callTone(null); callUi();
+  try{
+    const m = await callMedia(cur.video); if (CALL.cur !== cur || cur.state === 'ended'){ m.stream.getTracks().forEach(t=>t.stop()); return; }
+    cur.local = m.stream; cur.cam = m.cam; if (m.noCam) toast('Caméra indisponible : votre collègue ne vous verra pas.', true);
+    callAttach(cur);
+    const j0 = await window.FNMSG.callGet(cur.co, cur.id);
+    if (j0.call.state !== 'ringing') return callEnd(cur, j0.call.state === 'accepted' ? 'Appel pris sur un autre appareil.' : 'L’appel est terminé.');
+    cur.pc = callPc(cur);
+    await cur.pc.setRemoteDescription({ type:'offer', sdp: await callUnseal(cur.co, j0.call.offer) });
+    await cur.pc.setLocalDescription(await cur.pc.createAnswer());
+    await callGather(cur.pc, 3000); if (CALL.cur !== cur || cur.state === 'ended') return;
+    const sealed = await callSeal(cur.co, cur.pc.localDescription.sdp);
+    await window.FNMSG.callAct({ co:cur.co, act:'accept', id:cur.id, answer:sealed.s, enc:sealed.enc });
+    if (cur.state === 'accepting'){ cur.state = 'connecting'; cur.connT = setTimeout(()=>{ if (CALL.cur === cur && cur.state !== 'in') callHang(cur, 'end', 'Connexion impossible : le réseau de l’un de vous bloque l’appel direct. Essayez en Wi-Fi.'); }, CALL_CONNECT_MS); }
+    callUi(); callConn(cur);
+  }catch(e){ if (e && e.code === 'gone') callEnd(cur, e.message); else callHang(cur, 'decline', e.message || 'Impossible de répondre.'); }
+}
+/* suivi de l’appel : réponse, refus, fin par l’autre personne ; sert aussi de signe de vie */
+async function callLoop(cur){
+  let fails = 0;
+  while (CALL.cur === cur && cur.state !== 'ended'){
+    await callSleep(cur.state === 'in' ? 3000 : 1000);
+    if (CALL.cur !== cur || cur.state === 'ended') return;
+    if (cur.role === 'out' && cur.state === 'ringing' && Date.now() > cur.until) return callHang(cur, 'cancel', 'Pas de réponse.');
+    if (!cur.id) continue;
+    let c;
+    try{ c = (await window.FNMSG.callGet(cur.co, cur.id)).call; fails = 0; }
+    catch(e){ if (e.code === 'not_found' || ++fails > 15) return callEnd(cur, 'L’appel est terminé.'); continue; }
+    if (CALL.cur !== cur || cur.state === 'ended') return;
+    if (c.state === 'accepted'){
+      if (cur.role === 'out' && cur.state === 'ringing' && c.answer){
+        cur.state = 'connecting'; callTone(null); callUi();
+        try{ await cur.pc.setRemoteDescription({ type:'answer', sdp: await callUnseal(cur.co, c.answer) }); }
+        catch(e){ return callHang(cur, 'end', e.message || 'Connexion impossible avec votre collègue.'); }
+        cur.connT = setTimeout(()=>{ if (CALL.cur === cur && cur.state !== 'in') callHang(cur, 'end', 'Connexion impossible : le réseau de l’un de vous bloque l’appel direct. Essayez en Wi-Fi.'); }, CALL_CONNECT_MS);
+        callConn(cur);
+      } else if (cur.role === 'in' && cur.state === 'ringing') return callEnd(cur, 'Appel pris sur un autre appareil.');
+    } else if (c.state !== 'ringing'){
+      const by = c.state === 'declined' ? (cur.role === 'out' ? `${cur.name} a refusé l’appel.` : 'Appel refusé.') : c.state === 'done' ? 'Appel terminé.' : cur.role === 'in' ? 'Appel manqué.' : 'Pas de réponse.';
+      return callEnd(cur, by);
+    }
+  }
+}
+async function callHang(cur, act, msg){
+  if (!cur || cur.state === 'ended') return;
+  const id = cur.id; callEnd(cur, msg);
+  if (id) try{ await window.FNMSG.callAct({ co:cur.co, act, id }); }catch(e){}
+  window.FNMSG.kick();
+}
+function callHangBtn(){
+  const cur = CALL.cur; if (!cur) return;
+  if (cur.state === 'ended'){ callClose(); return; }
+  callHang(cur, cur.role === 'in' && cur.state === 'ringing' ? 'decline' : !cur.id ? 'cancel' : (cur.state === 'ringing' || cur.state === 'start') ? 'cancel' : 'end', cur.role === 'in' && cur.state === 'ringing' ? 'Appel refusé.' : 'Appel terminé.');
+}
+function callEnd(cur, msg){
+  if (!cur || cur.state === 'ended') return;
+  cur.state = 'ended'; cur.msg = msg || 'Appel terminé.';
+  callTone(null); clearTimeout(cur.lost); clearTimeout(cur.connT);
+  try{ cur.pc && cur.pc.close(); }catch(e){}
+  try{ cur.local && cur.local.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ cur.notif && cur.notif.close(); }catch(e){}
+  callUi();
+  clearTimeout(CALL.closeT); CALL.closeT = setTimeout(()=>{ if (CALL.cur === cur) callClose(); }, 3500);
+  window.FNMSG.kick();
+}
+function callClose(){
+  const cur = CALL.cur; if (cur && cur.state !== 'ended') return;
+  CALL.cur = null; clearTimeout(CALL.closeT);
+  const box = document.getElementById('fnCall'); if (box){ box.querySelectorAll('video').forEach(v=>{ try{ v.srcObject = null; }catch(e){} }); box.remove(); }
+}
+/* fermeture de la page pendant un appel : l’autre personne est prévenue tout de suite */
+window.addEventListener('pagehide', ()=>{
+  const cur = CALL.cur; if (!cur || !cur.id || cur.state === 'ended') return;
+  window.FNMSG.callBye({ co:cur.co, act: cur.role === 'in' && cur.state === 'ringing' ? 'decline' : cur.state === 'ringing' ? 'cancel' : 'end', id:cur.id });
+});
+
+/* ---------- écran d’appel (par-dessus toute l’application) ---------- */
+function callDur(ms){ const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(x).padStart(2, '0'); }
+function callBox(){
+  let box = document.getElementById('fnCall');
+  if (!box){
+    box = document.createElement('div'); box.id = 'fnCall'; box.className = 'fn-call'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-live', 'polite');
+    box.innerHTML = `<div class="fc-media"><video id="fcRemote" autoplay playsinline></video><video id="fcLocal" autoplay playsinline muted></video></div>
+      <div class="fc-info"><span class="msg-av" id="fcAv" aria-hidden="true"></span><div class="fc-t"><strong id="fcName"></strong><small id="fcState"></small></div></div>
+      <button type="button" class="btn sm fc-play" id="fcPlay" data-act="msg-call-play" hidden>Toucher pour entendre votre collègue</button>
+      <div class="fc-btns" id="fcBtns"></div>`;
+    document.body.appendChild(box);
+  }
+  return box;
+}
+function callAttach(cur){
+  if (CALL.cur !== cur) return;
+  const box = callBox(), rv = box.querySelector('#fcRemote'), lv = box.querySelector('#fcLocal');
+  if (cur.local && lv.srcObject !== cur.local){ lv.srcObject = cur.local; lv.play().catch(()=>{}); }
+  if (cur.remote && rv.srcObject !== cur.remote){ rv.srcObject = cur.remote; }
+  if (cur.remote){ const p = rv.play(); if (p && p.catch) p.then(()=>{ $('#fcPlay')?.setAttribute('hidden', ''); }, ()=>{ $('#fcPlay')?.removeAttribute('hidden'); }); }
+}
+function callUi(){
+  const cur = CALL.cur; if (!cur) return;
+  const box = callBox(), live = cur.state === 'in' || cur.state === 'connecting';
+  const remoteVid = !!(cur.remote && cur.remote.getVideoTracks().some(t=>t.readyState !== 'ended'));
+  box.className = 'fn-call' + (cur.video ? ' vid' : '') + (live && (remoteVid || cur.cam && cur.video) ? ' live' : '') + (cur.state === 'ended' ? ' over' : '');
+  box.setAttribute('aria-label', `${cur.video ? 'Appel vidéo' : 'Appel'} avec ${cur.name}`);
+  box.querySelector('#fcAv').textContent = initials(cur.name);
+  box.querySelector('#fcName').textContent = cur.name;
+  const lv = box.querySelector('#fcLocal'); lv.hidden = !(cur.video && cur.cam && cur.local);
+  const st = { start:'Préparation de l’appel…', ringing: cur.role === 'in' ? (cur.video ? 'Appel vidéo entrant' : 'Appel entrant') : 'Ça sonne…', accepting:'Connexion…', connecting:'Connexion…',
+    in: cur.lost ? 'Connexion instable…' : callDur(Date.now() - (cur.t0 || Date.now())), ended: cur.msg || 'Appel terminé.' }[cur.state] || '';
+  box.querySelector('#fcState').textContent = st;
+  const b = (act, label, ico, cls, pressed) => `<button type="button" class="fc-b ${cls || ''}" data-act="${act}" aria-label="${esc(label)}"${pressed !== undefined ? ` aria-pressed="${pressed}"` : ''}><span>${ico}</span>${esc(label)}</button>`;
+  let h = '';
+  if (cur.state === 'ended') h = b('msg-call-close', 'Fermer', '✕', '');
+  else if (cur.role === 'in' && cur.state === 'ringing') h = b('msg-call-hang', 'Refuser', CALL_ICON, 'red hang') + b('msg-call-accept', cur.video ? 'Répondre en vidéo' : 'Répondre', cur.video ? CALL_VIDEO_ICON : CALL_ICON, 'green');
+  else {
+    h = b('msg-call-mute', cur.mic ? 'Couper le micro' : 'Micro coupé', cur.mic ? '🎤' : '🔇', cur.mic ? '' : 'on', !cur.mic);
+    if (cur.video && cur.local && cur.local.getVideoTracks().length) h += b('msg-call-cam', cur.cam ? 'Couper la caméra' : 'Caméra coupée', '📷', cur.cam ? '' : 'on', !cur.cam);
+    h += b('msg-call-hang', cur.state === 'in' || cur.state === 'connecting' ? 'Raccrocher' : 'Annuler', CALL_ICON, 'red hang');
+  }
+  const bt = box.querySelector('#fcBtns'); if (bt.dataset.h !== h){ bt.innerHTML = h; bt.dataset.h = h; }
+  clearInterval(CALL.tick);
+  if (cur.state === 'in') CALL.tick = setInterval(()=>{ if (CALL.cur !== cur || cur.state !== 'in') return clearInterval(CALL.tick); const s = $('#fcState'); if (s && !cur.lost) s.textContent = callDur(Date.now() - cur.t0); }, 1000);
+}
+function callToggle(kind){
+  const cur = CALL.cur; if (!cur || !cur.local) return;
+  if (kind === 'mic'){ cur.mic = !cur.mic; cur.local.getAudioTracks().forEach(t=>{ t.enabled = cur.mic; }); }
+  else { cur.cam = !cur.cam; cur.local.getVideoTracks().forEach(t=>{ t.enabled = cur.cam; }); }
+  callUi();
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-act^="msg-call"]'); if (!b) return;
+  switch (b.dataset.act){
+    case 'msg-call': callStart(b.dataset.conv || MSG.open, b.dataset.video === '1'); break;
+    case 'msg-call-accept': callAccept(); break;
+    case 'msg-call-hang': callHangBtn(); break;
+    case 'msg-call-close': callClose(); break;
+    case 'msg-call-mute': callToggle('mic'); break;
+    case 'msg-call-cam': callToggle('cam'); break;
+    case 'msg-call-play': { const v = $('#fcRemote'); if (v) v.play().then(()=>b.setAttribute('hidden', ''), ()=>{}); break; }
+  }
+});
+/* ---------- trace des appels dans la conversation ---------- */
+function msgCallLabel(m, c){
+  const mine = m.sender === MSG.me, kind = c.v ? 'Appel vidéo' : 'Appel';
+  if (c.s === 'done') return `${kind} · ${c.d >= 60 ? Math.floor(c.d / 60) + ' min ' + String(c.d % 60).padStart(2, '0') : (c.d || 0) + ' s'}`;
+  if (c.s === 'declined') return mine ? `${kind} refusé` : `${kind} refusé`;
+  if (c.s === 'busy') return mine ? `${kind} sans réponse (déjà en ligne)` : `${kind} manqué (vous étiez en ligne)`;
+  return mine ? `${kind} sans réponse` : `${kind} manqué`;
+}
+const msgCallMissed = (m, c) => m.sender !== MSG.me && (c.s === 'missed' || c.s === 'busy');
 
 /* =====================================================================
    31. DÉMARRAGE
