@@ -527,11 +527,25 @@ label.busy{ opacity:.6; pointer-events:none; }
 .fc-b span svg{ width:24px; height:24px; }
 .fc-b.red span{ background:#dc2626; } .fc-b.green span{ background:#16a34a; } .fc-b.on span{ background:#fff; color:#0b1f3a; }
 .fc-b.hang span svg{ transform:rotate(135deg); }
+.msg-gcb{ display:inline-flex; align-items:center; gap:5px; } .msg-gcb svg{ width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.gc-list{ max-height:46vh; overflow:auto; } .gc-pk{ cursor:pointer; } .gc-pk input{ margin:0 4px 0 0; flex:none; } .gc-pk.off{ opacity:.5; }
+.gc-kind{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; } .gc-n{ margin:8px 0 0; font-size:.88em; }
+.fn-call.gc .gc-grid{ display:none; }
+.fn-call.gc.live .gc-grid{ display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px 8px 0; }
+.fn-call.gc.live .gc-grid[data-n="2"]{ grid-template-columns:1fr; }
+.gc-tile{ position:relative; aspect-ratio:4/3; background:rgba(255,255,255,.08); border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+.gc-tile video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
+.gc-tile.me video{ transform:scaleX(-1); }
+.gc-tile .msg-av{ width:54px; height:54px; font-size:1.15em; background:rgba(255,255,255,.16); color:#fff; }
+.gc-tile .gc-l{ position:absolute; left:6px; right:6px; bottom:6px; font-size:.76em; background:rgba(0,0,0,.5); border-radius:8px; padding:2px 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gc-tile.wait .msg-av{ opacity:.6; }
+@media (min-width:761px){ .fn-call.gc.live{ width:460px; } }
 @media (max-width:760px){
   .fn-call, .fn-call.vid.live{ inset:0; width:auto; max-width:none; border-radius:0; justify-content:center; padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px); }
   .fn-call.live .fc-media{ flex:1; aspect-ratio:auto; min-height:0; }
   .fn-call:not(.live) .fc-info{ margin-top:auto; }
   .fn-call:not(.live) .fc-btns{ margin-top:auto; margin-bottom:24px; gap:44px; }
+  .fn-call.gc.live .gc-grid{ flex:1; min-height:0; align-content:center; }
 }
 @media (max-width:760px){
   .msg-wrap{ grid-template-columns:minmax(0,1fr); height:calc(100vh - 118px); height:calc(100dvh - 118px); min-height:360px; }
@@ -700,6 +714,9 @@ label.busy{ opacity:.6; pointer-events:none; }
     callGet: (co, id) => api('GET', `/api/msg/call?co=${enc(co)}&id=${enc(id)}`),
     callAct: b => api('POST', '/api/msg/call', b),
     /* fin d’appel quand la page se ferme : la requête part même si la page disparaît */
+    gcallGet: (co, id, since) => api('GET', `/api/msg/gcall?co=${enc(co)}&id=${enc(id)}&since=${+since || 0}`),
+    gcallAct: b => api('POST', '/api/msg/gcall', b),
+    gcallBye: b => { try{ fetch('/api/msg/gcall', { method:'POST', keepalive:true, credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-FN-Client':CLIENT }, body:JSON.stringify(b) }).catch(()=>{}); }catch(e){} },
     callBye: b => { try{ fetch('/api/msg/call', { method:'POST', keepalive:true, credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-FN-Client':CLIENT }, body:JSON.stringify(b) }).catch(()=>{}); }catch(e){} },
     onCalls:null, onPres:null,
     /* page fermée : point rouge tout de suite chez les collègues */
@@ -13771,7 +13788,7 @@ function pgMessagerie(){
   if (MSG.err) return pageHead('Messagerie', esc(co.nom)) + `<div class="card"><div class="alert danger">${esc(MSG.err)}</div><button class="btn secondary" data-act="msg-retry">Réessayer</button></div>`;
   return `<div class="msg-wrap${MSG.open ? ' has-conv' : ''}" id="msgWrap">
     <aside class="msg-side card" aria-label="Conversations">
-      <div class="msg-side-h"><h1>Messagerie</h1>${msgSoundBtnHtml()}<button type="button" class="btn sm" data-act="msg-new">Nouveau message</button></div>
+      <div class="msg-side-h"><h1>Messagerie</h1>${msgSoundBtnHtml()}${MSG.people.length && callSupported() ? `<button type="button" class="btn sm msg-gcb" data-act="msg-gcall" title="Appel de groupe" aria-label="Appel de groupe">${CALL_ICON}<span>Groupe</span></button>` : ''}<button type="button" class="btn sm" data-act="msg-new">Nouveau message</button></div>
       <input type="search" id="msgQ" placeholder="Rechercher un collègue ou un département" aria-label="Rechercher" value="${esc(MSG.q)}">
       <div class="msg-list" id="msgList">${msgListHtml()}</div>
     </aside>
@@ -13986,7 +14003,8 @@ function callTone(kind){
 async function callStart(conv, video){
   if (!callSupported()) return toast('Ce navigateur ne permet pas les appels. Utilisez une version récente de Safari, Chrome, Edge ou Firefox.', true);
   if (CALL.cur && CALL.cur.state === 'ended') callClose();
-  if (CALL.cur) return toast('Un appel est déjà en cours.', true);
+  if (GC.cur && GC.cur.state === 'ended') gcClose();
+  if (CALL.cur || GC.cur) return toast('Un appel est déjà en cours.', true);
   const peer = msgPeer(conv); if (!peer || !msgPerson(peer)) return toast('Cette personne ne fait plus partie de l’entreprise.', true);
   if (!msgOnline(peer)) toast(`${msgName(peer)} est hors ligne : son téléphone ne sonnera que si Finarea est ouvert. Sinon, l’appel sera noté manqué.`);
   const cur = CALL.cur = { role:'out', conv, peer, name:msgName(peer), video:!!video, co:MSG.co, state:'start', id:null, mic:true, cam:true };
@@ -14009,9 +14027,11 @@ async function callStart(conv, video){
 function callOnRing(co, list){
   if (co !== MSG.co || !MSG.loaded || !callSupported()) return;
   for (const r of list){
+    if (r && r.g){ gcOnRing(co, r); continue; }               // appel de groupe
     if (!r || CALL.seen.has(r.id)) continue; CALL.seen.add(r.id);
     if (CALL.cur && CALL.cur.state === 'ended') callClose();
-    if (CALL.cur) continue;                                    // déjà en communication sur cet appareil
+    if (GC.cur && GC.cur.state === 'ended') gcClose();
+    if (CALL.cur || GC.cur) continue;                                    // déjà en communication sur cet appareil
     const cur = CALL.cur = { role:'in', id:r.id, conv:r.conv, peer:r.from, name:msgName(r.from), video:!!r.video, co, state:'ringing', mic:true, cam:true };
     callTone('ring'); callUi(); callNotify(cur); callLoop(cur);
   }
@@ -14169,13 +14189,314 @@ document.addEventListener('click', e=>{
 });
 /* ---------- trace des appels dans la conversation ---------- */
 function msgCallLabel(m, c){
-  const mine = m.sender === MSG.me, kind = c.v ? 'Appel vidéo' : 'Appel';
+  const mine = m.sender === MSG.me, kind = (c.v ? 'Appel vidéo' : 'Appel') + (c.g ? ' de groupe' : '');
   if (c.s === 'done') return `${kind} · ${c.d >= 60 ? Math.floor(c.d / 60) + ' min ' + String(c.d % 60).padStart(2, '0') : (c.d || 0) + ' s'}`;
   if (c.s === 'declined') return mine ? `${kind} refusé` : `${kind} refusé`;
   if (c.s === 'busy') return mine ? `${kind} sans réponse (déjà en ligne)` : `${kind} manqué (vous étiez en ligne)`;
   return mine ? `${kind} sans réponse` : `${kind} manqué`;
 }
 const msgCallMissed = (m, c) => m.sender !== MSG.me && (c.s === 'missed' || c.s === 'busy');
+
+/* =====================================================================
+   30 quater. APPEL À PLUSIEURS (APPEL DE GROUPE)
+   Jusqu’à 4 personnes, vous comprise, choisies parmi les collègues.
+   • Chaque navigateur est relié directement à chacun des autres (WebRTC),
+     sans serveur de son : au-delà de 4, un téléphone n’arrive plus à
+     envoyer son image et sa voix à tout le monde à la fois.
+   • Le serveur fait sonner les personnes choisies, tient la liste de qui
+     est dans l’appel et transmet les descriptions de connexion (chiffrées
+     avec la clé de l’entreprise quand elle existe).
+   • Celui qui arrive appelle ceux qui sont déjà là ; ceux qui sont déjà là
+     attendent son appel. Une personne qui part n’arrête pas l’appel des autres.
+   ===================================================================== */
+const GC = { cur:null, seen:new Set() };
+const GC_MAX = 4, GC_CONNECT_MS = 30000;
+function gcBusy(){ return !!((CALL.cur && CALL.cur.state !== 'ended') || (GC.cur && GC.cur.state !== 'ended')); }
+function gcNames(ids){ const n = ids.map(id=>msgName(id)); return n.length > 1 ? n.slice(0, -1).join(', ') + ' et ' + n[n.length - 1] : (n[0] || ''); }
+
+/* ---------- choix des personnes ---------- */
+function gcPickModal(){
+  if (!callSupported()) return toast('Ce navigateur ne permet pas les appels. Utilisez une version récente de Safari, Chrome, Edge ou Firefox.', true);
+  if (CALL.cur && CALL.cur.state === 'ended') callClose();
+  if (GC.cur && GC.cur.state === 'ended') gcClose();
+  if (gcBusy()) return toast('Un appel est déjà en cours.', true);
+  const ppl = [...MSG.people].sort((a, b)=>(msgOnline(b.id) - msgOnline(a.id)) || a.nom.localeCompare(b.nom, 'fr'));
+  if (!ppl.length) return toast('Aucun autre compte dans cette entreprise pour le moment.', true);
+  const row = p => `<label class="msg-it gc-pk" data-q="${esc(norm(p.nom + ' ' + p.login + ' ' + msgPersonSub(p.id)))}"><input type="checkbox" value="${esc(p.id)}"><span class="msg-av"><span aria-hidden="true">${esc(initials(p.nom))}</span>${msgDot(p.id)}</span><span class="msg-it-b"><strong>${esc(p.nom)}</strong><span class="msg-it-s"><span>${esc([msgOnline(p.id) ? 'En ligne' : 'Hors ligne', msgPersonSub(p.id)].filter(Boolean).join(' · '))}</span></span></span></label>`;
+  modal('Appel de groupe', `<p class="muted" style="margin-top:0">Choisissez jusqu’à ${GC_MAX - 1} collègues. Leur téléphone sonne si Finarea est ouvert ; sinon l’appel est noté manqué.</p>
+    <input type="search" id="gcQ" placeholder="Nom, fonction ou département" aria-label="Rechercher un collègue">
+    <div class="msg-pick gc-list">${ppl.map(row).join('')}</div>
+    <div class="gc-kind"><label class="msg-ttl-o"><input type="radio" name="gcKind" value="0" checked> <strong>Audio</strong></label><label class="msg-ttl-o"><input type="radio" name="gcKind" value="1"> <strong>Vidéo</strong></label></div>
+    <p class="muted gc-n" id="gcN">Personne choisie pour l’instant.</p>`,
+    [{ label:'Annuler' }, { label:'Appeler', kind:'', run: async w=>{
+      const ids = [...w.querySelectorAll('.gc-list input:checked')].map(i=>i.value);
+      if (!ids.length) throw new Error('Choisissez au moins une personne.');
+      if (ids.length > GC_MAX - 1) throw new Error(`Un appel de groupe réunit ${GC_MAX} personnes au plus, vous comprise.`);
+      gcStart(ids, w.querySelector('input[name="gcKind"]:checked')?.value === '1');
+    } }],
+    { onMount: w=>{
+      const q = w.querySelector('#gcQ'), n = w.querySelector('#gcN');
+      q.addEventListener('input', ()=>{ const s = norm(q.value); w.querySelectorAll('.gc-pk').forEach(b=>{ b.hidden = !!s && !b.dataset.q.includes(s); }); });
+      w.querySelector('.gc-list').addEventListener('change', ()=>{
+        const on = [...w.querySelectorAll('.gc-list input:checked')], full = on.length >= GC_MAX - 1;
+        w.querySelectorAll('.gc-list input').forEach(i=>{ if (!i.checked) i.disabled = full; i.closest('.gc-pk').classList.toggle('off', !i.checked && full); });
+        n.textContent = on.length ? `${on.length} personne${on.length > 1 ? 's' : ''} : ${gcNames(on.map(i=>i.value))}${full ? ` (${GC_MAX - 1} au plus)` : ''}` : 'Personne choisie pour l’instant.';
+      });
+    } });
+}
+
+/* ---------- lancer, recevoir, rejoindre ---------- */
+function gcNew(o){ return Object.assign({ mic:true, cam:true, peers:new Map(), tries:new Map(), people:[], since:0 }, o); }
+async function gcStart(ids, video){
+  if (gcBusy()) return toast('Un appel est déjà en cours.', true);
+  const off = ids.filter(id=>!msgOnline(id));
+  if (off.length) toast(`${gcNames(off)} ${off.length > 1 ? 'sont' : 'est'} hors ligne : le téléphone ne sonnera que si Finarea est ouvert.`);
+  const cur = GC.cur = gcNew({ role:'out', co:MSG.co, id:null, host:MSG.me, video:!!video, state:'start', with:ids });
+  gcUi();
+  try{
+    const m = await callMedia(!!video); if (GC.cur !== cur || cur.state === 'ended'){ m.stream.getTracks().forEach(t=>t.stop()); return; }
+    cur.local = m.stream; cur.cam = m.cam; if (m.noCam) toast('Caméra indisponible : les autres ne vous verront pas.', true);
+    const j = await window.FNMSG.gcallAct({ co:cur.co, act:'start', people:ids, video:!!video });
+    if (GC.cur !== cur || cur.state === 'ended'){ window.FNMSG.gcallAct({ co:cur.co, act:'leave', id:j.call.id }).catch(()=>{}); return; }
+    cur.id = j.call.id; cur.people = j.call.people; cur.t0 = Date.now(); cur.state = 'in';
+    callTone('back'); gcUi(); gcLoop(cur);
+  }catch(e){ gcEnd(cur, e.message || 'Appel impossible.'); }
+}
+function gcOnRing(co, r){
+  if (GC.seen.has(r.id)) return; GC.seen.add(r.id);
+  if (CALL.cur && CALL.cur.state === 'ended') callClose();
+  if (GC.cur && GC.cur.state === 'ended') gcClose();
+  if (gcBusy()) return;                                        // déjà en communication sur cet appareil
+  const cur = GC.cur = gcNew({ role:'in', co, id:r.id, host:r.from, video:!!r.video, state:'ringing', with:(r.with || []).filter(x=>x !== MSG.me && x !== r.from) });
+  callTone('ring'); gcUi(); gcLoop(cur);
+  try{
+    if (!('Notification' in window) || Notification.permission !== 'granted' || (!document.hidden && (!document.hasFocus || document.hasFocus()))) return;
+    const n = new Notification(`${cur.video ? 'Appel vidéo de groupe' : 'Appel de groupe'} de ${msgName(cur.host)}`, { body:'Finarea · touchez pour répondre', tag:'fngcall-' + cur.id, requireInteraction:true });
+    n.onclick = ()=>{ try{ window.focus(); n.close(); }catch(e){} }; cur.notif = n;
+  }catch(e){}
+}
+async function gcAccept(){
+  const cur = GC.cur; if (!cur || cur.role !== 'in' || cur.state !== 'ringing') return;
+  cur.state = 'accepting'; callTone(null); gcUi();
+  try{
+    const m = await callMedia(cur.video); if (GC.cur !== cur || cur.state === 'ended'){ m.stream.getTracks().forEach(t=>t.stop()); return; }
+    cur.local = m.stream; cur.cam = m.cam; if (m.noCam) toast('Caméra indisponible : les autres ne vous verront pas.', true);
+    const j = await window.FNMSG.gcallAct({ co:cur.co, act:'join', id:cur.id });
+    if (GC.cur !== cur || cur.state === 'ended'){ window.FNMSG.gcallAct({ co:cur.co, act:'leave', id:cur.id }).catch(()=>{}); return; }
+    cur.people = j.call.people; cur.t0 = Date.now(); cur.state = 'in'; cur.since = 0; gcUi();   // la suite (connexions) se fait dans la boucle de suivi
+  }catch(e){ if (e && e.code === 'gone') gcEnd(cur, e.message); else gcHang(cur, e.message || 'Impossible de rejoindre l’appel.'); }
+}
+
+/* ---------- suivi : qui est là, connexions avec chacun ; sert aussi de signe de vie ---------- */
+async function gcLoop(cur){
+  let fails = 0;
+  while (GC.cur === cur && cur.state !== 'ended'){
+    await callSleep(cur.state === 'in' ? 1500 : 2000);
+    if (GC.cur !== cur || cur.state === 'ended') return;
+    if (!cur.id || cur.state === 'start' || cur.state === 'accepting') continue;
+    let j;
+    try{ j = await window.FNMSG.gcallGet(cur.co, cur.id, cur.since); fails = 0; }
+    catch(e){ if (e.code === 'not_found' || ++fails > 15) return gcEnd(cur, 'L’appel est terminé.'); continue; }
+    if (GC.cur !== cur || cur.state === 'ended') return;
+    if (cur.state === 'ringing'){
+      const me = j.call.people.find(p=>p.id === MSG.me); cur.people = j.call.people;
+      if (j.call.state !== 'live' || !me || me.state !== 'invited')
+        return gcEnd(cur, me && me.state === 'joined' ? 'Appel pris sur un autre appareil.' : me && me.state === 'declined' ? 'Appel refusé.' : 'Appel de groupe manqué.');
+      gcUi(); continue;
+    }
+    if (cur.state === 'in') try{ await gcSync(cur, j); }catch(e){}
+  }
+}
+const gcBefore = (a, b) => a.joined < b.joined || (a.joined === b.joined && a.id < b.id);
+async function gcSync(cur, j){
+  const c = j.call, me = c.people.find(p=>p.id === MSG.me);
+  cur.people = c.people;
+  if (c.state !== 'live') return gcEnd(cur, cur.met ? 'Appel terminé.' : 'Personne n’a répondu.');
+  if (!me || me.state !== 'joined') return gcEnd(cur, 'Vous n’êtes plus dans l’appel.');
+  const joined = c.people.filter(p=>p.state === 'joined' && p.id !== MSG.me);
+  for (const [id, p] of [...cur.peers]){ const x = joined.find(y=>y.id === id); if (!x || x.joined !== p.joined) gcDrop(cur, id); }   // parti, ou revenu (nouvelle connexion)
+  for (const s of j.sigs){ cur.since = Math.max(cur.since, s.id); if (GC.cur !== cur || cur.state !== 'in') return; await gcSignal(cur, s, joined); }
+  for (const x of joined) if (!cur.peers.has(x.id) && gcBefore(x, me) && (cur.tries.get(x.id + x.joined) || 0) < 2) gcOffer(cur, x);   // j’appelle ceux qui étaient là avant moi
+  const now = Date.now();
+  for (const p of cur.peers.values()) if (p.state === 'connecting' && now - p.t > GC_CONNECT_MS) gcFail(cur, p);
+  if (!c.people.some(p=>p.id !== MSG.me && p.state === 'invited') || cur.met) callTone(null);
+  gcUi();
+}
+function gcPeerPc(cur, peer){
+  const pc = new RTCPeerConnection({ iceServers: callIce() });
+  cur.local.getTracks().forEach(t=>pc.addTrack(t, cur.local));
+  if (peer.offer && cur.video && !cur.local.getVideoTracks().length) pc.addTransceiver('video', { direction:'recvonly' });   // sans caméra : on reçoit quand même l’image
+  pc.ontrack = e => { if (GC.cur !== cur || cur.peers.get(peer.id) !== peer) return; peer.stream = (e.streams && e.streams[0]) || peer.stream || new MediaStream(); if (!e.streams || !e.streams[0]) peer.stream.addTrack(e.track); gcUi(); };
+  const chk = () => {
+    if (GC.cur !== cur || cur.peers.get(peer.id) !== peer) return;
+    const s = pc.connectionState || pc.iceConnectionState, i = pc.iceConnectionState;
+    if (s === 'connected' || i === 'connected' || i === 'completed'){ if (peer.state !== 'in'){ peer.state = 'in'; cur.met = true; callTone(null); } peer.lost = false; gcUi(); }
+    else if (s === 'failed' || i === 'failed') gcFail(cur, peer);
+    else if (s === 'disconnected' || i === 'disconnected'){ peer.lost = true; gcUi(); }
+  };
+  pc.onconnectionstatechange = chk; pc.oniceconnectionstatechange = chk;
+  return pc;
+}
+const gcLive = (cur, peer) => GC.cur === cur && cur.state === 'in' && cur.peers.get(peer.id) === peer;
+async function gcOffer(cur, x){
+  const peer = { id:x.id, joined:x.joined, offer:true, state:'connecting', t:Date.now() };
+  cur.peers.set(x.id, peer); cur.tries.set(x.id + x.joined, (cur.tries.get(x.id + x.joined) || 0) + 1);
+  try{
+    peer.pc = gcPeerPc(cur, peer);
+    await peer.pc.setLocalDescription(await peer.pc.createOffer());
+    await callGather(peer.pc, 3000); if (!gcLive(cur, peer)) return;
+    const s = await callSeal(cur.co, peer.pc.localDescription.sdp);
+    await window.FNMSG.gcallAct({ co:cur.co, act:'signal', id:cur.id, to:x.id, kind:'offer', sdp:s.s, enc:s.enc });
+  }catch(e){ if (gcLive(cur, peer)) gcFail(cur, peer, e.message); }
+}
+async function gcSignal(cur, s, joined){
+  const x = joined.find(y=>y.id === s.from); if (!x) return;
+  if (s.kind === 'offer'){
+    gcDrop(cur, x.id);
+    const peer = { id:x.id, joined:x.joined, offer:false, state:'connecting', t:Date.now() };
+    cur.peers.set(x.id, peer);
+    try{
+      peer.pc = gcPeerPc(cur, peer);
+      await peer.pc.setRemoteDescription({ type:'offer', sdp: await callUnseal(cur.co, s.sdp) });
+      await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+      await callGather(peer.pc, 3000); if (!gcLive(cur, peer)) return;
+      const a = await callSeal(cur.co, peer.pc.localDescription.sdp);
+      await window.FNMSG.gcallAct({ co:cur.co, act:'signal', id:cur.id, to:x.id, kind:'answer', sdp:a.s, enc:a.enc });
+    }catch(e){ if (gcLive(cur, peer)) gcFail(cur, peer, e.message); }
+  } else if (s.kind === 'answer'){
+    const peer = cur.peers.get(x.id); if (!peer || !peer.offer || !peer.pc || peer.pc.signalingState !== 'have-local-offer') return;
+    try{ await peer.pc.setRemoteDescription({ type:'answer', sdp: await callUnseal(cur.co, s.sdp) }); }
+    catch(e){ if (gcLive(cur, peer)) gcFail(cur, peer, e.message); }
+  }
+}
+function gcFail(cur, peer, why){
+  if (peer.state === 'failed') return;
+  peer.state = 'failed'; peer.err = why || 'Connexion impossible avec cette personne (réseau bloqué). Essayez en Wi-Fi.';
+  try{ peer.pc && peer.pc.close(); }catch(e){}
+  if (peer.offer) setTimeout(()=>{ if (cur.peers.get(peer.id) === peer && (cur.tries.get(peer.id + peer.joined) || 0) < 2) cur.peers.delete(peer.id); }, 2000);   // un deuxième essai
+  gcUi();
+}
+function gcDrop(cur, id){
+  const p = cur.peers.get(id); if (!p) return;
+  cur.peers.delete(id); try{ p.pc && p.pc.close(); }catch(e){}
+}
+async function gcHang(cur, msg){
+  if (!cur || cur.state === 'ended') return;
+  const id = cur.id, act = cur.state === 'ringing' ? 'decline' : 'leave'; gcEnd(cur, msg);
+  if (id) try{ await window.FNMSG.gcallAct({ co:cur.co, act, id }); }catch(e){}
+  window.FNMSG.kick();
+}
+function gcEnd(cur, msg){
+  if (!cur || cur.state === 'ended') return;
+  cur.state = 'ended'; cur.msg = msg || 'Appel terminé.';
+  if (GC.cur === cur) callTone(null);
+  for (const id of [...cur.peers.keys()]) gcDrop(cur, id);
+  try{ cur.local && cur.local.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ cur.notif && cur.notif.close(); }catch(e){}
+  gcUi();
+  clearTimeout(GC.closeT); GC.closeT = setTimeout(()=>{ if (GC.cur === cur) gcClose(); }, 3500);
+  window.FNMSG.kick();
+}
+function gcClose(){
+  const cur = GC.cur; if (cur && cur.state !== 'ended') return;
+  GC.cur = null; clearTimeout(GC.closeT); clearInterval(GC.tick);
+  const box = document.getElementById('fnGCall'); if (box){ box.querySelectorAll('video').forEach(v=>{ try{ v.srcObject = null; }catch(e){} }); box.remove(); }
+}
+window.addEventListener('pagehide', ()=>{
+  const cur = GC.cur; if (!cur || !cur.id || cur.state === 'ended' || cur.state === 'start') return;
+  window.FNMSG.gcallBye({ co:cur.co, act: cur.state === 'ringing' ? 'decline' : 'leave', id:cur.id });
+});
+
+/* ---------- écran de l’appel de groupe : une vignette par personne ---------- */
+function gcBox(){
+  let box = document.getElementById('fnGCall');
+  if (!box){
+    box = document.createElement('div'); box.id = 'fnGCall'; box.className = 'fn-call gc'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-live', 'polite');
+    box.innerHTML = `<div class="fc-info"><span class="msg-av" id="gcAv" aria-hidden="true"></span><div class="fc-t"><strong id="gcTitle"></strong><small id="gcState"></small></div></div>
+      <div class="gc-grid" id="gcGrid"></div>
+      <button type="button" class="btn sm fc-play" id="gcPlay" data-act="msg-gcall-play" hidden>Toucher pour entendre les autres</button>
+      <div class="fc-btns" id="gcBtns"></div>`;
+    document.body.appendChild(box);
+  }
+  return box;
+}
+function gcTile(grid, key){
+  let t = grid.querySelector(`[data-uid="${CSS.escape(key)}"]`);
+  if (!t){ t = document.createElement('div'); t.className = 'gc-tile'; t.dataset.uid = key; t.innerHTML = '<span class="msg-av" aria-hidden="true"></span><video autoplay playsinline></video><span class="gc-l"></span>'; grid.appendChild(t); }
+  return t;
+}
+function gcUi(){
+  const cur = GC.cur; if (!cur) return;
+  const box = gcBox(), ringing = cur.role === 'in' && (cur.state === 'ringing' || cur.state === 'accepting'), live = cur.state === 'in';
+  box.className = 'fn-call gc' + (live ? ' live' : '') + (cur.state === 'ended' ? ' over' : '');
+  const kind = cur.video ? 'Appel vidéo de groupe' : 'Appel de groupe';
+  box.setAttribute('aria-label', kind);
+  const others = cur.people.filter(p=>p.id !== MSG.me && (p.state === 'joined' || p.state === 'invited'));
+  const inCall = others.filter(p=>p.state === 'joined'), waiting = others.filter(p=>p.state === 'invited');
+  box.querySelector('#gcAv').textContent = initials(cur.role === 'in' ? msgName(cur.host) : 'G');
+  box.querySelector('#gcTitle').textContent = cur.role === 'in' && !live && cur.state !== 'ended' ? `${kind} de ${msgName(cur.host)}` : kind;
+  const withIds = cur.people.length ? others.map(p=>p.id).filter(id=>id !== cur.host || cur.role !== 'in') : cur.with;
+  const st = cur.state === 'ended' ? cur.msg
+    : cur.state === 'start' ? 'Préparation de l’appel…'
+    : ringing ? (cur.state === 'accepting' ? 'Connexion…' : (withIds.length ? 'avec ' + gcNames(withIds) : 'Appel entrant'))
+    : [inCall.length ? `${inCall.length + 1} personnes · ${callDur(Date.now() - (cur.t0 || Date.now()))}` : 'En attente des autres…', waiting.length ? `ça sonne chez ${gcNames(waiting.map(p=>p.id))}` : ''].filter(Boolean).join(' · ');
+  box.querySelector('#gcState').textContent = st;
+  /* vignettes */
+  const grid = box.querySelector('#gcGrid'), keep = new Set();
+  if (live){
+    const me = gcTile(grid, 'me'); keep.add('me'); me.classList.add('me');
+    me.querySelector('.msg-av').textContent = initials(msgName(MSG.me));
+    me.querySelector('.gc-l').textContent = 'Vous' + (cur.mic ? '' : ' · micro coupé');
+    const lv = me.querySelector('video'); lv.muted = true;
+    const showMe = !!(cur.local && cur.cam && cur.local.getVideoTracks().length);
+    if (showMe && lv.srcObject !== cur.local){ lv.srcObject = cur.local; lv.play().catch(()=>{}); }
+    lv.hidden = !showMe;
+    for (const p of others){
+      const key = p.id, t = gcTile(grid, key), peer = cur.peers.get(p.id); keep.add(key);
+      t.querySelector('.msg-av').textContent = initials(msgName(p.id));
+      const info = p.state === 'invited' ? 'ça sonne…' : !peer || peer.state === 'connecting' ? 'connexion…' : peer.state === 'failed' ? 'connexion impossible' : peer.lost ? 'connexion instable…' : '';
+      t.querySelector('.gc-l').textContent = msgName(p.id) + (info ? ' · ' + info : '');
+      t.classList.toggle('wait', !!info);
+      const v = t.querySelector('video'), s = peer && peer.state !== 'failed' ? peer.stream : null;
+      if (s && v.srcObject !== s){ v.srcObject = s; const pl = v.play(); if (pl && pl.catch) pl.then(()=>{}, ()=>{ $('#gcPlay')?.removeAttribute('hidden'); }); }
+      if (!s && v.srcObject) v.srcObject = null;
+      v.hidden = !(s && s.getVideoTracks().some(x=>x.readyState !== 'ended' && !x.muted));
+    }
+  }
+  grid.querySelectorAll('.gc-tile').forEach(t=>{ if (!keep.has(t.dataset.uid)){ const v = t.querySelector('video'); try{ v.srcObject = null; }catch(e){} t.remove(); } });
+  grid.dataset.n = String(keep.size);
+  /* boutons */
+  const b = (act, label, ico, cls, pressed) => `<button type="button" class="fc-b ${cls || ''}" data-act="${act}" aria-label="${esc(label)}"${pressed !== undefined ? ` aria-pressed="${pressed}"` : ''}><span>${ico}</span>${esc(label)}</button>`;
+  let h = '';
+  if (cur.state === 'ended') h = b('msg-gcall-close', 'Fermer', '✕', '');
+  else if (cur.role === 'in' && cur.state === 'ringing') h = b('msg-gcall-hang', 'Refuser', CALL_ICON, 'red hang') + b('msg-gcall-accept', cur.video ? 'Répondre en vidéo' : 'Répondre', cur.video ? CALL_VIDEO_ICON : CALL_ICON, 'green');
+  else {
+    h = b('msg-gcall-mute', cur.mic ? 'Couper le micro' : 'Micro coupé', cur.mic ? '🎤' : '🔇', cur.mic ? '' : 'on', !cur.mic);
+    if (cur.video && cur.local && cur.local.getVideoTracks().length) h += b('msg-gcall-cam', cur.cam ? 'Couper la caméra' : 'Caméra coupée', '📷', cur.cam ? '' : 'on', !cur.cam);
+    h += b('msg-gcall-hang', live ? 'Quitter' : 'Annuler', CALL_ICON, 'red hang');
+  }
+  const bt = box.querySelector('#gcBtns'); if (bt.dataset.h !== h){ bt.innerHTML = h; bt.dataset.h = h; }
+  clearInterval(GC.tick);
+  if (live) GC.tick = setInterval(()=>{ if (GC.cur !== cur || cur.state !== 'in') return clearInterval(GC.tick); gcUi(); }, 1000);
+}
+function gcToggle(kind){
+  const cur = GC.cur; if (!cur || !cur.local) return;
+  if (kind === 'mic'){ cur.mic = !cur.mic; cur.local.getAudioTracks().forEach(t=>{ t.enabled = cur.mic; }); }
+  else { cur.cam = !cur.cam; cur.local.getVideoTracks().forEach(t=>{ t.enabled = cur.cam; }); }
+  gcUi();
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-act^="msg-gcall"]'); if (!b) return;
+  switch (b.dataset.act){
+    case 'msg-gcall': gcPickModal(); break;
+    case 'msg-gcall-accept': gcAccept(); break;
+    case 'msg-gcall-hang': { const cur = GC.cur; if (!cur) break; if (cur.state === 'ended'){ gcClose(); break; } gcHang(cur, cur.state === 'ringing' ? 'Appel refusé.' : 'Vous avez quitté l’appel.'); break; }
+    case 'msg-gcall-close': gcClose(); break;
+    case 'msg-gcall-mute': gcToggle('mic'); break;
+    case 'msg-gcall-cam': gcToggle('cam'); break;
+    case 'msg-gcall-play': { let ok = true; document.querySelectorAll('#gcGrid .gc-tile:not(.me) video').forEach(v=>{ if (v.srcObject) v.play().catch(()=>{ ok = false; }); }); setTimeout(()=>{ if (ok) b.setAttribute('hidden', ''); }, 300); break; }
+  }
+});
 
 /* =====================================================================
    31. DÉMARRAGE
