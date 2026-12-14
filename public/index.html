@@ -343,6 +343,8 @@ td input, td select{ padding:5px 7px; }
 .mdl-card:hover{ border-color:var(--accent); }
 .mdl-card.on{ border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft, rgba(0,0,0,.08)); }
 .mdl-card small{ opacity:.7; font-size:.78em; line-height:1.3; }
+.mdl-prev{ width:100%; max-width:680px; display:block; margin:0 auto; border:1px solid var(--border); border-radius:8px; background:#fff; }
+iframe.mdl-prev{ max-width:none; }
 .modal-back{ position:fixed; inset:0; background:rgba(10,14,12,.45); display:flex; align-items:center; justify-content:center; padding:16px; z-index:80; }
 .modal{ background:var(--card); color:var(--text); border-radius:14px; padding:18px; width:min(520px,100%); max-height:calc(100vh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); overflow:auto; }
 .modal.wide{ width:min(760px,100%); }
@@ -394,6 +396,11 @@ fieldset.rzone .seg{ margin-bottom:10px; }
 .pp-card{ border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
 /* ---------- Interventions ---------- */
 .linkbtn{ background:none; border:0; padding:0; color:var(--accent-ink, var(--accent)); cursor:pointer; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:2px; }
+.itv-docs{ list-style:none; margin:6px 0 0; padding:0; display:grid; gap:8px; }
+.itv-docs li{ display:flex; gap:10px; align-items:flex-start; border:1px solid var(--border); border-radius:10px; padding:8px; }
+.itv-doc-th{ flex:0 0 64px; width:64px; height:64px; padding:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--card2); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.8rem; }
+button.itv-doc-th{ cursor:zoom-in; }
+.itv-doc-th.pdf{ color:#b42318; }
 .itv-photos{ display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; margin-top:8px; }
 .itv-photos figure{ margin:0; }
 .itv-photos .itv-ph{ display:block; width:100%; aspect-ratio:1; padding:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--card2); cursor:zoom-in; }
@@ -7272,7 +7279,7 @@ async function facturePdf(rec, save){
   try{
     const co = companyById(rec.companyId); const T = TYPES[rec.type]; const t = tiersById(rec.tiersId) || {};
     const doc = await newPdf('a4'); const W = 210, H = 297;
-    const sp = modelSpec(co, rec); if (sp.base !== 'classique'){ drawModel(doc, rec, co, sp, T, t); if (save === false) return doc; await savePdf(doc, `${rec.numero || 'apercu'}.pdf`); return; }
+    const sp = await modelLoad(modelSpec(co, rec)); if (sp.base !== 'classique'){ drawModel(doc, rec, co, sp, T, t); if (save === false) return doc; await savePdf(doc, `${rec.numero || 'apercu'}.pdf`); return; }
     let y = pdfHeader(doc, co, T.inv ? 'AVOIR' : 'FACTURE', [`N° ${rec.numero||'(à attribuer)'}`, `Date : ${frDate(rec.date)}`, rec.echeance?`Échéance : ${frDate(rec.echeance)}`:''].filter(Boolean), W);
     doc.setDrawColor(200); doc.rect(W-100, y, 86, 30);
     doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text(T.sens==='A' ? 'Fournisseur' : 'Client', W-97, y+5);
@@ -8556,7 +8563,7 @@ const MODEL_BUILTIN = [
   { id:'minimal',    nom:'Minimaliste',                    base:'minimal',    police:'helvetica', tableau:'lignes', totaux:'simple',   desc:'Aucun aplat : filets fins et beaucoup d’espace.' },
   { id:'perso',      nom:'Personnalisable',                base:'moderne',    police:'helvetica', tableau:'sombre', totaux:'simple',    desc:'Vos couleurs, police, tableau, filigrane et pied de page.', perso:true }
 ];
-function modelsOf(co){ const f = co.facture || {}; return [...MODEL_BUILTIN.map(m=>m.perso ? { ...m, ...(f.perso||{}), id:'perso', perso:true } : m), ...(f.modeles||[]).map(m=>({ ...m, custom:true }))]; }
+function modelsOf(co, kind){ const f = co.facture || {}; return [...MODEL_BUILTIN.map(m=>m.perso ? { ...m, ...(f.perso||{}), id:'perso', perso:true } : m), ...(f.modeles||[]).map(m=>({ ...m, custom:true })), ...(co.modelesFond||[]).filter(m=>!kind || (m.pour||['facture','bc','bl']).includes(kind)).map(m=>({ ...m, base:'fond', fond:true, desc:'Votre modèle importé (PDF ou image)' }))]; }
 function modelSpec(co, rec){ const all = modelsOf(co), id = (rec && rec.modele) || co.facture?.modele || 'classique'; return all.find(m=>m.id===id) || all[0]; }
 function cleanModel(o){
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Fichier de modèle invalide.');
@@ -8566,91 +8573,128 @@ function cleanModel(o){
 }
 const rgbHex = c => '#' + c.map(v=>Math.max(0, Math.min(255, v)).toString(16).padStart(2,'0')).join('');
 function drawModel(doc, rec, co, sp, T, t){
-  const W = 210, H = 297, hx = sp.couleur || themeOf(co).principale, col = hexRgb(hx), font = sp.police || 'helvetica', fs = +sp.taille || 9, base = sp.base;
+  /* rec._bon : bon de commande / de livraison (titre, colonnes, totaux, blocs et signatures fournis par l’appelant) ;
+     sp.base 'fond' : modèle importé (PDF ou image) posé en fond de page, le texte s’écrit entre les marges haute et basse */
+  const W = 210, H = 297, hx = sp.couleur || themeOf(co).principale, col = hexRgb(hx), font = sp.police || 'helvetica', fs = +sp.taille || 9, fond = sp.base === 'fond', base = fond ? 'fond' : sp.base;
   const tint = (c, f) => c.map(v=>Math.round(v + (255-v)*f)), navy = [24,36,64], gold = [201,162,74];
-  const title = T.inv ? 'AVOIR' : rec.type==='ndE' ? 'NOTE DE DÉBIT' : 'FACTURE', lg = sp.logo !== false && S.logos[co.id]?.data ? S.logos[co.id] : null;
+  const title = rec._titre || (T.inv ? 'AVOIR' : rec.type==='ndE' ? 'NOTE DE DÉBIT' : 'FACTURE'), lg = !fond && sp.logo !== false && S.logos[co.id]?.data ? S.logos[co.id] : null;
+  const big = n => title.length > 12 ? Math.round(n * .72) : n;
+  const top = fond ? Math.min(150, Math.max(8, +sp.haut || 40)) : 0, yLim = fond ? H - Math.min(120, Math.max(6, +sp.bas || 20)) : H;
+  const bg = () => { if (fond && sp._img){ try{ doc.addImage(sp._img, 'JPEG', 0, 0, W, H); }catch(e){} } };
   const wm = () => { const w = rec._preview ? 'APERCU' : sp.filigrane; if (!w) return; doc.setFont(font,'bold'); doc.setFontSize(66); doc.setTextColor(236); doc.text(pdfTxt(w), W/2, H/2, { align:'center', angle:35 }); };
   const band = () => { if (base==='moderne'){ doc.setFillColor(...col); doc.rect(0, 0, 7, H, 'F'); } };
-  const num = rec.numero || '(à attribuer)', meta = [`N° ${num}`, `Date : ${frDate(rec.date)}`, rec.echeance ? `Échéance : ${frDate(rec.echeance)}` : ''].filter(Boolean);
+  const num = rec.numero || '(à attribuer)', meta = rec._meta || [`N° ${num}`, `Date : ${frDate(rec.date)}`, rec.echeance ? `Échéance : ${frDate(rec.echeance)}` : ''].filter(Boolean);
   const coLines = [[co.adresse, co.ville].filter(Boolean).join(', '), [co.tel ? `Tél. ${co.tel}` : '', co.email].filter(Boolean).join('  ')].filter(Boolean);
   const onBand = base==='elegant' || base==='commercial', bandCol = base==='elegant' && !sp.couleur ? navy : col, white = [255,255,255];
-  wm(); band();
-  if (base==='elegant'){ doc.setFillColor(...bandCol); doc.rect(0, 0, W, 40, 'F'); doc.setFillColor(...gold); doc.rect(0, 40, W, 1.2, 'F'); }
-  if (base==='commercial'){ doc.setFillColor(...col); doc.rect(0, 0, W, 50, 'F'); }
-  let x = base==='moderne' ? 16 : 14;
-  if (lg){ try{ const r = Math.min(28/lg.w, 22/lg.h), w = lg.w*r, h = lg.h*r; if (onBand){ doc.setFillColor(...white); doc.roundedRect(x-1.5, 8.5, w+3, h+3, 1.5, 1.5, 'F'); } doc.addImage(lg.data, /^data:image\/png/.test(lg.data)?'PNG':'JPEG', x, 10, w, h); x += w + 6; }catch(e){} }
-  doc.setFont(font,'bold'); doc.setFontSize(base==='minimal' ? 12 : 14); doc.setTextColor(...(onBand ? white : navy)); doc.text(pdfTxt(co.nom), x, 16);
-  doc.setFont(font,'normal'); doc.setFontSize(8); doc.setTextColor(...(onBand ? tint(white,0) : [90,90,90])); coLines.forEach((l,i)=>doc.text(pdfTxt(l), x, 21 + i*4));
+  bg(); wm(); band();
   let y;
-  if (base==='commercial'){
-    doc.setFont(font,'bold'); doc.setFontSize(28); doc.setTextColor(...white); doc.text(pdfTxt(title), W-14, 26, { align:'right' });
-    doc.setFont(font,'normal'); doc.setFontSize(9); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 33 + i*4.5, { align:'right' })); y = 60;
-  } else if (base==='elegant'){
-    doc.setFont(font,'bold'); doc.setFontSize(22); doc.setTextColor(...white); doc.text(pdfTxt(title), W-14, 20, { align:'right' });
-    doc.setFont(font,'normal'); doc.setFontSize(9); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 27 + i*4.5, { align:'right' })); y = 52;
-  } else if (base==='minimal'){
-    doc.setFont(font,'bold'); doc.setFontSize(10); doc.setTextColor(60); doc.text(pdfTxt(title.split('').join(' ')), W-14, 16, { align:'right' });
-    doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(90); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 22 + i*4.5, { align:'right' }));
-    doc.setDrawColor(190); doc.setLineWidth(.2); doc.line(14, 36, W-14, 36); y = 44;
+  if (fond){
+    doc.setFont(font,'bold'); doc.setFontSize(big(18)); doc.setTextColor(...col); doc.text(pdfTxt(title), W-14, top + 7, { align:'right' });
+    doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(50); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, top + 13 + i*4.5, { align:'right' }));
+    y = top + 13 + meta.length*4.5 + 3;
   } else {
-    doc.setFont(font,'normal'); doc.setFontSize(24); doc.setTextColor(...col); doc.text(pdfTxt(title), W-14, 20, { align:'right' });
-    doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(70); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 27 + i*4.5, { align:'right' })); y = 46;
+    if (base==='elegant'){ doc.setFillColor(...bandCol); doc.rect(0, 0, W, 40, 'F'); doc.setFillColor(...gold); doc.rect(0, 40, W, 1.2, 'F'); }
+    if (base==='commercial'){ doc.setFillColor(...col); doc.rect(0, 0, W, 50, 'F'); }
+    let x = base==='moderne' ? 16 : 14;
+    if (lg){ try{ const r = Math.min(28/lg.w, 22/lg.h), w = lg.w*r, h = lg.h*r; if (onBand){ doc.setFillColor(...white); doc.roundedRect(x-1.5, 8.5, w+3, h+3, 1.5, 1.5, 'F'); } doc.addImage(lg.data, /^data:image\/png/.test(lg.data)?'PNG':'JPEG', x, 10, w, h); x += w + 6; }catch(e){} }
+    doc.setFont(font,'bold'); doc.setFontSize(base==='minimal' ? 12 : 14); doc.setTextColor(...(onBand ? white : navy)); doc.text(pdfTxt(co.nom), x, 16);
+    doc.setFont(font,'normal'); doc.setFontSize(8); doc.setTextColor(...(onBand ? tint(white,0) : [90,90,90])); coLines.forEach((l,i)=>doc.text(pdfTxt(l), x, 21 + i*4));
+    if (base==='commercial'){
+      doc.setFont(font,'bold'); doc.setFontSize(big(28)); doc.setTextColor(...white); doc.text(pdfTxt(title), W-14, 26, { align:'right' });
+      doc.setFont(font,'normal'); doc.setFontSize(9); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 33 + i*4.5, { align:'right' })); y = 60;
+    } else if (base==='elegant'){
+      doc.setFont(font,'bold'); doc.setFontSize(big(22)); doc.setTextColor(...white); doc.text(pdfTxt(title), W-14, 20, { align:'right' });
+      doc.setFont(font,'normal'); doc.setFontSize(9); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 27 + i*4.5, { align:'right' })); y = 52;
+    } else if (base==='minimal'){
+      doc.setFont(font,'bold'); doc.setFontSize(10); doc.setTextColor(60); doc.text(pdfTxt(title.split('').join(' ')), W-14, 16, { align:'right' });
+      doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(90); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 22 + i*4.5, { align:'right' }));
+      doc.setDrawColor(190); doc.setLineWidth(.2); doc.line(14, 36, W-14, 36); y = 44;
+    } else {
+      doc.setFont(font,'normal'); doc.setFontSize(big(24)); doc.setTextColor(...col); doc.text(pdfTxt(title), W-14, 20, { align:'right' });
+      doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(70); meta.forEach((s,i)=>doc.text(pdfTxt(s), W-14, 27 + i*4.5, { align:'right' })); y = 46;
+    }
   }
   /* destinataire */
   const bx = base==='elegant' ? W-100 : 14, bw = 86;
   if (base==='commercial'){ doc.setFillColor(...tint(col,.88)); doc.rect(bx, y, bw, 30, 'F'); }
   else if (base==='elegant'){ doc.setDrawColor(...gold); doc.setLineWidth(.4); doc.rect(bx, y, bw, 30); }
   else if (base==='moderne'){ doc.setDrawColor(...col); doc.setLineWidth(.9); doc.line(bx, y, bx, y+30); }
+  else if (fond){ doc.setDrawColor(...col); doc.setLineWidth(.3); doc.rect(bx, y, bw, 30); }
   const tx = bx + (base==='moderne' ? 4 : 3);
-  doc.setFont(font,'bold'); doc.setFontSize(8); doc.setTextColor(...(base==='minimal' ? [110,110,110] : col)); doc.text(T.sens==='A' ? 'FOURNISSEUR' : 'CLIENT', tx, y+5);
+  doc.setFont(font,'bold'); doc.setFontSize(8); doc.setTextColor(...(base==='minimal' ? [110,110,110] : col)); doc.text(pdfTxt(rec._dest || (T.sens==='A' ? 'FOURNISSEUR' : 'CLIENT')), tx, y+5);
   doc.setTextColor(20); doc.setFontSize(11); doc.text(pdfTxt(rec.tiers), tx, y+11);
   doc.setFont(font,'normal'); doc.setFontSize(8.5);
-  [t.code ? `Code ${t.code}` : '', t.adresse, [t.ncc ? `NCC ${t.ncc}` : '', t.rccm ? `RCCM ${t.rccm}` : ''].filter(Boolean).join('  '), t.tel].filter(Boolean).slice(0,4).forEach((l,i)=>doc.text(pdfTxt(l), tx, y+16 + i*3.8));
+  (rec._destLines || [t.code ? `Code ${t.code}` : '', t.adresse, [t.ncc ? `NCC ${t.ncc}` : '', t.rccm ? `RCCM ${t.rccm}` : ''].filter(Boolean).join('  '), t.tel]).filter(Boolean).slice(0,4).forEach((l,i)=>doc.text(pdfTxt(l), tx, y+16 + i*3.8));
+  /* informations du bon (réf. client, adresse de livraison…) en face du destinataire */
+  const infos = (rec._infos || []).filter(i=>i && i[1]);
+  if (infos.length){ const ix = bx === 14 ? 112 : 14, iw = 84; let iy = y + 4;
+    infos.slice(0, 5).forEach(([l, v])=>{ doc.setFont(font,'bold'); doc.setFontSize(7.5); doc.setTextColor(...(base==='minimal' ? [110,110,110] : col)); doc.text(pdfTxt(String(l).toUpperCase()), ix, iy);
+      doc.setFont(font,'normal'); doc.setFontSize(9); doc.setTextColor(20); const vv = doc.splitTextToSize(pdfTxt(String(v)), iw).slice(0, 2); doc.text(vv, ix, iy + 4); iy += 4 + vv.length*4 + 1.5; }); }
   y += 38;
   /* tableau */
-  const cols = { q:130, pu:160 }, st = sp.tableau, hh = 8;
+  const C = rec._cols || [{ h:'Désignation' }, { h:'Qté', x:130, k:'q' }, { h:'P.U. HT', x:160, k:'pu' }, { h:'Montant HT', x:W-16, k:'m' }];
+  const dw = rec._cols ? Math.max(60, C[1].x - 16 - 26) : 98, st = sp.tableau, hh = 8, top2 = fond ? top : 20, rowLim = fond ? yLim - 20 : H - 78;
   const head = () => {
     if (st==='plein' || st==='zebra'){ doc.setFillColor(...col); doc.rect(14, y, W-28, hh, 'F'); doc.setTextColor(...hexRgb(onColor(hx))); }
     else if (st==='sombre'){ doc.setFillColor(...navy); doc.rect(14, y, W-28, hh, 'F'); doc.setTextColor(...white); }
     else { doc.setTextColor(30); doc.setDrawColor(60); doc.setLineWidth(.3); doc.line(14, y+hh, W-14, y+hh); }
-    doc.setFont(font,'bold'); doc.setFontSize(fs); doc.text('Désignation', 16, y+5.4); doc.text('Qté', cols.q, y+5.4, { align:'right' }); doc.text('P.U. HT', cols.pu, y+5.4, { align:'right' }); doc.text('Montant HT', W-16, y+5.4, { align:'right' }); y += hh + 4;
+    doc.setFont(font,'bold'); doc.setFontSize(fs); C.forEach((c, i)=>{ if (i === 0) doc.text(pdfTxt(c.h), 16, y+5.4); else doc.text(pdfTxt(c.h), c.x, y+5.4, { align:'right' }); }); y += hh + 4;
   };
-  const newPage = () => { doc.addPage(); band(); wm(); y = 20; head(); };
+  const newPage = () => { doc.addPage(); bg(); band(); wm(); y = top2; head(); };
   head(); doc.setTextColor(20); doc.setFont(font,'normal'); doc.setFontSize(fs);
   const lignes = rec.lignes?.length ? rec.lignes : [{ d:rec.designation || '-', q:1, pu:rec.ht, m:rec.ht }];
+  const cell = v => v === '' || v === null || v === undefined ? '' : pfmt(v, co);
   lignes.forEach((l, i)=>{
-    const tx2 = doc.splitTextToSize(pdfTxt(l.d), 98), rh = Math.max(6, tx2.length*4.4 + 2);
-    if (y + rh > H - 78){ newPage(); doc.setTextColor(20); doc.setFont(font,'normal'); doc.setFontSize(fs); }
+    const tx2 = doc.splitTextToSize(pdfTxt(l.d), dw), rh = Math.max(6, tx2.length*4.4 + 2);
+    if (y + rh > rowLim){ newPage(); doc.setTextColor(20); doc.setFont(font,'normal'); doc.setFontSize(fs); }
     if (st==='zebra' && i%2===0){ doc.setFillColor(...tint(col,.92)); doc.rect(14, y-4, W-28, rh, 'F'); }
-    doc.setTextColor(20); doc.text(tx2, 16, y); doc.text(pfmt(l.q, co), cols.q, y, { align:'right' }); doc.text(pfmt(l.pu, co), cols.pu, y, { align:'right' }); doc.text(pfmt(l.m, co), W-16, y, { align:'right' });
+    doc.setTextColor(20); doc.text(tx2, 16, y); C.slice(1).forEach(c=>doc.text(cell(l[c.k]), c.x, y, { align:'right' }));
     if (st==='lignes' || st==='sombre'){ doc.setDrawColor(215); doc.setLineWidth(.15); doc.line(14, y-4+rh, W-14, y-4+rh); }
     y += rh;
   });
   y += 4;
   /* totaux */
-  const tl = [['Total HT', rec.ht], [`TVA ${rec.tauxTva ? rec.tauxTva + ' %' : ''}`, rec.tva]]; if (rec.autres) tl.push(['Autres taxes', rec.autres]);
-  const ttcTxt = `${pfmt(rec.ttc, co)} ${co.devise}`, bxw = 80, bxl = W - 14 - bxw;
-  if (y + 40 > H - 40){ newPage(); }
-  if (sp.totaux==='cadre'){ const bh = tl.length*6 + 12; doc.setDrawColor(...col); doc.setLineWidth(.4); doc.rect(bxl, y-3, bxw, bh); doc.setFillColor(...tint(col,.86)); doc.rect(bxl, y-3 + tl.length*6 + 1, bxw, 10, 'F');
-    doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(20); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl+3, y+2 + i*6); doc.text(`${pfmt(v, co)} ${co.devise}`, W-17, y+2 + i*6, { align:'right' }); });
-    doc.setFont(font,'bold'); doc.setFontSize(11); doc.text('Net à payer TTC', bxl+3, y+2 + tl.length*6 + 5); doc.text(ttcTxt, W-17, y+2 + tl.length*6 + 5, { align:'right' }); y += bh + 4;
-  } else if (sp.totaux==='pastille'){
-    doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(40); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl+3, y + i*6); doc.text(`${pfmt(v, co)} ${co.devise}`, W-17, y + i*6, { align:'right' }); }); y += tl.length*6 + 1;
-    doc.setFillColor(...col); doc.roundedRect(bxl, y, bxw, 13, 3, 3, 'F'); doc.setTextColor(...hexRgb(onColor(hx))); doc.setFont(font,'bold'); doc.setFontSize(9); doc.text('NET A PAYER', bxl+4, y+5.5); doc.setFontSize(12); doc.text(ttcTxt, W-17, y+9.5, { align:'right' }); y += 19;
-  } else {
-    doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(20); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl, y + i*5.5); doc.text(`${pfmt(v, co)} ${co.devise}`, W-14, y + i*5.5, { align:'right' }); }); y += tl.length*5.5 + 1;
-    doc.setDrawColor(120); doc.setLineWidth(.2); doc.line(bxl, y-3.5, W-14, y-3.5); doc.setFont(font,'bold'); doc.setFontSize(11); doc.text('Net à payer TTC', bxl, y+2); doc.text(ttcTxt, W-14, y+2, { align:'right' }); y += 10;
+  const totLim = fond ? yLim : H - 40;
+  if (rec._totaux !== null){
+    const tt = rec._totaux || [['Total HT', rec.ht], [`TVA ${rec.tauxTva ? rec.tauxTva + ' %' : ''}`, rec.tva], ...(rec.autres ? [['Autres taxes', rec.autres]] : []), ['Net à payer TTC', rec.ttc]];
+    const tl = tt.slice(0, -1), [mainL, mainV] = tt[tt.length - 1];
+    const ttcTxt = `${pfmt(mainV, co)} ${co.devise}`, bxw = 80, bxl = W - 14 - bxw;
+    if (y + 40 > totLim){ newPage(); }
+    if (sp.totaux==='cadre'){ const bh = tl.length*6 + 12; doc.setDrawColor(...col); doc.setLineWidth(.4); doc.rect(bxl, y-3, bxw, bh); doc.setFillColor(...tint(col,.86)); doc.rect(bxl, y-3 + tl.length*6 + 1, bxw, 10, 'F');
+      doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(20); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl+3, y+2 + i*6); doc.text(`${pfmt(v, co)} ${co.devise}`, W-17, y+2 + i*6, { align:'right' }); });
+      doc.setFont(font,'bold'); doc.setFontSize(11); doc.text(pdfTxt(mainL), bxl+3, y+2 + tl.length*6 + 5); doc.text(ttcTxt, W-17, y+2 + tl.length*6 + 5, { align:'right' }); y += bh + 4;
+    } else if (sp.totaux==='pastille'){
+      doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(40); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl+3, y + i*6); doc.text(`${pfmt(v, co)} ${co.devise}`, W-17, y + i*6, { align:'right' }); }); y += tl.length*6 + 1;
+      doc.setFillColor(...col); doc.roundedRect(bxl, y, bxw, 13, 3, 3, 'F'); doc.setTextColor(...hexRgb(onColor(hx))); doc.setFont(font,'bold'); doc.setFontSize(9); doc.text(pdfTxt(rec._totaux ? mainL.toUpperCase() : 'NET A PAYER'), bxl+4, y+5.5); doc.setFontSize(12); doc.text(ttcTxt, W-17, y+9.5, { align:'right' }); y += 19;
+    } else {
+      doc.setFont(font,'normal'); doc.setFontSize(fs+.5); doc.setTextColor(20); tl.forEach(([l,v],i)=>{ doc.text(pdfTxt(l), bxl, y + i*5.5); doc.text(`${pfmt(v, co)} ${co.devise}`, W-14, y + i*5.5, { align:'right' }); }); y += tl.length*5.5 + 1;
+      doc.setDrawColor(120); doc.setLineWidth(.2); doc.line(bxl, y-3.5, W-14, y-3.5); doc.setFont(font,'bold'); doc.setFontSize(11); doc.text(pdfTxt(mainL), bxl, y+2); doc.text(ttcTxt, W-14, y+2, { align:'right' }); y += 10;
+    }
   }
-  doc.setFont(font,'italic'); doc.setFontSize(8.5); doc.setTextColor(40); const arr = doc.splitTextToSize(pdfTxt('Arrêtée la présente facture à la somme de : ' + montantLettres(rec.ttc, co.devise)), W-28); doc.text(arr, 14, y+2); y += arr.length*4 + 8;
-  doc.setFont(font,'normal'); doc.setFontSize(8.5);
-  const blocks = [rec.rConditions ?? co.facture.conditions, co.facture.mentions, co.facture.afficherBanque && (co.banque.nom||co.banque.rib||co.banque.iban) ? `Règlement par virement : ${[co.banque.nom, co.banque.titulaire, co.banque.rib?'RIB '+co.banque.rib:'', co.banque.iban?'IBAN '+co.banque.iban:'', co.banque.swift?'SWIFT '+co.banque.swift:''].filter(Boolean).join(' - ')}` : ''].filter(Boolean);
-  blocks.forEach(b=>{ const tx3 = doc.splitTextToSize(pdfTxt(b), W-28); doc.text(tx3, 14, y); y += tx3.length*4 + 2; });
+  if (!rec._bon){ doc.setFont(font,'italic'); doc.setFontSize(8.5); doc.setTextColor(40); const arr = doc.splitTextToSize(pdfTxt('Arrêtée la présente facture à la somme de : ' + montantLettres(rec.ttc, co.devise)), W-28); doc.text(arr, 14, y+2); y += arr.length*4 + 8; }
+  doc.setFont(font,'normal'); doc.setFontSize(8.5); doc.setTextColor(30);
+  const blocks = rec._bon ? (rec._blocs || []).filter(Boolean) : [rec.rConditions ?? co.facture.conditions, co.facture.mentions, co.facture.afficherBanque && (co.banque.nom||co.banque.rib||co.banque.iban) ? `Règlement par virement : ${[co.banque.nom, co.banque.titulaire, co.banque.rib?'RIB '+co.banque.rib:'', co.banque.iban?'IBAN '+co.banque.iban:'', co.banque.swift?'SWIFT '+co.banque.swift:''].filter(Boolean).join(' - ')}` : ''].filter(Boolean);
+  blocks.forEach(b=>{ const tx3 = doc.splitTextToSize(pdfTxt(b), W-28); if (y + tx3.length*4 > yLim - 16){ doc.addPage(); bg(); band(); wm(); y = top2 + 6; doc.setFont(font,'normal'); doc.setFontSize(8.5); doc.setTextColor(30); } doc.text(tx3, 14, y); y += tx3.length*4 + 2; });
+  /* cadres de signature (bons) */
+  if (rec._signs){
+    const sh = 34; if (y + sh + 4 > yLim - 14){ doc.addPage(); bg(); band(); wm(); y = top2 + 6; }
+    y += 3; const sw = (W - 28 - 8) / 2;
+    rec._signs.slice(0, 2).forEach((s, i)=>{ const sx = 14 + i*(sw + 8);
+      doc.setDrawColor(170); doc.setLineWidth(.25); doc.rect(sx, y, sw, sh);
+      doc.setFont(font,'bold'); doc.setFontSize(8); doc.setTextColor(...(base==='minimal' ? [110,110,110] : col)); doc.text(pdfTxt(s.titre), sx + 3, y + 5);
+      if (s.img){ try{ const p = doc.getImageProperties(s.img), r = Math.min((sw - 10)/p.width, 18/p.height); doc.addImage(s.img, p.fileType || 'PNG', sx + 3, y + 7, p.width*r, p.height*r); }catch(e){} }
+      doc.setFont(font,'normal'); doc.setFontSize(8); doc.setTextColor(40); if (s.nom) doc.text(pdfTxt(s.nom), sx + 3, y + sh - 3.5);
+    });
+    y += sh + 4;
+  }
   doc.setFontSize(7); doc.setTextColor(110);
-  const foot = [sp.pied, co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.capitalSocial?`Capital social ${co.capitalSocial}`:'', co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impots ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
-  doc.text(doc.splitTextToSize(pdfTxt(foot), W-28), W/2, H-12, { align:'center' });
-  if (rec.hash) doc.text(pdfTxt(`Pièce comptable ${rec.piece} - empreinte ${String(rec.hash).slice(0,16)}`), W/2, H-6, { align:'center' });
+  const foot = fond ? (sp.pied || '') : [sp.pied, co.facture.piedPage, co.facture.afficherIds ? [co.forme, co.capitalSocial?`Capital social ${co.capitalSocial}`:'', co.ncc?`NCC ${co.ncc}`:'', co.rccm?`RCCM ${co.rccm}`:'', co.centre?`Centre des impots ${co.centre}`:'', co.regime].filter(Boolean).join(' - ') : ''].filter(Boolean).join('  |  ');
+  const fy = fond ? yLim - 2 : H - 12;
+  if (foot) doc.text(doc.splitTextToSize(pdfTxt(foot), W-28), W/2, fy, { align:'center' });
+  if (rec.hash) doc.text(pdfTxt(`Pièce comptable ${rec.piece} - empreinte ${String(rec.hash).slice(0,16)}`), W/2, fond ? yLim + 3 : H-6, { align:'center' });
 }
 function modelThumb(m, co){
+  if (m.fond) return safeSrc(m.thumb) ? `<img src="${safeSrc(m.thumb)}" alt="" width="90" height="120" style="width:90px;height:120px;object-fit:cover;object-position:top;background:#fff;border:1px solid #d5dbe8;border-radius:6px">` : `<svg viewBox="0 0 90 120" width="90" height="120" aria-hidden="true" style="background:#fff;border:1px solid #d5dbe8;border-radius:6px"><rect x="8" y="8" width="74" height="14" fill="#ccd"/></svg>`;
   const c = m.couleur || themeOf(co).principale, navy = '#18243f', b = m.base;
   const hdr = b==='elegant' ? `<rect width="90" height="22" fill="${m.couleur||navy}"/><rect y="22" width="90" height="1.5" fill="#c9a24a"/>` : b==='commercial' ? `<rect width="90" height="28" fill="${c}"/><rect x="52" y="9" width="30" height="6" fill="#fff" opacity=".9"/>` : b==='moderne' ? `<rect width="5" height="120" fill="${c}"/><rect x="50" y="8" width="32" height="5" fill="${c}" opacity=".85"/>` : b==='minimal' ? `<rect x="50" y="9" width="32" height="2" fill="#777"/><rect x="8" y="20" width="74" height=".6" fill="#bbb"/>` : `<rect x="8" y="8" width="22" height="4" fill="#333"/><rect x="50" y="8" width="32" height="5" fill="${c}"/><rect x="8" y="20" width="74" height="1" fill="${c}"/>`;
   const top = b==='commercial' ? 34 : b==='elegant' ? 30 : 26, th = m.tableau;
@@ -8659,16 +8703,21 @@ function modelThumb(m, co){
   const tot = m.totaux==='pastille' ? `<rect x="50" y="104" width="32" height="8" rx="3" fill="${c}"/>` : m.totaux==='cadre' ? `<rect x="50" y="100" width="32" height="12" fill="none" stroke="${c}"/>` : `<rect x="50" y="106" width="32" height="1" fill="#555"/>`;
   return `<svg viewBox="0 0 90 120" width="90" height="120" aria-hidden="true" style="background:#fff;border:1px solid #d5dbe8;border-radius:6px">${hdr}<rect x="8" y="${top-6}" width="26" height="3" fill="#aab"/>${thead}${rows}${tot}</svg>`;
 }
-function modelGallery(co, selId, act){
-  return `<div class="mdl-grid">${modelsOf(co).map(m=>`<button type="button" class="mdl-card ${m.id===selId?'on':''}" data-act="${act}" data-id="${esc(m.id)}" aria-pressed="${m.id===selId}">${modelThumb(m, co)}<strong>${esc(m.nom)}</strong><small>${esc(m.desc || (MODEL_BASES[m.base] || '') + ' · modèle importé')}</small></button>`).join('')}</div>`;
+function modelGallery(co, selId, act, kind='facture'){
+  return `<div class="mdl-grid">${modelsOf(co, kind).map(m=>`<button type="button" class="mdl-card ${m.id===selId?'on':''}" data-act="${act}" data-k="${esc(kind)}" data-id="${esc(m.id)}" aria-pressed="${m.id===selId}">${m.id===selId?'<span class="tag ok" style="font-size:.72em">Choisi</span>':''}${modelThumb(m, co)}<strong>${esc(m.nom)}</strong><small>${esc(m.desc || (MODEL_BASES[m.base] || '') + ' · modèle importé')}</small></button>`).join('')}</div>`;
 }
 function newDocModal(){
   const co = company(); if (!can('factures')) return; let type = 'vente', mod = co.facture.modele || 'classique';
   const w = modal('Nouvelle facture client', `<h3 style="margin-top:0">1. Type de document</h3><div class="seg" id="ndType">${[['vente','Facture'],['ndE','Note de débit']].map(([v,l])=>`<button type="button" data-t="${v}" class="${v===type?'on':''}">${l}</button>`).join('')}</div>
-    <h3>2. Modèle de présentation</h3><p class="muted" style="margin-top:0">Le modèle ne change ni les calculs ni la numérotation. Vous pourrez en changer pendant la saisie.</p><div id="ndGal">${modelGallery(co, mod, 'nd-pick')}</div>`,
+    <h3>2. Modèle de présentation</h3><p class="muted" style="margin-top:0">Le modèle ne change ni les calculs ni la numérotation. Vous pourrez en changer pendant la saisie.</p><div id="ndGal">${modelGallery(co, mod, 'nd-pick')}</div><p class="muted" style="margin:6px 0 0">Touchez un modèle pour voir son aperçu.</p><div id="ndPrev" style="margin-top:8px"></div>`,
     [{label:'Annuler'},{label:'Continuer', kind:'', run: ()=>{ createSaleDraft(type, mod); }}], { wide:true });
   w.addEventListener('click', e=>{ const t = e.target.closest('#ndType [data-t]'); if (t){ type = t.dataset.t; w.querySelectorAll('#ndType button').forEach(b=>b.classList.toggle('on', b===t)); return; }
-    const c = e.target.closest('[data-act="nd-pick"]'); if (c){ e.stopPropagation(); mod = c.dataset.id; w.querySelectorAll('.mdl-card').forEach(b=>{ b.classList.toggle('on', b===c); b.setAttribute('aria-pressed', b===c); }); } }, true);
+    const c = e.target.closest('[data-act="nd-pick"]'); if (c){ e.stopPropagation(); mod = c.dataset.id; w.querySelectorAll('.mdl-card').forEach(b=>{ b.classList.toggle('on', b===c); b.setAttribute('aria-pressed', b===c); }); ndPreview(w, co, mod); } }, true);
+}
+async function ndPreview(w, co, id){
+  const el = w.querySelector('#ndPrev'), sp = modelsOf(co).find(m=>m.id===id); if (!el || !sp) return; el.dataset.id = id; el.innerHTML = '<p class="muted">Préparation de l’aperçu…</p>';
+  try{ const blob = await modelSampleBlob(co, sp, 'facture'), src = blob ? await pdfPageImg(blob) : null; if (el.isConnected && el.dataset.id === id) el.innerHTML = `<p style="margin:0 0 6px"><strong>Aperçu : ${esc(sp.nom)}</strong> <small class="muted">(données d’exemple)</small></p>${prevHtml(src, blob)}`; }
+  catch(e){ if (el.isConnected) el.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
 }
 function createSaleDraft(type, modele){
   const co = company(), d = blankDraft(co, { type, emise:true, sensSure:true, sensHow:'Facture établie avec le logiciel', date:today(), lignes:[{d:'',q:1,pu:0,m:0}], tauxTva: co.assujetti ? co.tva : 0, modele });
@@ -8678,12 +8727,12 @@ function createSaleDraft(type, modele){
 function modelZone(d, co){
   if (!d.emise) return '';
   const sp = modelSpec(co, d);
-  return `<div class="modelzone" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0"><label class="f" style="margin:0"><span>Modèle de présentation</span><select data-f="modele">${modelsOf(co).map(m=>`<option value="${esc(m.id)}" ${m.id===sp.id?'selected':''}>${esc(m.nom)}</option>`).join('')}</select></label><button type="button" class="btn secondary sm" data-act="model-preview" style="align-self:flex-end">Aperçu du document</button></div>`;
+  return `<div class="modelzone" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0"><label class="f" style="margin:0"><span>Modèle de présentation</span><select data-f="modele">${[...modelsOf(co, 'facture'), ...(modelsOf(co, 'facture').some(m=>m.id===sp.id) ? [] : [sp])].map(m=>`<option value="${esc(m.id)}" ${m.id===sp.id?'selected':''}>${esc(m.nom)}</option>`).join('')}</select></label><button type="button" class="btn secondary sm" data-act="model-preview" style="align-self:flex-end">Aperçu du document</button></div>`;
 }
 async function modelPreview(d){
   const co = companyById(d.companyId); const rec = { ...clone(d), _preview:true };
-  try{ const doc = await facturePdf(rec, false); if (!doc) return; const blob = doc.output('blob'), url = URL.createObjectURL(blob);
-    modal('Aperçu — ' + esc(modelSpec(co, d).nom), `<p class="muted" style="margin-top:0">Aperçu avec les informations saisies. Le numéro définitif est attribué à la validation.</p><iframe src="${url}" title="Aperçu" style="width:100%;height:70vh;border:1px solid var(--border);border-radius:8px"></iframe>`,
+  try{ const doc = await facturePdf(rec, false); if (!doc) return; const blob = doc.output('blob'), src = await pdfPageImg(blob);
+    modal('Aperçu — ' + esc(modelSpec(co, d).nom), `<p class="muted" style="margin-top:0">Aperçu avec les informations saisies. Le numéro définitif est attribué à la validation.</p>${prevHtml(src, blob)}`,
       [{label:'Fermer'}, {label:'Télécharger le PDF', kind:'ghost', run: async ()=>{ await saveFile('apercu_facture.pdf', blob, 'application/pdf'); return false; }}, {label:'Imprimer', kind:'ghost', run: ()=>{ archPrintBlob({ blob, type:'application/pdf' }); return false; }}], { wide:true });
   }catch(e){ toast('Aperçu impossible : ' + e.message, true); }
 }
@@ -8691,8 +8740,9 @@ function psModeles(){
   const co = company(), cur = modelSpec(co, null).id, f = co.facture, can_ = can('parametres');
   return `<section class="card">${secHead('Modèles de facture')}
     <p class="lead">Choisissez le modèle utilisé par défaut. Les modèles ne modifient jamais les montants, les calculs, la numérotation ni les écritures. Le logo et les informations de l’entreprise sont repris automatiquement.</p>
+    <p class="muted" style="margin:0">Touchez un modèle pour voir son aperçu, puis choisissez-le.</p>
     ${modelGallery(co, cur, 'model-default')}
-    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">${can_ ? `<button class="btn secondary sm" data-act="model-edit" data-id="perso">Personnaliser « Personnalisable »</button><button class="btn secondary sm" data-act="model-new">Créer un modèle à partir d’un style</button><button class="btn secondary sm" data-act="model-import">Importer un modèle (.json)</button>` : ''}<button class="btn ghost sm" data-act="model-export" data-id="${esc(cur)}">Exporter le modèle sélectionné</button>${can_ && (f.modeles||[]).some(m=>m.id===cur) ? `<button class="btn ghost sm" data-act="model-del" data-id="${esc(cur)}">Supprimer ce modèle importé</button>` : ''}</div>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">${can_ ? `<button class="btn secondary sm" data-act="model-edit" data-id="perso">Personnaliser « Personnalisable »</button><button class="btn secondary sm" data-act="model-new">Créer un modèle à partir d’un style</button><button class="btn secondary sm" data-act="model-import">Importer votre modèle (PDF, image ou .json)</button>` : ''}${modelSpec(co, null).fond ? (can_ ? `<button class="btn ghost sm" data-act="model-fond-edit" data-id="${esc(cur)}">Régler le modèle importé</button>` : '') : `<button class="btn ghost sm" data-act="model-export" data-id="${esc(cur)}">Exporter le modèle sélectionné</button>`}${can_ && (f.modeles||[]).some(m=>m.id===cur) ? `<button class="btn ghost sm" data-act="model-del" data-id="${esc(cur)}">Supprimer ce modèle importé</button>` : ''}</div>
     <p class="muted" style="font-size:.85em;margin-bottom:0">Aucune bibliothèque en ligne n’est connectée : la bibliothèque de l’entreprise contient les modèles ci-dessus et ceux que vous importez ou créez. Chaque entreprise garde sa propre bibliothèque.</p></section>`;
 }
 function modelEditor(id){
@@ -8725,7 +8775,7 @@ async function modelImport(file){
     audit('parametres', `Modèle de facture importé : ${spec.nom}`, {module:'parametres'}); render(); toast(`Modèle « ${spec.nom} » ajouté à la bibliothèque.`);
   }catch(e){ toast(e.message || 'Import impossible.', true); }
 }
-function modelExport(id){ const co = company(), m = modelsOf(co).find(x=>x.id===id); if (!m) return; const { id:_i, desc, perso, custom, ...rest } = m; saveFile(`modele_${(m.nom||'facture').toLowerCase().replace(/[^a-z0-9]+/g,'_')}.json`, JSON.stringify({ format:'finarea-modele', v:1, modele:cleanModel(rest) }, null, 1), 'application/json'); }
+function modelExport(id){ const co = company(), m = modelsOf(co).find(x=>x.id===id); if (!m) return; if (m.fond){ toast('Un modèle importé (PDF ou image) reste dans Finarea : il ne s’exporte pas en .json.', true); return; } const { id:_i, desc, perso, custom, ...rest } = m; saveFile(`modele_${(m.nom||'facture').toLowerCase().replace(/[^a-z0-9]+/g,'_')}.json`, JSON.stringify({ format:'finarea-modele', v:1, modele:cleanModel(rest) }, null, 1), 'application/json'); }
 
 /* =====================================================================
    CENTRE D’ALERTES TRANSVERSAL
@@ -10199,11 +10249,14 @@ document.addEventListener('click', async e=>{
   case 'sync-retry': { const x = Sync.pend.get(b.dataset.k); if (x){ x.state = 'attente'; x.err = ''; syncSave(); syncSchedule(50); } $('.modal-back')?.remove(); syncUI(); break; }
   case 'sync-drop': confirmModal('Abandonner la modification', 'Cette modification ne sera jamais envoyée au serveur. Elle reste archivée sur ce poste et tracée dans le journal d’audit.', 'Abandonner', async ()=>{ await syncResolve(b.dataset.k, 'drop'); }); break;
   case 'model-preview': { const d = draftOf(b); if (d) modelPreview(d); break; }
-  case 'model-default': { if (!can('parametres')){ toast('Réservé à ceux qui peuvent modifier les paramètres.', true); break; } co.facture.modele = b.dataset.id; Store.saveCompany(co); audit('parametres', `Modèle de facture par défaut : ${modelSpec(co, null).nom}`, {module:'parametres'}); render(); break; }
+  case 'model-default': await modelPreviewPick('facture', b.dataset.id); break;
+  case 'bon-model': await modelPreviewPick(b.dataset.k, b.dataset.id); break;
+  case 'bon-model-import': { if (!can('parametres')) break; const k = b.dataset.k, inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,image/*'; inp.onchange = () => fondImport(inp.files[0], k); inp.click(); break; }
+  case 'model-fond-edit': { const m = modelsOf(co).find(x=>x.id===b.dataset.id); if (m && m.fond) fondEditor(m, false, 'facture'); break; }
   case 'model-edit': if (can('parametres')) modelEditor(b.dataset.id); break;
   case 'model-new': if (can('parametres')) modelEditor(''); break;
   case 'model-export': modelExport(b.dataset.id); break;
-  case 'model-import': { if (!can('parametres')) break; const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.onchange = () => modelImport(inp.files[0]); inp.click(); break; }
+  case 'model-import': { if (!can('parametres')) break; const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json,application/pdf,image/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (/json$/i.test(f.type) || /\.json$/i.test(f.name)) modelImport(f); else fondImport(f, 'facture'); }; inp.click(); break; }
   case 'model-del': { if (!can('parametres')) break; const id = b.dataset.id; if (!(co.facture.modeles||[]).some(m=>m.id===id)) break; confirmModal('Supprimer ce modèle', 'Les factures déjà validées ne sont pas modifiées : elles reprendront le modèle par défaut.', 'Supprimer', ()=>{ co.facture.modeles = co.facture.modeles.filter(m=>m.id!==id); if (co.facture.modele===id) co.facture.modele = 'classique'; Store.saveCompany(co); render(); }, ''); break; }
   case 'arch-view': archView(b.dataset.id); break;
   case 'arch-dl': archDownload(b.dataset.id); break;
@@ -11532,8 +11585,8 @@ async function itvPrint(x, kind='interventions'){
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(x.numero)}</title><style>body{font:13px/1.45 Arial,sans-serif;color:#111;margin:24px}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;margin:8px 0}td,th{border:1px solid #bbb;padding:5px;text-align:left}.g{display:flex;gap:20px;flex-wrap:wrap}.g div{min-width:180px}small{color:#555}</style></head><body>
     <div style="display:flex;justify-content:space-between;align-items:flex-start"><div>${logo}<div><strong>${esc(co.nom)}</strong><br>${esc(co.adresse||'')} ${esc(co.ville||'')}<br>${esc(co.tel||'')}</div></div>
     <div style="text-align:right"><h1>${isBl ? (x.sens==='fournisseur' ? 'Bon de réception' : 'Bon de livraison') : 'Bon d’intervention'}</h1><strong>${esc(x.numero)}</strong><br>${isBl ? frDate(x.dateLivraison || x.datePrevue) : frDate(String(x.finLe||x.planif?.date||x.dateDemande||'').slice(0,10))}</div></div><hr>
-    <div class="g"><div><small>${isBl && x.sens==='fournisseur' ? 'Fournisseur' : 'Client'}</small><br><strong>${esc(isBl ? x.tiers : itvClientNom(x))}</strong><br>${esc(isBl ? (x.adresse||'') : (x.site||''))}</div>
-    ${isBl ? `<div><small>Commande</small><br>${esc(x.commandeNum||'—')}</div><div><small>Livreur</small><br>${esc(itvUserName(x.livreurId))}</div>` : `<div><small>Technicien(s)</small><br>${esc(itvTechNames(x))}</div><div><small>Métier</small><br>${esc(x.metier||'')}</div><div><small>Temps passé</small><br>${itvN(itvDur(r))} h (${esc(r.debut||'')}–${esc(r.fin||'')})</div>`}</div>
+    <div class="g"><div><small>${isBl && x.sens==='fournisseur' ? 'Fournisseur' : 'Client'}</small><br><strong>${esc(isBl ? x.tiers : itvClientNom(x))}</strong><br>${esc(isBl ? (x.adresse||'') : (x.site||''))}${isBl && x.tel ? '<br>Tél. ' + esc(x.tel) : ''}</div>
+    ${isBl ? `<div><small>Commande</small><br>${esc(x.commandeNum||'—')}${x.refClient ? `<br><small>${x.sens==='fournisseur'?'Réf. fournisseur':'Votre commande'} n° ${esc(x.refClient)}</small>` : ''}</div><div><small>Livreur</small><br>${esc(itvUserName(x.livreurId))}</div>` : `<div><small>Technicien(s)</small><br>${esc(itvTechNames(x))}</div><div><small>Métier</small><br>${esc(x.metier||'')}</div><div><small>Temps passé</small><br>${itvN(itvDur(r))} h (${esc(r.debut||'')}–${esc(r.fin||'')})</div>`}</div>
     ${isBl ? `<table><thead><tr><th>Article</th><th>Commandé / prévu</th><th>Livré</th></tr></thead><tbody>${rows}</tbody></table>${x.reserves?`<p><strong>Réserves :</strong> ${esc(x.reserves)}</p>`:''}`
       : `<p><strong>Panne / besoin :</strong> ${esc(x.description||'')}</p>${r.constat?`<p><strong>Constat :</strong> ${esc(r.constat)}</p>`:''}<p><strong>Travaux effectués :</strong> ${esc(r.travaux||'')}</p>${r.reco?`<p><strong>Recommandations :</strong> ${esc(r.reco)}</p>`:''}${rows ? `<table><thead><tr><th>Pièces utilisées</th><th>Quantité</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`}
     ${photos.length ? `<h3>Photos</h3>${photos.join('')}` : ''}
@@ -11572,11 +11625,12 @@ function itvLinesRead(w){
   return [...w.querySelectorAll('.itv-lines tbody tr')].map(tr=>({ lid:tr.dataset.lid, art:tr.querySelector('.cl-art')?.value || '', nom:tr.querySelector('.cl-nom').value.trim(), qte:parseFloat(tr.querySelector('.cl-q').value)||0, pu:parseFloat(tr.querySelector('.cl-pu')?.value)||0 }))
     .filter(l=>l.nom || l.art).map(l=>({ ...l, nom:l.nom || articleById(l.art)?.nom || '' }));
 }
-function itvCmdModal(ex, sens){
+function itvCmdModal(ex, sens, pre){
   const co = company(); if (!can('itv_gerer')) return;
   const c = ex ? clone(ex) : { sens:sens||'client', date:today(), datePrevue:addDays(today(), 3), lignes:[], statut:'brouillon' };
+  if (pre){ if (!ex || !c.tiers) c.tiers = pre.tiers || c.tiers || ''; if (!c.ref) c.ref = pre.ref || ''; if (!ex && pre.date) c.date = pre.date; if (!c.adresse && pre.adresse) c.adresse = pre.adresse; if (!ex && pre.datePrevue) c.datePrevue = pre.datePrevue; if (pre.lignes && pre.lignes.length) c.lignes = pre.lignes; }
   const role = () => c.sens === 'fournisseur' ? 'fournisseur' : 'client';
-  modal(ex ? `Bon de commande ${esc(ex.numero)}` : `Nouveau bon de commande ${c.sens==='fournisseur'?'fournisseur':'client'}`, `<datalist id="dl-itv-t">${tiersOf(co, role()).map(t=>`<option value="${esc(t.nom)}">`).join('')}</datalist>
+  modal(ex ? `Bon de commande ${esc(ex.numero)}` : `Nouveau bon de commande ${c.sens==='fournisseur'?'fournisseur':'client'}`, `${pre?.info || ''}<datalist id="dl-itv-t">${tiersOf(co, role()).map(t=>`<option value="${esc(t.nom)}">`).join('')}</datalist>
     <div class="grid"><label class="f"><span>${c.sens==='fournisseur'?'Fournisseur':'Client'}</span><input id="c_t" list="dl-itv-t" value="${esc(c.tiers||'')}"></label>
       <label class="f"><span>Référence ${c.sens==='fournisseur'?'(n° chez le fournisseur)':'du client (son n° de commande)'}</span><input id="c_ref" value="${esc(c.ref||'')}"></label>
       <label class="f"><span>Date de la commande</span><input id="c_d" type="date" value="${esc(c.date)}"></label><label class="f"><span>Livraison prévue le</span><input id="c_dp" type="date" value="${esc(c.datePrevue||'')}"></label>
@@ -11589,12 +11643,15 @@ function itvCmdModal(ex, sens){
       const lignes = itvLinesRead(w); if (!lignes.length || lignes.some(l=>!(l.qte > 0))) throw new Error('Ajoutez au moins une ligne avec une quantité.');
       const o = ex ? itvGet('commandes', ex.id) : { id:uid(), companyId:co.id, sens:c.sens, statut:'brouillon', historique:[], creeLe:nowIso(), creePar:userLabel() };
       if (!o) throw new Error('Bon introuvable.');
+      if (pre?.file && !ex){ const d = await itvDocUpload(co, pre.file); d.lu = !!pre.lu; o.docs = [d]; }
+      if (pre && ex && pre.docIndex != null && o.docs?.[pre.docIndex] && pre.lu) o.docs[pre.docIndex].lu = true;
+      if (pre) itvHist(o, pre.lu ? 'Données reprises du document papier' : 'Document papier joint');
       Object.assign(o, { tiersId:t.id, tiers:t.nom, ref:val(w,'c_ref'), date:val(w,'c_d')||today(), datePrevue:val(w,'c_dp'), adresse:val(w,'c_adr') || t.adresse || '', lignes, notes:val(w,'c_n') });
       o.ht = round2(lignes.reduce((s,l)=>s + l.qte*l.pu, 0));
       if (!ex){ o.numero = await itvNumero(co, itvCfg(co).prefixeCmd || 'BC'); S.commandes.push(o); itvHist(o, 'Bon de commande créé'); } else itvHist(o, 'Bon de commande modifié');
       await itvSave('commandes', o); audit('interventions', `${ex?'Modification':'Création'} du bon de commande ${o.numero} — ${o.tiers}`, { module:'interventions', refId:o.id, piece:o.numero });
       render(); toast('Bon de commande enregistré.');
-    }}], { wide:true, onMount: w=>itvLinesMount(w, ()=>c.sens) });
+    }}], { wide:true, sticky:!!pre, onMount: w=>itvLinesMount(w, ()=>c.sens) });
 }
 function itvCmdView(c){
   const co = company(), q = itvCmdLivre(c), bls = itvOf(co, 'livraisons').filter(b=>b.commandeId === c.id);
@@ -11603,21 +11660,22 @@ function itvCmdView(c){
     <p><strong>${esc(c.tiers)}</strong>${c.ref?` — réf. ${esc(c.ref)}`:''}<br><small class="muted">Commande du ${frDate(c.date)} · livraison prévue le ${frDate(c.datePrevue)||'—'}${c.adresse?' · '+esc(c.adresse):''}</small></p>
     <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Commandé</th><th class="n">${c.sens==='fournisseur'?'Reçu':'Livré'}</th><th class="n">Reste</th><th class="n">Prix unitaire</th></tr></thead><tbody>${(c.lignes||[]).map(l=>`<tr><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td class="n">${itvN(q[l.lid]||0)}</td><td class="n">${itvN(Math.max(0, round2(l.qte-(q[l.lid]||0))))}</td><td class="n">${itvN(l.pu)}</td></tr>`).join('')}</tbody></table></div>
     ${c.notes?`<p class="muted">${esc(c.notes)}</p>`:''}
+    ${itvDocsHtml('commandes', c)}
     <h4>${c.sens==='fournisseur'?'Réceptions':'Livraisons'}</h4>${bls.length ? `<ul>${bls.map(b=>`<li><button class="linkbtn" data-act="itv-bl-open" data-id="${b.id}">${esc(b.numero)}</button> — ${itvTag(BL_STATUTS, b.statut)} ${frDate(b.dateLivraison||b.datePrevue)}</li>`).join('')}</ul>` : '<p class="muted">Aucune pour l’instant.</p>'}
-    ${can('itv_gerer') && !['livre','annule'].includes(c.statut) ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.statut==='brouillon'?st('envoye','Marquer envoyé'):''}${['brouillon','envoye'].includes(c.statut)?st('confirme','Marquer confirmé'):''}<button class="btn sm" data-act="itv-bl-new" data-id="${c.id}">${c.sens==='fournisseur'?'Enregistrer une réception':'Préparer le bon de livraison'}</button>${st('annule','Annuler la commande')}</div>` : ''}
+    ${can('itv_gerer') && !['livre','annule'].includes(c.statut) ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.statut==='brouillon'?st('envoye','Marquer envoyé'):''}${['brouillon','envoye'].includes(c.statut)?st('confirme','Marquer confirmé'):''}<button class="btn sm" data-act="itv-bl-quick" data-id="${c.id}">${c.sens==='fournisseur'?'Établir le bon de réception':'Établir le bon de livraison'}</button><button class="btn secondary sm" data-act="itv-bl-new" data-id="${c.id}">${c.sens==='fournisseur'?'Réception partielle…':'Livraison partielle…'}</button>${st('annule','Annuler la commande')}</div>` : ''}
     <h4>Historique</h4><ul class="itv-hist">${(c.historique||[]).slice().reverse().map(h=>`<li><small class="muted">${esc(frDateTime(h.ts))} · ${esc(h.user)}</small> — ${esc(h.action)}</li>`).join('')}</ul>`,
-    [{label:'Fermer'}, ...(can('itv_gerer') && ['brouillon','envoye'].includes(c.statut) ? [{label:'Modifier', kind:'secondary', run:()=>{ setTimeout(()=>itvCmdModal(c), 0); }}] : [])], { wide:true });
+    [{label:'Fermer'}, {label:'Imprimer / PDF', kind:'ghost', run:()=>{ setTimeout(()=>itvBonPreview(c, 'commandes'), 0); }}, ...(can('itv_gerer') && ['brouillon','envoye'].includes(c.statut) ? [{label:'Modifier', kind:'secondary', run:()=>{ setTimeout(()=>itvCmdModal(c), 0); }}] : [])], { wide:true });
 }
 function pgItvCommandes(){
   const co = company(), f = UI.filters.itvc || (UI.filters.itvc = { q:'', sens:'client', s:'ouverts' });
   const list = itvOf(co, 'commandes').filter(c=>c.sens === f.sens && (f.s === 'ouverts' ? !['livre','annule'].includes(c.statut) : (!f.s || c.statut === f.s)) && (!f.q || norm([c.numero, c.tiers, c.ref, (c.lignes||[]).map(l=>l.nom).join(' ')].join(' ')).includes(norm(f.q))))
     .sort((a,b)=>String(b.date).localeCompare(String(a.date)) || String(b.numero).localeCompare(String(a.numero)));
-  return pageHead('Bons de commande', 'Commandes de vos clients et commandes à vos fournisseurs, suivies jusqu’à la livraison.', can('itv_gerer') ? `<button class="btn" data-act="itv-cmd-new" data-s="${f.sens}">Nouveau bon de commande</button>` : '') + `
+  return pageHead('Bons de commande', 'Commandes de vos clients et commandes à vos fournisseurs, suivies jusqu’à la livraison.', can('itv_gerer') ? `<label class="btn secondary" style="cursor:pointer">📷 Depuis un document papier<input type="file" accept="image/*,application/pdf" data-itv-doc="cmd-new" data-s="${f.sens}" hidden></label> <button class="btn" data-act="itv-cmd-new" data-s="${f.sens}">Nouveau bon de commande</button>` : '') + `
   <section class="card"><div class="row"><div class="seg">${[['client','Clients'],['fournisseur','Fournisseurs']].map(([k,l])=>`<button data-act="itv-seg" data-f="itvc.sens" data-v="${k}" class="${f.sens===k?'on':''}">${l}</button>`).join('')}</div>
     <input data-flt="itvc.q" value="${esc(f.q)}" placeholder="N°, ${f.sens==='client'?'client':'fournisseur'}, article" style="flex:1;min-width:180px">
     <select data-flt="itvc.s" style="width:auto"><option value="ouverts" ${f.s==='ouverts'?'selected':''}>En cours</option><option value="" ${!f.s?'selected':''}>Tous</option>${Object.entries(CMD_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div></section>
   <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Date</th><th>${f.sens==='client'?'Client':'Fournisseur'}</th><th>Articles</th><th class="n">Montant HT</th><th>Livraison prévue</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${list.length ? list.map(c=>`<tr><td><strong>${esc(c.numero)}</strong></td><td>${frDate(c.date)}</td><td>${esc(c.tiers)}</td><td>${esc((c.lignes||[]).map(l=>`${itvN(l.qte)} × ${l.nom}`).join(', ').slice(0,80))}</td><td class="n">${itvN(c.ht)}</td><td>${frDate(c.datePrevue)||'—'}${c.datePrevue && c.datePrevue < today() && !['livre','annule'].includes(c.statut) ? ' <span class="tag danger">En retard</span>' : ''}</td><td>${itvTag(CMD_STATUTS, c.statut)}</td><td><button class="btn ghost sm" data-act="itv-cmd-open" data-id="${c.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon de commande.</td></tr>'}</tbody></table></div></section>`;
+  ${list.length ? list.map(c=>`<tr><td><strong>${esc(c.numero)}</strong>${(c.docs||[]).length ? ' <span title="Document papier joint">📎</span>' : ''}</td><td>${frDate(c.date)}</td><td>${esc(c.tiers)}</td><td>${esc((c.lignes||[]).map(l=>`${itvN(l.qte)} × ${l.nom}`).join(', ').slice(0,80))}</td><td class="n">${itvN(c.ht)}</td><td>${frDate(c.datePrevue)||'—'}${c.datePrevue && c.datePrevue < today() && !['livre','annule'].includes(c.statut) ? ' <span class="tag danger">En retard</span>' : ''}</td><td>${itvTag(CMD_STATUTS, c.statut)}</td><td style="white-space:nowrap">${can('itv_gerer') && !['livre','annule'].includes(c.statut) ? `<button class="btn sm" data-act="itv-bl-quick" data-id="${c.id}" title="Établit le bon avec tout ce qui reste à ${c.sens==='fournisseur'?'recevoir':'livrer'}">${c.sens==='fournisseur'?'Réception':'Bon de livraison'}</button> ` : ''}<button class="btn ghost sm" data-act="itv-cmd-open" data-id="${c.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon de commande.</td></tr>'}</tbody></table></div></section>`;
 }
 function itvBlNewModal(c){
   const co = company(); if (!can('itv_gerer')) return;
@@ -11632,7 +11690,7 @@ function itvBlNewModal(c){
     [{label:'Annuler'},{label:fr ? 'Créer le bon de réception' : 'Créer le bon de livraison', kind:'', run: async w=>{
       const lignes = [...w.querySelectorAll('tbody tr[data-lid]')].map(tr=>{ const l = rest.find(x=>x.lid===tr.dataset.lid); const v = parseFloat(tr.querySelector('input').value)||0; if (v > l.reste + 1e-9) throw new Error(`Quantité trop élevée pour ${l.nom}.`); return { lid:l.lid, art:l.art, nom:l.nom, qte:v, pu:l.pu }; }).filter(l=>l.qte > 0);
       if (!lignes.length) throw new Error('Indiquez au moins une quantité.');
-      const b = { id:uid(), companyId:co.id, kind:'bl', sens:c.sens, commandeId:c.id, commandeNum:c.numero, tiersId:c.tiersId, tiers:c.tiers, datePrevue:val(w,'b_d')||today(), livreurId:val(w,'b_l'), adresse:fr ? '' : val(w,'b_a'), tel:fr ? '' : val(w,'b_t'), lignes, statut:'prevue', photos:[], historique:[], creeLe:nowIso(), creePar:userLabel() };
+      const b = { id:uid(), companyId:co.id, kind:'bl', sens:c.sens, commandeId:c.id, commandeNum:c.numero, refClient:c.ref || '', tiersId:c.tiersId, tiers:c.tiers, datePrevue:val(w,'b_d')||today(), livreurId:val(w,'b_l'), adresse:fr ? '' : val(w,'b_a'), tel:fr ? '' : val(w,'b_t'), lignes, statut:'prevue', photos:[], historique:[], creeLe:nowIso(), creePar:userLabel() };
       b.numero = await itvNumero(co, fr ? (itvCfg(co).prefixeRec || 'BR') : (itvCfg(co).prefixeBl || 'BL'));
       itvHist(b, `${fr ? 'Bon de réception' : 'Bon de livraison'} créé${b.livreurId ? ' — ' + itvUserName(b.livreurId) : ''}`);
       S.livraisons.push(b); await itvSave('livraisons', b);
@@ -11641,20 +11699,40 @@ function itvBlNewModal(c){
       UI.itvBl = b.id; render(); setTimeout(()=>itvBlView(b), 0);
     }}], { wide:true });
 }
+async function itvBlQuick(c0){
+  const co = company(); if (!can('itv_gerer')) return;
+  const c = itvGet('commandes', c0.id); if (!c) return;
+  const fr = c.sens === 'fournisseur';
+  const open = itvOf(co, 'livraisons').find(b=>b.commandeId === c.id && ['prevue','en_route'].includes(b.statut));
+  if (open){ toast(`Le bon ${open.numero} est déjà prêt pour cette commande.`); UI.itvBl = open.id; render(); setTimeout(()=>itvBlView(open), 0); return; }
+  if (c.statut === 'annule') throw new Error('Cette commande est annulée.');
+  const q = itvCmdLivre(c), lignes = (c.lignes||[]).map(l=>({ lid:l.lid, art:l.art, nom:l.nom, qte:Math.max(0, round2(l.qte - (q[l.lid]||0))), pu:l.pu })).filter(l=>l.qte > 0);
+  if (!lignes.length) throw new Error('Tout a déjà été ' + (fr ? 'reçu' : 'livré') + ' pour cette commande.');
+  const t = tiersById(c.tiersId), me = itvMe();
+  const b = { id:uid(), companyId:co.id, kind:'bl', sens:c.sens, commandeId:c.id, commandeNum:c.numero, refClient:c.ref || '', tiersId:c.tiersId, tiers:c.tiers, datePrevue:today(),
+    livreurId:itvTechs(co).some(u=>u.id === me) ? me : '', adresse:fr ? '' : (c.adresse || t?.adresse || ''), tel:fr ? '' : (t?.tel || ''), lignes, statut:'prevue', photos:[], historique:[], creeLe:nowIso(), creePar:userLabel() };
+  b.numero = await itvNumero(co, fr ? (itvCfg(co).prefixeRec || 'BR') : (itvCfg(co).prefixeBl || 'BL'));
+  itvHist(b, `${fr ? 'Bon de réception' : 'Bon de livraison'} établi depuis la commande ${c.numero}`);
+  S.livraisons.push(b); await itvSave('livraisons', b);
+  const cc = itvGet('commandes', c.id); if (cc){ if (['brouillon','envoye'].includes(cc.statut)) cc.statut = 'confirme'; itvHist(cc, `${fr?'Réception':'Livraison'} ${b.numero} établie`); await itvSave('commandes', cc); }
+  audit('interventions', `${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} établi pour ${c.numero} — ${c.tiers}`, { module:'interventions', refId:b.id, piece:b.numero });
+  UI.itvBl = b.id; render(); setTimeout(()=>itvBlView(b), 0); toast(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${b.numero} établi.`);
+}
 function itvBlCanDo(b){ return can('itv_gerer') || (can('itv_tech') && b.livreurId === itvMe()); }
 function itvBlView(b0){
   const co = company(), b = itvGet('livraisons', b0.id); if (!b) return;
   const fr = b.sens === 'fournisseur', open = ['prevue','en_route'].includes(b.statut), ed = open && itvBlCanDo(b), cfg = itvCfg(co);
   const acts = [{label:'Fermer'}];
-  acts.push({label:'Imprimer', kind:'ghost', run:()=>{ itvPrint(b, 'livraisons'); return false; }});
+  acts.push({label:'Imprimer / PDF', kind:'ghost', run:()=>{ setTimeout(()=>itvBonPreview(b, 'livraisons'), 0); }});
   if (b.statut === 'livree' && !fr && itvFactState(b).etat === 'a_facturer' && (can('factures') || can('valider'))) acts.push({label:'Facturer', kind:'', run:()=>{ setTimeout(()=>{ try{ itvBillModal(itvGet('livraisons', b.id), 'livraisons'); }catch(e){ toast(e.message, true); } }, 0); }});
   if (ed && b.statut === 'prevue' && !fr) acts.push({label:'Je pars livrer', kind:'secondary', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'en_route'; itvHist(o, 'Départ en livraison'); await itvSave('livraisons', o); render(); setTimeout(()=>itvBlView(o), 0); }});
   if (ed) acts.push({label: fr ? 'Valider la réception' : 'Valider la livraison', kind:'', run: async w=>{ await itvBlDeliver(b, w); }});
   if (open && can('itv_gerer')) acts.push({label:'Annuler le bon', kind:'ghost', run: async ()=>{ const o = itvGet('livraisons', b.id); o.statut = 'annulee'; itvHist(o, 'Bon annulé'); await itvSave('livraisons', o); audit('interventions', `Annulation du bon ${o.numero}`, { module:'interventions', refId:o.id, piece:o.numero }); render(); }});
   modal(`${fr ? 'Bon de réception' : 'Bon de livraison'} ${esc(b.numero)}`, `<div class="row" style="gap:6px">${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)} <span class="muted">Commande ${esc(b.commandeNum||'')}</span></div>
-    <p><strong>${esc(b.tiers)}</strong>${b.adresse?`<br>${esc(b.adresse)}`:''}${b.tel?` · <a href="tel:${esc(String(b.tel).replace(/[^\d+]/g,''))}">${esc(b.tel)}</a>`:''}<br><small class="muted">Prévu le ${frDate(b.datePrevue)} · ${fr?'réception':'livreur'} : ${esc(itvUserName(b.livreurId))}</small></p>
+    <p><strong>${esc(b.tiers)}</strong>${b.adresse?`<br>${esc(b.adresse)}`:''}${b.tel?` · <a href="tel:${esc(String(b.tel).replace(/[^\d+]/g,''))}">${esc(b.tel)}</a>`:''}<br><small class="muted">Prévu le ${frDate(b.datePrevue)} · ${fr?'réception':'livreur'} : ${esc(itvUserName(b.livreurId))}${b.refDoc ? ` · bon papier n° ${esc(b.refDoc)}` : ''}</small></p>
     <div class="tablewrap"><table><thead><tr><th>Article</th><th class="n">Prévu</th><th class="n">${fr?'Reçu':'Livré'}</th></tr></thead><tbody>${(b.lignes||[]).map((l,i)=>`<tr data-i="${i}"><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td class="n">${ed ? `<input class="num bl-q" type="number" step="any" min="0" max="${l.qte}" value="${esc(l.qteLivree ?? l.qte)}">` : itvN(l.qteLivree ?? 0)}</td></tr>`).join('')}</tbody></table></div>
     ${ed ? `<label class="f"><span>Réserves / remarques (colis abîmé, manquant…)</span><textarea id="bl_res" rows="2">${esc(b.reserves||'')}</textarea></label>` : (b.reserves ? `<p><strong>Réserves :</strong> ${esc(b.reserves)}</p>` : '')}
+    ${itvDocsHtml('livraisons', b)}
     <div class="row"><h4 style="margin:8px 0">Photos (${(b.photos||[]).length}/${cfg.maxPhotos})</h4><span class="spacer"></span>${ed && (b.photos||[]).length < cfg.maxPhotos ? `<label class="btn sm" style="cursor:pointer">📷 Prendre une photo<input type="file" accept="image/*" capture="environment" data-itv-photo="livraisons" data-id="${b.id}" hidden></label>` : ''}</div>
     ${itvPhotosHtml(b.photos, 'livraisons', b.id)}
     <div class="row"><h4 style="margin:8px 0">Signature ${fr ? 'de la personne qui réceptionne' : 'du client à la livraison'}</h4><span class="spacer"></span>${ed ? `<button class="btn secondary sm" data-act="itv-bl-sign" data-id="${b.id}">${b.signature ? 'Refaire la signature' : 'Faire signer'}</button>` : ''}</div>
@@ -11697,7 +11775,7 @@ function pgItvLivraisons(){
     <select data-flt="itvl.s" style="width:auto"><option value="ouverts" ${f.s==='ouverts'?'selected':''}>À faire</option>${f.sens==='client'?`<option value="afacturer" ${f.s==='afacturer'?'selected':''}>Livrées à facturer</option>`:''}<option value="" ${!f.s?'selected':''}>Toutes</option>${Object.entries(BL_STATUTS).map(([k,[l]])=>`<option value="${k}" ${f.s===k?'selected':''}>${l}</option>`).join('')}</select></div>
     <p class="muted" style="margin:6px 0 0">Pour créer un bon, ouvrez le bon de commande correspondant (menu Bons de commande).</p></section>
   <section class="card"><div class="tablewrap"><table><thead><tr><th>N°</th><th>Prévu le</th><th>${f.sens==='client'?'Client':'Fournisseur'}</th><th>Commande</th><th>${f.sens==='client'?'Livreur':'Réception'}</th><th>Statut</th><th>Photos</th><th></th></tr></thead><tbody>
-  ${list.length ? list.map(b=>`<tr><td><strong>${esc(b.numero)}</strong></td><td>${frDate(b.datePrevue)}</td><td>${esc(b.tiers)}</td><td>${esc(b.commandeNum||'')}</td><td>${esc(itvUserName(b.livreurId))}</td><td>${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)}</td><td>${(b.photos||[]).length || ''}${b.signature?' ✍️':''}</td><td><button class="btn ghost sm" data-act="itv-bl-open" data-id="${b.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon.</td></tr>'}</tbody></table></div></section>`;
+  ${list.length ? list.map(b=>`<tr><td><strong>${esc(b.numero)}</strong></td><td>${frDate(b.datePrevue)}</td><td>${esc(b.tiers)}</td><td>${esc(b.commandeNum||'')}</td><td>${esc(itvUserName(b.livreurId))}</td><td>${itvTag(BL_STATUTS, b.statut)} ${itvFactTag(b)}</td><td>${(b.photos||[]).length || ''}${b.signature?' ✍️':''}${(b.docs||[]).length ? ' 📎' : ''}</td><td><button class="btn ghost sm" data-act="itv-bl-open" data-id="${b.id}">Ouvrir</button></td></tr>`).join('') : '<tr><td colspan="8" class="empty">Aucun bon.</td></tr>'}</tbody></table></div></section>`;
 }
 
 /* =====================================================================
@@ -11856,6 +11934,191 @@ function pgItv(){
   <section class="card"><h2>Aujourd’hui</h2>${auj.length ? `<div class="tablewrap"><table><thead><tr><th>N°</th><th>Client / site</th><th>Métier</th><th>Urgence</th><th>Statut</th><th>Prévue le</th><th>Technicien(s)</th><th></th></tr></thead><tbody>${auj.sort((a,b)=>String(a.planif.heure||'').localeCompare(String(b.planif.heure||''))).map(itvRow).join('')}</tbody></table></div>` : '<p class="muted">Aucune intervention prévue aujourd’hui.</p>'}</section>
   ${afact.length && (can('factures')||can('valider')) ? `<section class="card"><h2>Terminées, pas encore facturées</h2><ul>${afact.slice(0,12).map(x=>`<li>${x.kind==='bl' ? `<button class="linkbtn" data-act="itv-bl-open" data-id="${x.id}">${esc(x.numero)}</button>` : `<button class="linkbtn" data-act="itv-open" data-id="${x.id}">${esc(x.numero)}</button>`} — ${esc(x.kind==='bl' ? x.tiers : itvClientNom(x))}</li>`).join('')}</ul></section>` : ''}`;
 }
+/* =====================================================================
+   MODÈLES IMPORTÉS (PDF OU IMAGE), APERÇU DES MODÈLES, MODÈLES DES BONS DE COMMANDE ET DE LIVRAISON
+   Un modèle importé est un fond de page (papier à en-tête, bon vierge) : Finarea écrit le document dessus,
+   entre une marge haute et une marge basse. Aucun code n’est lu dans le fichier : seule l’image de la 1re page est gardée (chiffrée).
+   ===================================================================== */
+const MODEL_KINDS = { facture:'factures', bc:'bons de commande', bl:'bons de livraison' };
+async function modelLoad(sp){
+  if (!sp || sp.base !== 'fond' || sp._img || !sp.j) return sp;
+  try{ const b = await jblobBytes(sp.j); return { ...sp, _img:'data:image/jpeg;base64,' + Vault.b64(b) }; }
+  catch(e){ toast('Image du modèle introuvable : le document est créé sans son fond.', true); return { ...sp }; }
+}
+async function pdfPageImg(blob){
+  try{ const r = await readPdf(new File([blob], 'apercu.pdf', { type:'application/pdf' })); return r && r.preview ? URL.createObjectURL(r.preview) : null; }catch(e){ return null; }
+}
+function prevHtml(src, blob){
+  if (src) return `<img class="mdl-prev" src="${esc(src)}" alt="Aperçu du document">`;
+  return blob ? `<iframe class="mdl-prev" src="${esc(URL.createObjectURL(blob))}" title="Aperçu" style="height:70vh"></iframe>` : '<p class="muted">Aperçu indisponible.</p>';
+}
+function modelSampleRec(co, sp){
+  const lignes = [{ d:'Prestation ou article (exemple)', q:2, pu:50000, m:100000 }, { d:'Deuxième ligne d’exemple', q:1, pu:25000, m:25000 }];
+  const ht = 125000, tx = co.assujetti ? (+co.tva || 18) : 0, tva = round2(ht*tx/100);
+  return { id:'apercu', companyId:co.id, type:'vente', emise:true, tiers:'CLIENT EXEMPLE SARL', tiersId:null, lignes, ht, tva, tauxTva:tx, ttc:round2(ht+tva), date:today(), echeance:addDays(today(), +co.delai || 30), numero:'', modele:sp.id, _preview:true };
+}
+function bonSample(kind){
+  const d = today();
+  return kind === 'bl'
+    ? { id:'apercu', numero:'BL-EXEMPLE', sens:'client', tiers:'CLIENT EXEMPLE SARL', datePrevue:d, commandeNum:'BC-EXEMPLE', refClient:'889', adresse:'Adresse de livraison du client', lignes:[{ nom:'Article d’exemple', qte:3, qteLivree:3 }, { nom:'Deuxième article', qte:12, qteLivree:10 }], _preview:true }
+    : { id:'apercu', numero:'BC-EXEMPLE', sens:'client', tiers:'CLIENT EXEMPLE SARL', date:d, datePrevue:addDays(d, 2), ref:'889', adresse:'Adresse de livraison du client', lignes:[{ nom:'Article d’exemple', qte:2, pu:95000 }, { nom:'Main d’œuvre de pose', qte:1, pu:40000 }], ht:230000, _preview:true };
+}
+async function modelSampleBlob(co, sp, kind){
+  if (kind === 'facture'){
+    const rec = modelSampleRec(co, sp);
+    if (sp.base === 'classique'){ const d = await facturePdf(rec, false); return d ? d.output('blob') : null; }
+    const doc = await newPdf('a4'); drawModel(doc, rec, co, await modelLoad(sp), TYPES.vente, {}); return doc.output('blob');
+  }
+  const doc = await itvBonDoc(bonSample(kind), kind === 'bl' ? 'livraisons' : 'commandes', await modelLoad(sp)); return doc.output('blob');
+}
+const modelCur = (co, kind) => kind === 'facture' ? modelSpec(co, null).id : (itvCfg(co)[kind === 'bc' ? 'modeleBc' : 'modeleBl'] || 'classique');
+function modelSetDefault(co, kind, sp){
+  if (kind === 'facture') co.facture.modele = sp.id; else { co.interventions = co.interventions || {}; co.interventions[kind === 'bc' ? 'modeleBc' : 'modeleBl'] = sp.id; }
+  Store.saveCompany(co); audit('parametres', `Modèle des ${MODEL_KINDS[kind]} : ${sp.nom}`, { module:'parametres' });
+}
+async function modelPreviewPick(kind, id){
+  const co = company(), sp = modelsOf(co).find(m=>m.id===id); if (!sp) return;
+  let blob = null, src = null;
+  const wait = modal(`Aperçu — ${esc(sp.nom)}`, '<p class="muted">Préparation de l’aperçu…</p>', [{ label:'Fermer' }], { wide:true });
+  try{ blob = await modelSampleBlob(co, sp, kind); src = blob ? await pdfPageImg(blob) : null; }catch(e){ toast('Aperçu impossible : ' + e.message, true); }
+  if (!wait.isConnected) return;              // fenêtre fermée entre-temps
+  const cur = modelCur(co, kind), ad = can('parametres');
+  modal(`Aperçu — ${esc(sp.nom)}`, `<p class="muted" style="margin-top:0">Exemple avec des données fictives et les informations de votre entreprise (${esc(MODEL_KINDS[kind])}).</p>${prevHtml(src, blob)}`,
+    [{ label:'Fermer' },
+     ...(sp.fond && ad ? [{ label:'Régler ce modèle', kind:'ghost', run:()=>{ setTimeout(()=>fondEditor(sp, false, kind), 0); } }] : []),
+     ...(ad ? [{ label: cur === id ? 'Modèle déjà choisi' : 'Choisir ce modèle', kind:'', run:()=>{ if (cur !== id){ modelSetDefault(co, kind, sp); toast(`Modèle « ${sp.nom} » choisi pour les ${MODEL_KINDS[kind]}.`); } render(); } }] : [])], { wide:true });
+}
+/* ---- import d’un modèle PDF ou image ---- */
+function fondPrep(blob){
+  return new Promise((ok, ko)=>{
+    const url = URL.createObjectURL(blob), im = new Image(); let done = false;
+    const end = (f, v) => { if (done) return; done = true; URL.revokeObjectURL(url); f(v); };
+    const to = setTimeout(()=>end(ko, new Error('Image illisible.')), 15000);
+    im.onerror = () => { clearTimeout(to); end(ko, new Error('Image illisible.')); };
+    im.onload = () => { clearTimeout(to);
+      try{ const w0 = im.naturalWidth, h0 = im.naturalHeight; if (!w0 || !h0) throw new Error('Image vide.');
+        const cv = (mw, q, cb) => { const r = Math.min(1, mw / w0), c = document.createElement('canvas'); c.width = Math.round(w0*r); c.height = Math.round(h0*r); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return cb(c, q); };
+        const thumb = cv(180, .7, (c, q)=>c.toDataURL('image/jpeg', q));
+        cv(1400, .85, (c, q)=>c.toBlob(b=>b ? end(ok, { blob:b, thumb, w:w0, h:h0 }) : end(ko, new Error('Conversion impossible.')), 'image/jpeg', q));
+      }catch(e){ end(ko, e); } };
+    im.src = url;
+  });
+}
+async function fondImport(file, kind){
+  const co = company(); if (!file || !can('parametres')) return;
+  const isPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name || ''), isImg = /^image\//i.test(file.type || '');
+  if (!isPdf && !isImg){ toast('Choisissez un PDF ou une image (photo, scan) de votre modèle.', true); return; }
+  if (file.size > 15*1024*1024){ toast('Fichier trop lourd pour un modèle (15 Mo maximum).', true); return; }
+  modal('Import du modèle', '<p class="muted">Préparation de votre modèle…</p>', [], { sticky:true });
+  try{
+    let img = file;
+    if (isPdf){ const r = await readPdf(file); if (!r || !r.preview) throw new Error('Ce PDF ne peut pas être affiché.'); img = r.preview; }
+    const p = await fondPrep(img);
+    const bytes = new Uint8Array(await p.blob.arrayBuffer());
+    const j = await uploadJustif(new File([p.blob], 'modele.jpg', { type:'image/jpeg' }), co.id);
+    if (!j) throw new Error('Envoi du modèle impossible. Vérifiez la connexion puis réessayez.');
+    JBLOB.set(j.id, bytes);
+    const m = { id:'f_' + uid(), nom:String(file.name || 'Mon modèle').replace(/\.[^.]+$/, '').replace(/[<>]/g, '').slice(0, 40) || 'Mon modèle', j, thumb:p.thumb, w:p.w, h:p.h,
+      haut:45, bas:25, couleur:'', police:'helvetica', tableau:'lignes', totaux:'cadre', taille:9, pour:[kind] };
+    $('.modal-back')?.remove(); fondEditor(m, true, kind);
+  }catch(e){ $('.modal-back')?.remove(); toast('Import impossible : ' + (e.message || e), true); }
+}
+function fondEditor(m0, isNew, kind){
+  const co = company(); if (!can('parametres')) return;
+  const m = { ...m0 }, pour = m.pour || ['facture','bc','bl'];
+  const sel = (id, list, v) => `<select id="${id}">${list.map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${l}</option>`).join('')}</select>`;
+  const read = w => ({ ...m, nom:(val(w,'fe_nom') || 'Mon modèle').replace(/[<>]/g,'').slice(0, 40), haut:Math.min(150, Math.max(8, +val(w,'fe_h') || 40)), bas:Math.min(120, Math.max(6, +val(w,'fe_b') || 20)),
+    tableau:val(w,'fe_t') || 'lignes', couleur:/^#[0-9a-f]{6}$/i.test(val(w,'fe_c')) ? val(w,'fe_c').toLowerCase() : '', police:val(w,'fe_p') || 'helvetica',
+    pour:[...w.querySelectorAll('[data-fe-pour]:checked')].map(x=>x.dataset.fePour) });
+  const show = async w => { const el = w.querySelector('#fePrev'); if (!el) return; el.innerHTML = '<p class="muted">Préparation de l’aperçu…</p>';
+    try{ const sp = read(w), blob = await modelSampleBlob(co, { ...sp, base:'fond', fond:true }, kind); const src = await pdfPageImg(blob); if (el.isConnected) el.innerHTML = prevHtml(src, blob); }catch(e){ el.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; } };
+  const w = modal(isNew ? 'Votre modèle importé' : `Régler le modèle « ${esc(m.nom)} »`, `<p class="muted" style="margin-top:0">Votre document est posé sur toute la page A4. Réglez l’espace à laisser libre en haut (votre en-tête) et en bas (votre pied de page) : Finarea écrit le document entre les deux.</p>
+    <div class="grid"><label class="f"><span>Nom du modèle</span><input id="fe_nom" value="${esc(m.nom)}"></label>
+    <label class="f"><span>Espace libre en haut (mm)</span><input id="fe_h" class="num" type="number" min="8" max="150" value="${esc(m.haut)}"></label>
+    <label class="f"><span>Espace libre en bas (mm)</span><input id="fe_b" class="num" type="number" min="6" max="120" value="${esc(m.bas)}"></label>
+    <label class="f"><span>Tableau</span>${sel('fe_t', [['lignes','Filets fins'],['plein','Bandeau coloré'],['zebra','Lignes alternées'],['sombre','Bandeau sombre']], m.tableau)}</label>
+    <label class="f"><span>Couleur</span><input id="fe_c" type="color" value="${esc(m.couleur || themeOf(co).principale)}"></label>
+    <label class="f"><span>Police</span>${sel('fe_p', [['helvetica','Helvetica'],['times','Times'],['courier','Courier']], m.police)}</label></div>
+    <p style="margin:8px 0 4px"><strong>Utiliser pour :</strong></p><div class="row" style="gap:14px;flex-wrap:wrap">${Object.entries(MODEL_KINDS).map(([k,l])=>`<label><input type="checkbox" data-fe-pour="${k}" ${pour.includes(k)?'checked':''}> Les ${l}</label>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><button type="button" class="btn secondary sm" id="feShow">Mettre à jour l’aperçu</button></div><div id="fePrev" style="margin-top:8px"></div>`,
+    [{ label:'Annuler' },
+     ...(!isNew ? [{ label:'Supprimer ce modèle', kind:'ghost', run:()=>{ setTimeout(()=>confirmModal('Supprimer ce modèle', 'Les documents déjà établis gardent leurs données ; ils seront présentés avec le modèle Classique.', 'Supprimer', ()=>{ fondDelete(co, m.id); }), 0); } }] : []),
+     { label: isNew ? 'Enregistrer et choisir ce modèle' : 'Enregistrer', kind:'', run: w2=>{ const sp = read(w2); if (!sp.pour.length) throw new Error('Cochez au moins un type de document.');
+        const L = co.modelesFond = co.modelesFond || [], ix = L.findIndex(x=>x.id===sp.id); if (ix > -1) L[ix] = sp; else L.push(sp);
+        if (isNew && sp.pour.includes(kind)) modelSetDefault(co, kind, sp); else Store.saveCompany(co);
+        audit('parametres', `Modèle importé ${isNew ? 'ajouté' : 'modifié'} : ${sp.nom}`, { module:'parametres' }); render();
+        toast(isNew ? `Modèle « ${sp.nom} » ajouté${sp.pour.includes(kind) ? ' et choisi pour les ' + MODEL_KINDS[kind] : ''}.` : 'Modèle enregistré.'); } }], { wide:true, sticky:true });
+  w.querySelector('#feShow').addEventListener('click', ()=>show(w));
+  show(w);
+}
+function fondDelete(co, id){
+  co.modelesFond = (co.modelesFond || []).filter(x=>x.id !== id);
+  if (co.facture.modele === id) co.facture.modele = 'classique';
+  if (co.interventions){ if (co.interventions.modeleBc === id) co.interventions.modeleBc = 'classique'; if (co.interventions.modeleBl === id) co.interventions.modeleBl = 'classique'; }
+  Store.saveCompany(co); audit('parametres', 'Modèle importé supprimé', { module:'parametres' }); render();
+}
+/* ---- bons de commande et de livraison mis en page avec le modèle choisi ---- */
+async function itvBonRec(x, kind, co){
+  const isBl = kind === 'livraisons', fr = x.sens === 'fournisseur', t = tiersById(x.tiersId) || {};
+  const destLines = [t.adresse || (!isBl ? '' : ''), (t.tel || x.tel) ? `Tél. ${t.tel || x.tel}` : '', [t.ncc ? `NCC ${t.ncc}` : '', t.rccm ? `RCCM ${t.rccm}` : ''].filter(Boolean).join('  ')];
+  const base = { _bon:true, _preview:!!x._preview, numero:x.numero, tiers:x.tiers || t.nom || '', _dest: fr ? 'FOURNISSEUR' : 'CLIENT', _destLines:destLines };
+  if (!isBl){
+    const lignes = (x.lignes || []).map(l=>({ d:l.nom, q:+l.qte || 0, pu:+l.pu || 0, m:round2((+l.qte || 0) * (+l.pu || 0)) }));
+    return { ...base, _titre:'BON DE COMMANDE', _meta:[`N° ${x.numero}`, `Date : ${frDate(x.date)}`, x.datePrevue ? `Livraison prévue : ${frDate(x.datePrevue)}` : ''].filter(Boolean),
+      _infos:[[fr ? 'Réf. du fournisseur' : 'Commande du client n°', x.ref], ['Livraison à', x.adresse]], lignes,
+      _cols:[{ h:'Désignation' }, { h:'Qté', x:130, k:'q' }, { h:'P.U. HT', x:160, k:'pu' }, { h:'Montant HT', x:194, k:'m' }],
+      _totaux:[['Total HT', x.ht ?? round2(lignes.reduce((s, l)=>s + l.m, 0))]], _blocs:[x.notes],
+      _signs:[{ titre:`Pour ${co.nom}` }, { titre: fr ? 'Le fournisseur (cachet et signature)' : 'Le client (bon pour accord)' }] };
+  }
+  let img = '', sig = x.signature;
+  if (sig && sig.j){ try{ const b = await jblobBytes(sig.j); img = `data:${/png/i.test(sig.j.type || '') ? 'image/png' : 'image/jpeg'};base64,` + Vault.b64(b); }catch(e){} }
+  const signed = sig ? { img, nom:`${sig.nom || ''} — ${frDateTime(sig.ts)}` } : {};
+  const livreur = itvUserName(x.livreurId);
+  return { ...base, _titre: fr ? 'BON DE RÉCEPTION' : 'BON DE LIVRAISON', _meta:[`N° ${x.numero}`, `Date : ${frDate(String(x.dateLivraison || x.datePrevue || '').slice(0, 10))}`].filter(Boolean),
+    _infos:[['Commande', x.commandeNum], [fr ? 'Réf. du fournisseur' : 'Votre commande n°', x.refClient], [fr ? '' : 'Adresse de livraison', fr ? '' : x.adresse], [fr ? 'Bon du fournisseur n°' : 'Bon papier n°', x.refDoc], [fr ? 'Réceptionné par' : 'Livreur', livreur !== '—' ? livreur : '']],
+    lignes:(x.lignes || []).map(l=>({ d:l.nom, q:+l.qte || 0, ql:l.qteLivree ?? '' })),
+    _cols:[{ h:'Désignation' }, { h: fr ? 'Commandé' : 'Prévu', x:160, k:'q' }, { h: fr ? 'Reçu' : 'Livré', x:194, k:'ql' }],
+    _totaux:null, _blocs:[x.reserves ? 'Réserves : ' + x.reserves : ''],
+    _signs: fr ? [{ titre:`Reçu pour ${co.nom}`, ...signed }, { titre:'Le fournisseur' }] : [{ titre:`Livré par ${co.nom}`, nom: livreur !== '—' ? livreur : '' }, { titre:'Reçu par le client', ...signed }] };
+}
+async function itvBonDoc(x, kind, sp){
+  const co = company(), rec = await itvBonRec(x, kind, co), doc = await newPdf('a4');
+  drawModel(doc, rec, co, sp, { sens: x.sens === 'fournisseur' ? 'A' : 'V', inv:false }, tiersById(x.tiersId) || {});
+  if (kind === 'livraisons' && (x.photos || []).length){
+    doc.addPage(); let y = 18, col = 0; doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(20); doc.text(pdfTxt(`Photos — ${x.numero}`), 14, 12);
+    for (const p of x.photos){
+      try{ const b = await jblobBytes(p.j), src = `data:${/png/i.test(p.j.type || '') ? 'image/png' : 'image/jpeg'};base64,` + Vault.b64(b), pr = doc.getImageProperties(src), r = Math.min(88/pr.width, 66/pr.height), w = pr.width*r, h = pr.height*r;
+        if (y + h + 8 > 287){ doc.addPage(); y = 14; col = 0; }
+        const px = 14 + col*94; doc.addImage(src, pr.fileType || 'JPEG', px, y, w, h); doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(60); doc.text(pdfTxt(`${p.legende || ''} ${frDateTime(p.ts)}`.trim()).slice(0, 70), px, y + h + 4);
+        if (col === 1){ col = 0; y += 74; } else col = 1;
+      }catch(e){}
+    }
+  }
+  return doc;
+}
+async function itvBonPreview(x0, kind, modelId){
+  const co = company(), x = itvGet(kind, x0.id) || x0, cfg = itvCfg(co), isBl = kind === 'livraisons', k = isBl ? 'bl' : 'bc';
+  const all = modelsOf(co), list = modelsOf(co, k), id = modelId || (isBl ? cfg.modeleBl : cfg.modeleBc) || 'classique', sp = all.find(m=>m.id===id) || all[0];
+  let blob, src;
+  try{ const doc = await itvBonDoc(x, kind, await modelLoad(sp)); blob = doc.output('blob'); src = await pdfPageImg(blob); }
+  catch(e){ toast('Création du PDF impossible : ' + (e.message || e), true); return; }
+  const back = () => setTimeout(()=>{ const o = itvGet(kind, x.id); if (o) (isBl ? itvBlView(o) : itvCmdView(o)); }, 0);
+  const opts = [...list, ...(list.some(m=>m.id===sp.id) ? [] : [sp])];
+  modal(`${isBl ? (x.sens === 'fournisseur' ? 'Bon de réception' : 'Bon de livraison') : 'Bon de commande'} ${esc(x.numero)}`, `<div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap"><label class="f" style="margin:0"><span>Modèle</span><select id="bp_m">${opts.map(m=>`<option value="${esc(m.id)}" ${m.id===sp.id?'selected':''}>${esc(m.nom)}</option>`).join('')}</select></label><small class="muted">Modèle par défaut : Paramètres › Interventions.</small></div><div style="margin-top:10px">${prevHtml(src, blob)}</div>`,
+    [{ label:'Retour au bon', run:()=>{ back(); } },
+     { label:'Télécharger le PDF', kind:'ghost', run: async ()=>{ await saveFile(`${x.numero || 'bon'}.pdf`, blob, 'application/pdf'); return false; } },
+     { label:'Imprimer', kind:'', run:()=>{ archPrintBlob({ blob, type:'application/pdf' }); return false; } }],
+    { wide:true, onMount: w=>{ w.querySelector('#bp_m')?.addEventListener('change', e=>{ itvBonPreview(x, kind, e.target.value); }); } });
+}
+function psBonModeles(){
+  const co = company(), ad = can('parametres');
+  const g = (k, label) => `<h3 style="margin:14px 0 4px">${label}</h3>${modelGallery(co, modelCur(co, k), 'bon-model', k)}`;
+  return `<section class="card">${secHead('Modèles des bons de commande et de livraison', 'Touchez un modèle pour voir son aperçu, puis choisissez-le. Le modèle ne change que la présentation du bon imprimé ou enregistré en PDF.')}
+    ${g('bc', 'Bons de commande')}${g('bl', 'Bons de livraison et de réception')}
+    ${ad ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn secondary sm" data-act="bon-model-import" data-k="bc">Importer votre bon de commande (PDF ou image)</button><button class="btn secondary sm" data-act="bon-model-import" data-k="bl">Importer votre bon de livraison (PDF ou image)</button></div>` : ''}
+    <p class="muted" style="font-size:.85em;margin-bottom:0">Un modèle importé est votre papier à en-tête ou votre bon vierge : Finarea écrit le bon dessus, entre les marges que vous réglez. Les styles créés pour les factures (Paramètres › Factures et numérotation) sont aussi proposés ici.</p></section>`;
+}
+
 function psItv(){
   const co = company(), ad = can('parametres'), c = itvCfg(co), dis = ad ? '' : 'disabled';
   const n = (k, l, step='any') => `<label class="f"><span>${l}</span><input class="num" type="number" min="0" step="${step}" data-bind="co.interventions.${k}" value="${esc(c[k])}" ${dis}></label>`;
@@ -11865,9 +12128,317 @@ function psItv(){
     ${t('compteMo','Compte de produits : main-d’œuvre et déplacement')}${t('comptePieces','Compte de produits : pièces et marchandises')}
     ${t('prefixe','Préfixe des interventions')}${t('prefixeCmd','Préfixe des bons de commande')}${t('prefixeBl','Préfixe des bons de livraison')}${t('prefixeRec','Préfixe des bons de réception')}</div>
     <label class="f"><span>Métiers de vos techniciens (séparés par des virgules)</span><input data-bind="co.interventions.metiers" data-list="1" value="${esc((c.metiers||[]).join(', '))}" ${dis}></label>
-    <p class="muted">Pour qu’un salarié voie ses interventions sur son téléphone, donnez-lui le profil « Technicien d’intervention » dans Utilisateurs / accès. Les pièces sortent du stock si le module Stock est activé.</p></section>`;
+    <p class="muted">Pour qu’un salarié voie ses interventions sur son téléphone, donnez-lui le profil « Technicien d’intervention » dans Utilisateurs / accès. Les pièces sortent du stock si le module Stock est activé.</p></section>` + psBonModeles();
 }
 
+/* =====================================================================
+   DOCUMENTS PAPIER DES BONS (photo ou PDF) : pièce jointe chiffrée + lecture des données
+   ===================================================================== */
+const ITV_DOC_MAX = 10;
+const ITV_OCR_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const ITV_DOCFILE = new Map();          // fichier d’origine choisi sur cet appareil (lecture sans retéléchargement)
+/* ---- lecture du texte : PDF numérique (texte), sinon reconnaissance de caractères sur l’image ---- */
+const itvFold = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const ITV_KINDS = [
+  [/\b[qo]t[e]?s?\.?\s*(?:command\w*|cd[e]e?s?|cmd)|\bcommand[e]e?s?\b/g, 'qc'],
+  [/\b[qo]t[e]?s?\.?\s*(?:livr\w*|re[cç]u\w*)|\blivr[e]e?s?\b|\bre[cç]ue?s?\b/g, 'ql'],
+  [/\bquantit[e]s?\b|\b[qo]t[e]s?\b\.?|\bqte\b|\bnbre?\b/g, 'q'],
+  [/\bp\.?\s*u\b\.?(?:\s*h\.?\s*t\.?)?|\bprix(?:\s+unit\w*)?(?:\s+h\.?\s*t\.?)?|\bunitaire\b/g, 'pu'],
+  [/\bmontant\w*(?:\s+h\.?\s*t\.?)?|\btotal\w*(?:\s+h\.?\s*t\.?)?|\bvaleur\b/g, 'm'],
+  [/\br[e]f\w*\.?|\bcode\b/g, 'ref'],
+  [/\bd[e]signation\w*|\blibell[e]\w*|\bdescription\w*|\barticles?\b|\bproduits?\b/g, 'd'],
+];
+function itvHeadKinds(line){
+  const f = itvFold(line), hits = [];
+  ITV_KINDS.forEach(([re, k])=>{ re.lastIndex = 0; let m; while ((m = re.exec(f))) hits.push({ i:m.index, e:m.index + m[0].length, k }); });
+  hits.sort((a,b)=>a.i - b.i || (b.e - b.i) - (a.e - a.i));
+  const out = []; let end = -1;
+  hits.forEach(h=>{ if (h.i < end) return; end = h.e; if (out[out.length-1] !== h.k) out.push(h.k); });
+  return out;
+}
+const ITV_NUMK = ['q','qc','ql','pu','m'];
+function itvCellNum(c){ const s = String(c).replace(/\s*(?:f\s*cfa|fcfa|cfa|xof|frs?|f)\.?\s*$/i, '').trim(); return /^\d[\d\s.,]*$/.test(s) && !/[.,]{2}/.test(s) ? s : null; }
+/* découpe une suite de groupes de chiffres (« 3 85 000 255 000 ») en n nombres ; un nombre = un groupe + des groupes de 3 chiffres */
+function itvSplitNums(groups, n){
+  const out = [], G = groups.length;
+  const rec = (i, acc) => {
+    if (out.length > 300) return;
+    if (acc.length === n){ if (i === G) out.push(acc.slice()); return; }
+    for (let j = i + 1; j <= G; j++){
+      const part = groups.slice(i, j);
+      if (part.length === 1){ if (!/^(?:0|[1-9]\d*)(?:[.,]\d+)?$|^0[.,]\d+$|^[1-9]\d{0,2}(?:[.,]\d{3})+(?:,\d+)?$/.test(part[0])) continue; }
+      else if (!/^[1-9]\d{0,2}$/.test(part[0]) || part.slice(1, -1).some(g=>!/^\d{3}$/.test(g)) || !/^\d{3}(?:[.,]\d{1,2})?$/.test(part[part.length-1])) break;
+      acc.push(parseAmount(part.join(part.length > 1 ? '' : ''))); rec(j, acc); acc.pop();
+    }
+  };
+  rec(0, []); return out;
+}
+function itvLastNum(line){
+  const toks = String(line).trim().split(/\s+/), g = [];
+  for (let i = toks.length - 1; i >= 0; i--){ const t = toks[i].replace(/(?:f\s*cfa|fcfa|cfa|xof|f)$/i, ''); if (/^\d[\d.,]*$/.test(t)) g.unshift(t); else if (!t) continue; else break; }
+  if (!g.length) return 0;
+  let k = g.length - 1;
+  while (k > 0 && /^\d{3}(?:[.,]\d{1,2})?$/.test(g[k]) && /^[1-9]\d{0,2}$/.test(g[k-1]) && (k === g.length - 1 || /^\d{3}$/.test(g[k]))) k--;
+  return parseAmount(g.slice(k).join(''));
+}
+function itvDocParse(text, co, sens){
+  const lines = String(text||'').replace(/\r/g, '').split('\n').map(l=>l.replace(/[|¦]/g, '  ').replace(/\s+$/, '')).filter(l=>l.trim() && !/^\s*\[BLOC/.test(l));
+  const F = itvFold(lines.join('\n'));
+  const r = { titre:'', numero:'', date:'', refCmd:'', adresse:'', dateLiv:'', tiers:[], lignes:[], ht:0, tva:0, ttc:0, kinds:[], remarques:[] };
+  r.titre = /bon\s+de\s+livraison|bordereau\s+de\s+livraison/.test(F) ? 'bl' : /bon\s+de\s+r[e]ception/.test(F) ? 'br' : /bon\s+de\s+commande|bon\s+de\s+cde/.test(F) ? 'bc'
+    : /pro\s*-?\s*forma/.test(F) ? 'proforma' : /\bdevis\b/.test(F) ? 'devis' : /\bfacture\b/.test(F) ? 'facture' : /\bbl\s*n/.test(F) ? 'bl' : '';
+  // — numéro du document, référence de la commande, date —
+  const ID = '([A-Z0-9][A-Z0-9\\-\\/\\.]{0,24}(?: \\d[A-Z0-9\\-\\/]*)?)';
+  for (const l of lines){
+    const f = itvFold(l);
+    if (!r.refCmd){ const m = l.match(new RegExp('(?:votre|v\\/|notre|n\\/|r[ée]f\\.?)\\s*(?:bon\\s+de\\s+)?(?:commande|cde|bc)\\s*(?:n\\s*[°ºo]\\.?)?\\s*(?:du\\s+[\\d\\/.\\-]+\\s*)?[:\\-]?\\s*' + ID, 'i')); if (m && /\d/.test(m[1])) r.refCmd = m[1].replace(/\.$/, ''); }
+    for (const cl of (r.numero ? [] : l.trim().split(/\s{2,}/))){
+      if (r.numero || /votre|v\/|notre|n\/|ncc|rccm|t[eé]l|compte|contribuable/i.test(cl)) continue;
+      const m = cl.match(new RegExp('(?:bon\\s+de\\s+(?:commande|livraison|r[ée]ception)|\\bb[clr]\\b|proforma|pro-forma|devis|facture|commande|livraison)\\s*(?:n\\s*[°ºo]\\.?|no\\.?|num[ée]ro)?\\s*[:\\-]?\\s*' + ID, 'i'))
+        || cl.match(new RegExp('\\bn\\s*[°º]\\s*\\.?\\s*[:\\-]?\\s*' + ID, 'i'));
+      if (m && /\d/.test(m[1]) && !/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$/.test(m[1])) r.numero = m[1].replace(/\.$/, '');
+    }
+    if (!r.date && /date/.test(f) && !/livr/.test(f)){ const m = l.match(/(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/); if (m) r.date = isoDate(m[1]); }
+  }
+  lines.forEach(l=>l.trim().split(/\s{2,}/).forEach(c=>{
+    let m = c.match(/^(?:adresse\s+de\s+livraison|lieu\s+de\s+livraison|livrer\s+[àa]|[àa]\s+livrer\s+[àa]|livraison\s+[àa]|site\s+de\s+livraison)\s*:?\s*(.+)$/i);
+    if (m && !r.adresse && m[1].replace(/[^A-Za-zÀ-ÿ]/g, '').length >= 3) r.adresse = m[1].trim().replace(/[.,;\s]+$/, '');
+    m = c.match(/(?:date\s+de\s+livraison|livraison\s+(?:pr[ée]vue|souhait[ée]e)|[àa]\s+livrer\s+le|livrer\s+le)\s*(?:le\s*)?:?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/i);
+    if (m && !r.dateLiv) r.dateLiv = isoDate(m[1]); }));
+  if (!r.date){ const m = lines.join('\n').match(/\b(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4})\b/); if (m) r.date = isoDate(m[1]); }
+  if (r.refCmd && r.refCmd === r.numero && r.titre === 'bl') r.numero = '';
+  // — tiers : en-tête du document et champs « Client : », « Fournisseur : »… (sauf votre propre entreprise) —
+  const ours = n => { const a = norm(n); return !a || [co?.nom, co?.sigle, co?.alias].filter(Boolean).some(x=>{ const b = norm(x); return b && (a === b || (b.length >= 4 && a.includes(b)) || (a.length >= 4 && b.includes(a))); }); };
+  const cands = [];
+  const titleRe = /^(?:bon|bordereau|facture|proforma|pro-forma|devis|date|n\s*[°º]|tel|t[eé]l|fax|ncc|rccm|email|e-mail|adresse|bp|b\.p|zone|quartier|rue|page|client|fournisseur|livr|commande|r[eé]f)/i;
+  for (const l of lines.slice(0, 8)){ const c = l.trim().split(/\s{2,}/)[0].trim(); if (c.replace(/[^A-Za-zÀ-ÿ]/g, '').length >= 3 && !titleRe.test(c) && !/\d{2}[\/.\-]\d{2}/.test(c)){ cands.push(c); break; } }
+  lines.forEach(l=>l.trim().split(/\s{2,}/).forEach(c=>{ const m = c.match(/^(?:client|fournisseur|doit|destinataire|exp[ée]diteur|soci[ée]t[ée]|raison\s+sociale|adress[ée]e?\s+[àa]|factur[ée]e?\s+[àa]|vendeur)\s*:\s*(.+)$/i); if (m && m[1].replace(/[^A-Za-zÀ-ÿ]/g, '').length >= 3) cands.push(m[1].trim()); }));
+  r.tiers = [...new Set(cands.map(s=>s.replace(/[.,;:\s]+$/, '')))].filter(n=>!ours(n));
+  // — tableau des articles —
+  const endRe = /^(?:sous[\s-]?total|total|montant\s+(?:total|h\.?\s*t|t\.?\s*t\.?\s*c|net)|net\s+a\s+payer|t\.?v\.?a\b|arret|signature|cachet|observ|remarque|condition|mode\s+de\s+r|re[cç]u\s+par|livr[e]\s+par|visa)/;
+  let hi = -1, kinds = [];
+  for (let i = 0; i < lines.length; i++){ const k = itvHeadKinds(lines[i]); const nk = k.filter(x=>ITV_NUMK.includes(x)); if ((k.includes('d') && nk.length) || nk.length >= 2){ hi = i; kinds = k; break; } }
+  r.kinds = kinds;
+  const nkinds = kinds.filter(x=>ITV_NUMK.includes(x));
+  const rows = hi > -1 ? lines.slice(hi + 1) : lines;
+  for (const raw of rows){
+    const f = itvFold(raw.trim());
+    if (hi > -1 && (endRe.test(f) || /total\s*h\.?\s*t|total\s*t\.?\s*t\.?\s*c|net\s+a\s+payer/.test(f))) break;
+    if (hi > -1 && itvHeadKinds(raw).filter(x=>ITV_NUMK.includes(x)).length >= 2 && /[a-z]{4}/.test(f) && !/\d/.test(f)) continue;   // en-tête répété
+    const cells = raw.trim().split(/\s{2,}/).map(s=>s.trim()).filter(Boolean);
+    let numCells = []; while (cells.length && itvCellNum(cells[cells.length-1]) !== null){ numCells.unshift(itvCellNum(cells.pop())); }
+    let txt = cells.join(' ');
+    if (!numCells.length || (numCells.length < Math.max(1, nkinds.length) && cells.length)){
+      // colonnes collées : on prend la fin de la ligne faite de chiffres
+      const toks = txt.split(/\s+/), tail = [];
+      while (toks.length > 1 && /^\d[\d.,]*$/.test(toks[toks.length-1]) && !/[.,]{2}/.test(toks[toks.length-1])) tail.unshift(toks.pop());
+      if (tail.length){ numCells = [tail.join(' '), ...numCells]; txt = toks.join(' '); }
+    }
+    if (!numCells.length || txt.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 2) continue;
+    const groups = numCells.join(' ').split(/\s+/);
+    let want = nkinds.length ? nkinds : ['q','pu','m'], vals = null, ok = null;
+    const pick = (cs, w) => { let best = null, bs = -1; cs.forEach(c=>{ const o = {}; w.forEach((k, i)=>{ o[k] = c[i]; }); let s = 0;
+      if (o.q != null && o.pu != null && o.m != null) s += Math.abs(o.q * o.pu - o.m) <= Math.max(1, o.m * 0.02) ? 10 : 0;
+      ['q','qc','ql'].forEach(k=>{ if (o[k] != null && o[k] <= 100000) s += 1; });
+      if (s > bs){ bs = s; best = { o, s }; } }); return best; };
+    if (numCells.length === want.length && hi > -1){ const o = {}; want.forEach((k, i)=>{ o[k] = parseAmount(numCells[i]); }); vals = o; }
+    else {
+      let b = pick(itvSplitNums(groups, want.length), want);
+      if (!b && hi > -1 && want.length > 1){ for (let n = want.length - 1; n >= 1 && !b; n--){ const w2 = want.length === 3 && n === 2 && want.join() === 'q,pu,m' ? ['q','m'] : want.slice(0, n); b = pick(itvSplitNums(groups, n), w2); } }
+      if (b) vals = b.o;
+    }
+    if (!vals) continue;
+    if (hi < 0 && !(vals.q != null && vals.pu != null && vals.m != null && Math.abs(vals.q * vals.pu - vals.m) <= Math.max(1, vals.m * 0.02))) continue;   // sans en-tête : seulement les lignes sûres
+    let ref = '', nom = txt.replace(/^[\-–•*\d]{1,3}[.)]\s+/, '').trim();
+    const t0 = nom.split(/\s+/)[0] || '';
+    if ((kinds.indexOf('ref') > -1 && kinds.indexOf('ref') < Math.max(0, kinds.indexOf('d'))) || (/^[A-Z0-9][A-Z0-9\-\/.:]{1,14}$/.test(t0) && /[\d\-:]/.test(t0) && nom.split(/\s+/).length > 1)){
+      if (cells.length > 1 && cells[0].split(/\s+/).length === 1){ ref = cells[0]; nom = cells.slice(1).join(' '); }
+      else if (/^[A-Z0-9][A-Z0-9\-\/.:]{1,14}$/.test(t0) && nom.split(/\s+/).length > 1){ ref = t0; nom = nom.slice(t0.length).trim(); }
+    }
+    const L = { ref, nom, q:vals.q, qc:vals.qc, ql:vals.ql, pu:vals.pu, m:vals.m };
+    if (L.pu == null && L.m != null && (L.q || L.ql) > 0) L.pu = round2(L.m / (L.q || L.ql));
+    if (L.m == null && L.pu != null && (L.q ?? L.ql) != null) L.m = round2((L.q ?? L.ql) * L.pu);
+    L.ok = !(L.q != null && L.pu != null && L.m != null) || Math.abs(L.q * L.pu - L.m) <= Math.max(1, L.m * 0.02);
+    r.lignes.push(L);
+    if (r.lignes.length >= 80) break;
+  }
+  // — totaux —
+  lines.forEach(l=>{ const f = itvFold(l).trim(); const v = itvLastNum(l); if (!v) return;
+    if (/total\s*t\.?\s*t\.?\s*c|net\s+a\s+payer|montant\s*t\.?\s*t\.?\s*c|total\s+general/.test(f)) r.ttc = v;
+    else if (/total\s*h\.?\s*t|montant\s*h\.?\s*t|sous[\s-]?total/.test(f)) r.ht = v;
+    else if (/^t\.?v\.?a\b|total\s+t\.?v\.?a/.test(f)) r.tva = v;
+    else if (/^total\b/.test(f) && !r.ht) r.ht = v; });
+  const fm = n => Math.round(n).toLocaleString('fr-FR');
+  const sum = round2(r.lignes.reduce((s, l)=>s + (+l.m || 0), 0));
+  if (!r.lignes.length) r.remarques.push('Aucune ligne d’articles reconnue : ajoutez les lignes à la main.');
+  else if (r.ht && sum && Math.abs(sum - r.ht) > Math.max(1, r.ht * 0.005)) r.remarques.push(`La somme des lignes (${fm(sum)}) ne correspond pas au total HT écrit sur le document (${fm(r.ht)}) : une ligne a peut-être été mal lue ou oubliée.`);
+  r.lignes.filter(l=>!l.ok).forEach(l=>r.remarques.push(`Ligne « ${l.nom} » : quantité × prix ne donne pas le montant écrit, vérifiez les chiffres.`));
+  r.somme = sum;
+  return r;
+}
+function itvSim(a, b){
+  const A = new Set(norm(a).split(' ').filter(w=>w.length > 1)), B = new Set(norm(b).split(' ').filter(w=>w.length > 1));
+  if (!A.size || !B.size) return 0; let n = 0; A.forEach(w=>{ if (B.has(w)) n++; }); return n / Math.max(A.size, B.size);
+}
+function itvMatchArticle(co, l){
+  if (!stockOn(co.id)) return null;
+  const arts = articlesOf(co).filter(a=>a.actif !== false);
+  const rk = x => idKey(x).replace(/O/g, '0').replace(/[IL]/g, '1'), byRef = x => x && rk(x).length >= 2 && arts.find(a=>a.ref && rk(a.ref) === rk(x));
+  const a = byRef(l.ref) || byRef((l.nom||'').split(/\s+/)[0]); if (a) return a;
+  let best = null, bs = 0; arts.forEach(x=>{ const s = itvSim(x.nom, l.nom); if (s > bs){ bs = s; best = x; } });
+  return bs >= .6 ? best : null;
+}
+function itvMatchTiers(co, role, cands){
+  const list = tiersOf(co, role);
+  for (const c of cands||[]){ const n = norm(c);
+    const t = list.find(x=>norm(x.nom) === n) || list.find(x=>{ const m = norm(x.nom); return m.length >= 4 && n.length >= 4 && (m.includes(n) || n.includes(m)); }) || list.find(x=>itvSim(x.nom, c) >= .6);
+    if (t) return { t, nom:t.nom, lu:c }; }
+  return (cands||[]).length ? { t:null, nom:cands[0], lu:cands[0] } : null;
+}
+let itvOcrWorker = null, itvOcrProg = null;
+async function itvOcr(blob){
+  await loadScript(ITV_OCR_SRC);
+  if (!window.Tesseract || typeof Tesseract.createWorker !== 'function') throw new Error('Lecteur de photos indisponible (connexion ?).');
+  if (!itvOcrWorker) itvOcrWorker = Tesseract.createWorker('fra', 1, { logger: m => { if (itvOcrProg) itvOcrProg(m); } })
+    .then(async w=>{ await w.setParameters({ preserve_interword_spaces:'1', tessedit_pageseg_mode:'6' }); return w; })
+    .catch(e=>{ itvOcrWorker = null; throw new Error('Lecteur de photos indisponible (connexion ?).'); });
+  const w = await itvOcrWorker;
+  const r = await w.recognize(blob);
+  return (r && r.data && r.data.text) || '';
+}
+async function itvDocText(blob, type){
+  if (/pdf/i.test(type || blob.type || '')){
+    const f = blob instanceof File ? blob : new File([blob], 'document.pdf', { type:'application/pdf' });
+    const r = await readPdf(f, false);
+    if ((r.text || '').replace(/\s/g, '').length >= 40) return { text:r.text, mode:'pdf' };
+    if (!r.preview) throw new Error('PDF sans texte lisible.');
+    return { text:await itvOcr(r.preview), mode:'photo' };
+  }
+  return { text:await itvOcr(blob), mode:'photo' };
+}
+/* lit le document et rend les données (ou l’erreur), avec une fenêtre d’attente */
+async function itvDocReadFile(file, type, co, sens){
+  modal('Lecture du document', `<p id="itvDocProg">Lecture en cours…</p><p class="muted" style="margin:0">Pour une photo, la première lecture télécharge le lecteur (quelques Mo) : cela prend un peu plus de temps.</p>`, [], { sticky:true });
+  itvOcrProg = m => { const el = $('#itvDocProg'); if (!el || !m) return; el.textContent = m.status === 'recognizing text' ? `Lecture du texte… ${Math.round((m.progress||0)*100)} %` : 'Préparation du lecteur…'; };
+  try{
+    const { text, mode } = await itvDocText(file, type);
+    if (String(text).replace(/\s/g, '').length < 15) throw new Error('Aucun texte lisible sur ce document. Reprenez la photo bien à plat, avec plus de lumière, ou complétez les champs à la main.');
+    const data = itvDocParse(text, co, sens);
+    return { data, mode };
+  }catch(e){ return { erreur:(e && e.message) || 'Lecture impossible.' }; }
+  finally{ itvOcrProg = null; $('.modal-back')?.remove(); }
+}
+function itvDocNote(res, role, mt, file){
+  const p = res.data, fm = n => itvN(n);
+  const prev = file && /^image\//.test(file.type||'') ? `<details style="margin-top:6px"><summary>Voir le document</summary><img src="${URL.createObjectURL(file)}" alt="Document" style="max-width:100%;border-radius:8px;margin-top:6px"></details>` : '';
+  if (res.erreur) return `<div class="alert warn" style="margin-bottom:10px"><strong>Le document n’a pas pu être lu.</strong> ${esc(res.erreur)} Il sera quand même joint au bon : remplissez les champs à la main.${prev}</div>`;
+  const items = [];
+  if (mt) items.push(mt.t ? `${role === 'fournisseur' ? 'Fournisseur' : 'Client'} reconnu dans vos fiches : <strong>${esc(mt.t.nom)}</strong>` : `${role === 'fournisseur' ? 'Fournisseur' : 'Client'} lu : <strong>${esc(mt.nom)}</strong> (nouvelle fiche créée à l’enregistrement si le nom est gardé)`);
+  else items.push(`${role === 'fournisseur' ? 'Fournisseur' : 'Client'} non trouvé sur le document : choisissez-le.`);
+  if (p.numero) items.push(`N° du document : <strong>${esc(p.numero)}</strong>`);
+  if (p.ht || p.ttc) items.push(`Totaux écrits : ${p.ht ? 'HT ' + fm(p.ht) : ''}${p.tva ? ' · TVA ' + fm(p.tva) : ''}${p.ttc ? ' · TTC ' + fm(p.ttc) : ''}${p.lignes.length ? ' · somme des lignes lues ' + fm(p.somme) : ''}`);
+  p.remarques.forEach(x=>items.push(esc(x)));
+  return `<div class="alert ${p.remarques.length ? 'warn' : 'info'}" style="margin-bottom:10px"><strong>Données lues sur le document${res.mode === 'photo' ? ' (photo)' : ''} : vérifiez-les avant d’enregistrer.</strong>${res.mode === 'photo' ? ' Une photo peut être mal lue, surtout les chiffres.' : ''}<ul style="margin:6px 0 0 18px;padding:0">${items.map(x=>`<li>${x}</li>`).join('')}</ul>${prev}</div>`;
+}
+function itvCmdPre(co, sens, res, file, docIndex){
+  const role = sens === 'fournisseur' ? 'fournisseur' : 'client', p = res.data;
+  const mt = p ? itvMatchTiers(co, role, p.tiers) : null;
+  const lignes = (p?.lignes || []).map(l=>{ const a = itvMatchArticle(co, l); let pu = +l.pu || 0; if (!pu && a) pu = sens === 'fournisseur' ? +a.prixAchat || 0 : +a.prixVente || 0;
+    return { lid:uid(), art:a ? a.id : '', nom:a ? a.nom : l.nom, qte:+(l.q ?? l.ql ?? l.qc) || 0, pu }; });
+  return { tiers:mt ? mt.nom : '', ref:p?.numero || '', date:p?.date || '', adresse:p?.adresse || '', datePrevue:p?.dateLiv || '', lignes, info:itvDocNote(res, role, mt, file), file, docIndex, lu:!res.erreur };
+}
+async function itvDocPrepare(file){
+  const t = file.type || '', n = (file.name || '').toLowerCase();
+  if (t === 'application/pdf' || n.endsWith('.pdf')){
+    if (file.size > 2.8*1024*1024) throw new Error('PDF trop lourd (2,8 Mo au plus) : prenez plutôt une photo du document.');
+    return t ? file : new File([file], file.name || 'document.pdf', { type:'application/pdf' });
+  }
+  if (!/^image\//.test(t)) throw new Error('Choisissez une photo ou un fichier PDF.');
+  let f = null;
+  try{
+    const url = URL.createObjectURL(file);
+    try{
+      const img = await new Promise((res, rej)=>{ const i = new Image(); const tm = setTimeout(()=>rej(new Error('Image illisible')), 8000); i.onload = () => { clearTimeout(tm); res(i); }; i.onerror = () => { clearTimeout(tm); rej(new Error('Image illisible')); }; i.src = url; });
+      for (const [max, q] of [[2200, .82], [1600, .72]]){
+        const r = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round((img.naturalWidth||1) * r)); c.height = Math.max(1, Math.round((img.naturalHeight||1) * r));
+        const g = c.getContext('2d'); if (!g) break; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise(res=>c.toBlob(res, 'image/jpeg', q)); if (!blob) break;
+        f = new File([blob], (file.name || 'document').replace(/\.[^.]+$/, '') + '.jpg', { type:'image/jpeg' });
+        if (f.size <= 2.8*1024*1024) break;
+      }
+    } finally { URL.revokeObjectURL(url); }
+  }catch(e){ f = null; }
+  if (!f) f = file;
+  if (f.size > 2.8*1024*1024) throw new Error('Image trop lourde : reprenez la photo avec une résolution plus faible.');
+  return f;
+}
+async function itvDocUpload(co, file){
+  const f = await itvDocPrepare(file);
+  const j = await uploadJustif(f, co.id);
+  if (!j) throw new Error('Le document n’a pas pu être enregistré (connexion indisponible ?). Réessayez.');
+  ITV_DOCFILE.set(j.id, file);
+  return { id:uid(), j, ts:nowIso(), by:userLabel() };
+}
+function itvDocCanAdd(k, o){ return k === 'commandes' ? can('itv_gerer') : (itvBlCanDo(o) && (['prevue','en_route'].includes(o.statut) || can('itv_gerer'))); }
+function itvDocCanFill(k, o){ return k === 'commandes' ? can('itv_gerer') && ['brouillon','envoye'].includes(o.statut) : itvBlCanDo(o) && ['prevue','en_route'].includes(o.statut); }
+function itvDocsHtml(k, o){
+  const docs = o.docs || [], add = itvDocCanAdd(k, o), fill = itvDocCanFill(k, o), at = i => `data-k="${k}" data-id="${esc(o.id)}" data-i="${i}"`;
+  const isImg = d => /^image\//.test(d.j?.type || '');
+  return `<div class="row"><h4 style="margin:8px 0">Documents papier (${docs.length})</h4><span class="spacer"></span>${add && docs.length < ITV_DOC_MAX ? `<label class="btn sm" style="cursor:pointer">📷 Photographier<input type="file" accept="image/*" capture="environment" data-itv-doc="${k}" data-id="${esc(o.id)}" hidden></label><label class="btn secondary sm" style="cursor:pointer">📄 PDF ou image<input type="file" accept="application/pdf,image/*" data-itv-doc="${k}" data-id="${esc(o.id)}" hidden></label>` : ''}</div>
+  ${docs.length ? `<ul class="itv-docs">${docs.map((d, i)=>`<li>${isImg(d) ? `<button type="button" class="itv-doc-th" data-act="itv-doc-view" ${at(i)} aria-label="Voir le document">${justifHtml(d.j, 'width:100%;height:100%;object-fit:cover')}</button>` : '<span class="itv-doc-th pdf" aria-hidden="true">PDF</span>'}
+    <div><strong>${esc(d.j?.name || 'Document')}</strong>${d.lu ? ' <span class="tag good">Données reprises</span>' : ''}<br><small class="muted">${esc(frDateTime(d.ts))} · ${esc(d.by || '')}</small>
+    <div class="row" style="gap:4px;margin-top:4px;flex-wrap:wrap">${isImg(d) ? `<button type="button" class="btn ghost sm" data-act="itv-doc-view" ${at(i)}>Voir</button>` : justifHtml(d.j, null, 'Ouvrir')}${fill ? `<button type="button" class="btn secondary sm" data-act="itv-doc-read" ${at(i)}>${k === 'commandes' ? 'Remplir le bon avec ce document' : 'Reprendre les quantités du document'}</button>` : ''}${add ? `<button type="button" class="btn ghost sm" data-act="itv-doc-del" ${at(i)}>Retirer</button>` : ''}</div></div></li>`).join('')}</ul>`
+    : `<p class="muted" style="margin:6px 0">${add ? `Joignez le bon papier ${k === 'commandes' ? '(bon de commande, proforma du fournisseur…)' : (o.sens === 'fournisseur' ? '(bon de livraison du fournisseur)' : '(bon signé par le client)')} : photo prise avec le téléphone ou fichier PDF. Ses données peuvent ensuite remplir le bon.` : 'Aucun document joint.'}</p>`}`;
+}
+function itvDocReopen(k, id){ const o = itvGet(k, id); if (!o) return; setTimeout(()=>{ if (k === 'commandes') itvCmdView(o); else itvBlView(o); }, 0); }
+function itvBlKeep(cur){
+  const keep = {}; document.querySelectorAll('.modal .bl-q').forEach(i=>{ keep[i.closest('tr').dataset.i] = i.value; });
+  Object.entries(keep).forEach(([i, v])=>{ if (cur.lignes[+i] && v !== '') cur.lignes[+i].qteLivree = parseFloat(v); });
+  const res = $('#bl_res')?.value; if (res !== undefined) cur.reserves = res;
+}
+async function itvDocRead(k, id, i){
+  const co = company(), o = itvGet(k, id), d = o?.docs?.[i]; if (!d) return;
+  if (!itvDocCanFill(k, o)) throw new Error('Ce bon ne peut plus être modifié avec un document.');
+  if (k === 'livraisons') itvBlKeep(o);
+  let file = ITV_DOCFILE.get(d.j.id);
+  if (!file){ try{ file = new File([await jblobBytes(d.j)], d.j.name || 'document', { type:d.j.type || '' }); }catch(e){ throw new Error('Document illisible ou indisponible (connexion ?).'); } }
+  const res = await itvDocReadFile(file, d.j.type, co, o.sens);
+  const cur = itvGet(k, id); if (!cur) return;
+  if (k === 'commandes') itvCmdModal(cur, null, itvCmdPre(co, cur.sens, res, file, i));
+  else itvBlDocCheck(cur, res, i, file);
+}
+async function itvCmdFromDoc(sens, file){
+  const co = company(); if (!can('itv_gerer')) return;
+  await itvDocPrepare(file);                       // refuse tout de suite un fichier trop lourd ou d’un autre type
+  const res = await itvDocReadFile(file, file.type, co, sens);
+  itvCmdModal(null, sens, itvCmdPre(co, sens, res, file, null));
+}
+function itvBlDocCheck(b, res, docIndex, file){
+  const co = company(), p = res.data, fr = b.sens === 'fournisseur';
+  if (res.erreur){ modal('Lecture du document', `<div class="alert warn"><strong>Le document n’a pas pu être lu.</strong> ${esc(res.erreur)} Il reste joint au bon : saisissez les quantités à la main.</div>`, [{label:'Fermer', run:()=>{ itvDocReopen('livraisons', b.id); }}]); return; }
+  const used = new Set();
+  const found = (b.lignes || []).map(l=>{ const a = l.art ? articleById(l.art) : null; let best = -1, bs = 0;
+    p.lignes.forEach((r, j)=>{ if (used.has(j)) return; let s = Math.max(itvSim(l.nom, r.nom), a ? itvSim(a.nom, r.nom) : 0); if (a && a.ref && (idKey(r.ref) === idKey(a.ref) || idKey((r.nom||'').split(/\s+/)[0]) === idKey(a.ref))) s = 1; if (s > bs){ bs = s; best = j; } });
+    if (bs >= .5){ used.add(best); return p.lignes[best]; } return null; });
+  const extra = p.lignes.filter((r, j)=>!used.has(j));
+  const qOf = r => r ? (r.ql ?? r.q ?? r.qc) : null;
+  const note = itvDocNote(res, fr ? 'fournisseur' : 'client', null, file).replace(/<li>(?:Fournisseur|Client) non trouvé[^<]*<\/li>/, '');
+  modal(`Quantités lues — ${esc(b.numero)}`, `${note}
+    <label class="f"><span>N° du bon papier ${fr ? '(bon de livraison du fournisseur)' : ''}</span><input id="bd_ref" value="${esc(b.refDoc || p.numero || '')}"></label>
+    ${p.refCmd ? `<p class="muted" style="margin:4px 0">Commande indiquée sur le document : ${esc(p.refCmd)}${b.commandeNum ? ` (bon de commande dans Finarea : ${esc(b.commandeNum)})` : ''}</p>` : ''}
+    <div class="tablewrap"><table><thead><tr><th>Article du bon</th><th class="n">Prévu</th><th>Lu sur le document</th><th class="n">${fr ? 'Reçu' : 'Livré'}</th></tr></thead><tbody>${(b.lignes||[]).map((l, i)=>{ const r = found[i], q = qOf(r), over = q != null && q > +l.qte + 1e-9;
+      return `<tr data-i="${i}"><td>${esc(l.nom)}</td><td class="n">${itvN(l.qte)}</td><td>${r ? `${esc(r.nom)} — <strong>${itvN(q ?? 0)}</strong>${over ? ' <span class="tag warn">plus que prévu</span>' : ''}` : '<span class="muted">non trouvé</span>'}</td><td class="n"><input class="num bd-q" type="number" step="any" min="0" max="${esc(l.qte)}" value="${esc(q != null ? Math.min(q, +l.qte) : (l.qteLivree ?? l.qte))}"></td></tr>`; }).join('')}</tbody></table></div>
+    ${extra.length ? `<div class="alert warn" style="margin-top:8px">Sur le document mais pas dans ce bon : ${extra.map(r=>`${esc(r.nom)} (${itvN(qOf(r) ?? 0)})`).join(', ')}. Ajoutez-les au bon de commande si besoin.</div>` : ''}`,
+    [{label:'Annuler', run:()=>{ itvDocReopen('livraisons', b.id); }}, {label:'Reprendre ces quantités', kind:'', run: async w=>{
+      const o = itvGet('livraisons', b.id); if (!o || !itvDocCanFill('livraisons', o)) throw new Error('Ce bon ne peut plus être modifié.');
+      w.querySelectorAll('tbody tr[data-i]').forEach(tr=>{ const l = o.lignes[+tr.dataset.i], v = parseFloat(tr.querySelector('.bd-q').value); if (!(v >= 0)) throw new Error(`Quantité invalide pour ${l.nom}.`); if (v > +l.qte + 1e-9) throw new Error(`Quantité supérieure à la quantité prévue pour ${l.nom} : corrigez-la ou ajoutez la différence sur la commande.`); });
+      w.querySelectorAll('tbody tr[data-i]').forEach(tr=>{ o.lignes[+tr.dataset.i].qteLivree = parseFloat(tr.querySelector('.bd-q').value); });
+      o.refDoc = val(w, 'bd_ref'); if (o.docs?.[docIndex]) o.docs[docIndex].lu = true;
+      itvHist(o, `Quantités reprises du document papier${o.refDoc ? ' n° ' + o.refDoc : ''}`); await itvSave('livraisons', o);
+      render(); itvDocReopen('livraisons', o.id); toast('Quantités reprises : vérifiez puis validez le bon.');
+    }}], { wide:true });
+}
 /* ---------- actions ---------- */
 document.addEventListener('click', async e=>{
   const b = e.target.closest('[data-act^="itv-"]'); if (!b) return;
@@ -11900,9 +12471,22 @@ document.addEventListener('click', async e=>{
     case 'itv-cmd-open': { const c = itvGet('commandes', b.dataset.id); if (c) itvCmdView(c); break; }
     case 'itv-cmd-st': { const c = itvGet('commandes', b.dataset.id); if (!c || !can('itv_gerer')) break; const s = b.dataset.s; c.statut = s; itvHist(c, `Statut : ${CMD_STATUTS[s][0]}`); await itvSave('commandes', c); audit('interventions', `Bon de commande ${c.numero} : ${CMD_STATUTS[s][0]}`, { module:'interventions', refId:c.id, piece:c.numero }); render(); itvCmdView(c); break; }
     case 'itv-bl-new': { const c = itvGet('commandes', b.dataset.id); if (c) itvBlNewModal(c); break; }
+    case 'itv-cmd-print': { const c = itvGet('commandes', b.dataset.id); if (c) await itvBonPreview(c, 'commandes'); break; }
+    case 'itv-bl-quick': { const c = itvGet('commandes', b.dataset.id); if (c){ $('.modal-back')?.remove(); await itvBlQuick(c); } break; }
     case 'itv-bl-open': { const x = itvGet('livraisons', b.dataset.id); if (x) itvBlView(x); break; }
     case 'itv-bl-sign': { const x = itvGet('livraisons', b.dataset.id); if (!x || !itvBlCanDo(x)) break; const keep = {}; document.querySelectorAll('.modal .bl-q').forEach(i=>{ keep[i.closest('tr').dataset.i] = i.value; }); const res = $('#bl_res')?.value;
       itvSignModal(x.sens === 'fournisseur' ? 'Signature de la réception' : 'Signature du client', x.tiers, async sig=>{ const o = itvGet('livraisons', x.id); o.signature = sig; Object.entries(keep).forEach(([i, v])=>{ if (o.lignes[+i]) o.lignes[+i].qteLivree = parseFloat(v); }); if (res !== undefined) o.reserves = res; itvHist(o, `Signé par ${sig.nom}`); await itvSave('livraisons', o); render(); setTimeout(()=>itvBlView(o), 0); }); break; }
+    case 'itv-doc-read': await itvDocRead(b.dataset.k, b.dataset.id, +b.dataset.i); break;
+    case 'itv-doc-view': { const k = b.dataset.k, o = itvGet(k, b.dataset.id), d = o?.docs?.[+b.dataset.i]; if (!d) break; const i = +b.dataset.i, fill = itvDocCanFill(k, o);
+      if (k === 'livraisons') itvBlKeep(o);
+      modal(esc(d.j?.name || 'Document'), `${justifHtml(d.j, 'width:100%;max-height:72vh;object-fit:contain;border-radius:8px;background:#fff')}<p class="muted">${esc(frDateTime(d.ts))} · ${esc(d.by||'')}</p>`,
+        [{label:'Fermer', run:()=>{ itvDocReopen(k, o.id); }}, ...(fill ? [{label:k === 'commandes' ? 'Remplir le bon avec ce document' : 'Reprendre les quantités', kind:'', run:()=>{ setTimeout(()=>itvDocRead(k, o.id, i).catch(err=>toast(err.message, true)), 0); }}] : [])], { wide:true });
+      break; }
+    case 'itv-doc-del': { const k = b.dataset.k, o = itvGet(k, b.dataset.id), i = +b.dataset.i, d = o?.docs?.[i]; if (!d || !itvDocCanAdd(k, o)) break;
+      if (k === 'livraisons') itvBlKeep(o);
+      modal('Retirer ce document ?', `<p>${esc(d.j?.name || 'Document')} ne sera plus joint au bon ${esc(o.numero)}. Les données déjà reprises restent sur le bon.</p>`, [{label:'Annuler', run:()=>{ itvDocReopen(k, o.id); }}, {label:'Retirer', kind:'danger', run: async ()=>{
+        const cur = itvGet(k, o.id); const ix = (cur.docs||[]).findIndex(x=>x.id === d.id); if (ix > -1) cur.docs.splice(ix, 1); itvHist(cur, `Document papier retiré (${d.j?.name || ''})`); await itvSave(k, cur); render(); itvDocReopen(k, cur.id); }}]);
+      break; }
     case 'itv-ctr-new': itvCtrModal(null); break;
     case 'itv-ctr-edit': { const c = itvGet('contrats', b.dataset.id); if (c) itvCtrModal(c); break; }
     case 'itv-ctr-bill': { const c = itvGet('contrats', b.dataset.id); if (c) itvBillModal(c, 'contrats'); break; }
@@ -11914,6 +12498,22 @@ document.addEventListener('click', async e=>{
 document.addEventListener('change', async e=>{
   const el = e.target; if (!el || !el.closest) return;
   try{
+    if (el.dataset && el.dataset.itvDoc){
+      const k = el.dataset.itvDoc, co = company(), file = el.files?.[0]; if (!file || !co) return;
+      if (k === 'cmd-new'){ el.value = ''; $('.modal-back')?.remove(); await itvCmdFromDoc(el.dataset.s === 'fournisseur' ? 'fournisseur' : 'client', file); return; }
+      const o = itvGet(k, el.dataset.id); if (!o || !itvDocCanAdd(k, o)) return;
+      if ((o.docs||[]).length >= ITV_DOC_MAX) throw new Error('Nombre maximum de documents atteint pour ce bon.');
+      const lbl = el.closest('label'); if (lbl) lbl.classList.add('busy');
+      toast('Envoi du document…');
+      const d = await itvDocUpload(co, file);
+      const cur = itvGet(k, o.id); (cur.docs = cur.docs || []).push(d);
+      if (k === 'livraisons') itvBlKeep(cur);
+      itvHist(cur, `Document papier joint (${d.j.name})`); await itvSave(k, cur);
+      audit('interventions', `Document papier joint au bon ${cur.numero}`, { module:'interventions', refId:cur.id, piece:cur.numero });
+      $('.modal-back')?.remove(); render();
+      if (itvDocCanFill(k, cur)) await itvDocRead(k, cur.id, cur.docs.length - 1); else { toast('Document joint.'); itvDocReopen(k, cur.id); }
+      return;
+    }
     if (el.dataset && el.dataset.itvPhoto){
       const k = el.dataset.itvPhoto, o = itvGet(k, el.dataset.id), co = company(); if (!o || !el.files?.length) return;
       const okEdit = k === 'interventions' ? itvCanEdit(o) : itvBlCanDo(o); if (!okEdit) return;
@@ -13023,7 +13623,7 @@ body.login #main .fa-auth .btn[disabled]::before{content:"";width:16px;height:16
  <footer class="fn-f" id="fn-assist"><div class="fn-w">
   <div class="fn-fg">
    <div><div class="fn-logo"><span class="fn-lg">FINAREA</span></div><p>Plateforme de gestion intégrée pour la comptabilité, les factures, la caisse et les opérations financières.</p></div>
-   <div><h4>Assistance</h4><ul><li><a href="#" data-info="aide">Centre d’aide</a></li><li><a href="#" data-info="contact">Contacter le support</a></li><li><a href="#" data-fa-go="signup">Créer un compte</a></li><li><button class="fn-btn" style="padding:8px 16px;font-size:14px" data-fa-go="login">Se connecter</button></li></ul></div>
+   <div><h4>Assistance</h4><ul><li><a href="#" data-info="aide">Centre d’aide</a></li><li><a href="#" data-info="contact">Contacter le support</a></li></ul></div>
    <div><h4>Informations légales</h4><ul><li><a href="#" data-info="cgu">Conditions d’utilisation</a></li><li><a href="#" data-info="conf">Politique de confidentialité</a></li></ul></div>
   </div>
   <div class="fn-cp"><span>© <span id="fn-yr"></span> FINAREA. Tous droits réservés.</span><span>Version 1.0</span></div>
