@@ -14090,6 +14090,8 @@ footer{ color:color-mix(in srgb, var(--muted) 85%, transparent); }
   .grid{ grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
   .grid.g3{ grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); }
   .row > input, .row > select{ min-width:0 !important; flex:1 1 140px; }
+  .row > input:not([type]), .row > input[type=text], .row > input[type=search]{ flex:1 1 100%; }
+  .card:has(> .tablewrap:only-child > table.fm-cards){ background:none; border:0; box-shadow:none; padding:0; }
   /* champs : 16 px évite le zoom automatique de l’iPhone */
   input:not([type=checkbox]):not([type=radio]):not([type=color]), select, textarea{ font-size:16px; }
   /* barre du haut : le titre garde la place, le menu devient une icône */
