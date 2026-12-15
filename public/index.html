@@ -945,6 +945,10 @@ const FILES = new Map();
 const SESSION_ID = uid();
 
 function defaultPrefs(){ return { theme:'auto', fs:14, density:'normal', header:'accent', readTier:'auto', charte:'finarea' }; }
+const STOCK_CATS_DEFAUT = ['Général','Électroménager','Électronique et multimédia','Informatique et téléphonie','Alimentation et boissons','Hygiène et entretien',
+  'Cosmétiques et beauté','Vêtements et textile','Chaussures et accessoires','Mobilier et décoration','Quincaillerie et outillage','Électricité et éclairage',
+  'Matériaux de construction','Pièces détachées','Fournitures de bureau','Emballages','Matières premières','Autres'];
+const STOCK_CAT_CPT = { 'matieres premieres':'32', 'emballages':'33' };   // compte de stock proposé (modifiable dans Comptabilité › Inventaire)
 function newCompany(nom, pays='CI', from=null){
   const c = COUNTRIES[pays] || COUNTRIES.CI, y = new Date().getFullYear();
   const co = {
@@ -965,7 +969,7 @@ function newCompany(nom, pays='CI', from=null){
       an:{code:'AN01',nom:'À-nouveaux',prefixe:'AN',type:'an',actif:true} },
     modes: DEFAULT_MODES(), jtypesPerso:[], paie: defaultPaie(),
     modules:{ ...MODULE_DEFAULTS },
-    stock:{ negatif:false, reintegrer:true, depots:[{id:'dep_principal', nom:'Magasin principal', actif:true}], categories:['Général'], unites:['unité','kg','litre','carton','paquet','mètre'] },
+    stock:{ negatif:false, reintegrer:true, depots:[{id:'dep_principal', nom:'Magasin principal', actif:true}], categories:[...STOCK_CATS_DEFAUT], unites:['unité','kg','litre','carton','paquet','mètre'] },
     flotte:{ alerteJours:30, alerteKm:500, types:['Voiture','Moto','Tricycle','Camion','Utilitaire','Autre'] },
     interventions:{ tauxHoraire:0, deplacement:0, avance:14, maxPhotos:10, prefixe:'INT', prefixeCmd:'BC', prefixeBl:'BL', prefixeRec:'BR', compteMo:'706', comptePieces:'701',
       metiers:['Informatique et réseaux','Froid et climatisation','Électricité','Plomberie','Sécurité et vidéosurveillance','Groupes électrogènes','Autre'] },
@@ -998,6 +1002,13 @@ function upgradeCompany(co){
     if (co.comptes.autresAchat === '646') co.comptes.autresAchat = '648';
     if (co.comptes.autresVente === '447') co.comptes.autresVente = '446';
     co.migPlan2017 = nowIso();
+  }
+  /* catégories d’articles : une seule (« Général ») auparavant ; les catégories proposées sont ajoutées une fois,
+     sans retirer ni renommer celles de l’entreprise. Une catégorie supprimée ensuite ne revient pas. */
+  if (co.stock && !co.stock.migCat){
+    const have = new Set((co.stock.categories||[]).map(norm));
+    co.stock.categories = [...(co.stock.categories||[]), ...STOCK_CATS_DEFAUT.filter(c=>!have.has(norm(c)))];
+    co.stock.migCat = nowIso();
   }
   upgradeJournaux(co);
   return co;
@@ -3322,6 +3333,7 @@ const NAV = [   // espaces de travail : opérations courantes d’abord, rapport
   {g:'Stock'},
   {r:'stock', t:'Tableau de bord stock', i:'chart', p:'stock_voir'},
   {r:'stock_articles', t:'Articles', i:'list', p:'stock_voir'},
+  {r:'stock_cats', t:'Catégories d’articles', i:'list', p:'stock_voir'},
   {r:'stock_mvts', t:'Mouvements', i:'in', p:'stock_voir'},
   {r:'stock_inv', t:'Inventaires', i:'check', p:'stock_voir'},
   {r:'stock_alertes', t:'Alertes de stock', i:'shield', p:'stock_voir'},
@@ -3613,7 +3625,7 @@ function render(){
   renderShell();
   const pages = { dashboard:pgDashboard, notifications:pgNotifications, factures:pgFactures, gestion:pgGestion, archives:pgArchives, compta:pgCompta, caisse:pgCaisse, bons_e:()=>pgBons('E'), bons_s:()=>pgBons('S'), banques:pgBanques, journal:pgJournal, controles:pgControles, immos:pgImmos, rappro:pgRappro, clients:()=>pgTiers('client'), fournisseurs:()=>pgTiers('fournisseur'), rapports:pgRapports,
     paie:pgPaie, salaries:pgSalaries, paie_etats:pgPaieEtats, paie_params:pgPaieParams, parametres:pgParametres, utilisateurs:pgUtilisateurs, maintenance:pgMaintenance,
-    stock:pgStock, stock_articles:pgStockArticles, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
+    stock:pgStock, stock_articles:pgStockArticles, stock_cats:pgStockCats, stock_mvts:pgStockMvts, stock_inv:pgStockInv, stock_alertes:pgStockAlertes, stock_rapports:pgStockRapports,
     flotte:pgFlotte, flotte_vehicules:pgFlotteVehicules, flotte_conducteurs:pgFlotteConducteurs, flotte_ops:pgFlotteOps, flotte_rapports:pgFlotteRapports,
     itv:pgItv, itv_mes:pgItvMes, itv_demandes:pgItvDemandes, itv_planning:pgItvPlanning, itv_commandes:pgItvCommandes, itv_livraisons:pgItvLivraisons, itv_contrats:pgItvContrats, itv_equip:pgItvEquip, itv_fiche:pgItvFiche,
     personnel:pgPersonnel, mon_dept:pgMonDept, plateforme:pgPlateforme, clinique:pgClinique, cl_patients:pgCliPatients, cl_consult:pgCliConsult, cl_notifs:pgCliNotifs, cl_labo:pgCliLabo, cl_pharma:pgCliPharma, cl_caisse:pgCliCaisse, fne:pgFne, messagerie:pgMessagerie, groupe:()=>pgGroupe(false) };
@@ -4582,6 +4594,12 @@ document.addEventListener('change', async e=>{
 /* ---------- variation des stocks (écriture d’inventaire) ----------
    Valeur d’inventaire par compte 31 à 37 : calculée depuis le module Stock (coût moyen pondéré à la date),
    modifiable ; l’écriture porte le compte de stock à cette valeur (contrepartie 603x ou 73x). */
+function stockCatCpt(co, cat){ const map = (co.stock && co.stock.comptesCat) || {}; return map[cat] || STOCK_CAT_CPT[norm(cat)] || '31'; }
+/* catégories de l’entreprise + celles déjà portées par des articles (ex. « Médicaments » créés par la pharmacie) */
+function stockCats(co){
+  const out = [], seen = new Set(), add = c => { c = String(c||'').trim(); if (c && !seen.has(norm(c))){ seen.add(norm(c)); out.push(c); } };
+  ((co.stock && co.stock.categories) || []).forEach(add); articlesOf(co).forEach(a=>add(a.categorie)); return out;
+}
 const STOCK_CPTS = [['31','Marchandises','6031'],['32','Matières premières et fournitures liées','6032'],['33','Autres approvisionnements','6033'],
   ['34','Produits en cours','734'],['35','Services en cours','735'],['36','Produits finis','736'],['37','Produits intermédiaires et résiduels','737']];
 function stockValueAt(co, date){
@@ -4590,7 +4608,7 @@ function stockValueAt(co, date){
   list.forEach(m=>{ const before = q[m.articleId] || 0; q[m.articleId] = round2(before + m.qte);
     if (m.qte > 0 && m.prixU > 0 && !['TRS','ANN','RET'].includes(m.type)){ const b = Math.max(0, before), cc = c[m.articleId] || 0; c[m.articleId] = b + m.qte > 0 ? (b*cc + m.qte*m.prixU) / (b + m.qte) : m.prixU; } });
   const map = (co.stock && co.stock.comptesCat) || {}, out = {};
-  articlesOf(co).forEach(a=>{ const qq = Math.max(0, q[a.id] || 0); if (!qq) return; const v = qq * (c[a.id] || +a.prixAchat || 0); const k = map[a.categorie || 'Général'] || '31'; out[k] = round2((out[k] || 0) + v); });
+  articlesOf(co).forEach(a=>{ const qq = Math.max(0, q[a.id] || 0); if (!qq) return; const v = qq * (c[a.id] || +a.prixAchat || 0); const k = stockCatCpt(co, a.categorie || 'Général'); out[k] = round2((out[k] || 0) + v); });
   return out;
 }
 function stockBookAt(co, date, pfx){ let s = 0; recordsOf(co).forEach(r=>{ if (r.date > date) return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (String(l.compte).startsWith(pfx) && !String(l.compte).startsWith('39')) s += (+l.debit||0) - (+l.credit||0); })); }); return round2(s); }
@@ -4619,7 +4637,7 @@ function stockCard(co){
   const cats = [...new Set(articlesOf(co).map(a=>a.categorie || 'Général'))], map = (co.stock && co.stock.comptesCat) || {};
   return `<section class="card"><div class="row"><h2 style="margin:0">Variation des stocks</h2><span class="spacer"></span><label class="f" style="width:auto"><span>Inventaire au</span><input type="date" data-flt="stkInv.date" value="${esc(date)}"></label></div>
     <p class="lead">${hasMv ? 'Valeurs calculées depuis le module Stock (coût moyen pondéré). Faites d’abord l’inventaire physique (Stock › Inventaires) pour corriger les quantités.' : 'Le module Stock n’est pas utilisé : indiquez la valeur de votre inventaire physique, compte par compte.'} L’écriture ajuste chaque compte de stock à la valeur d’inventaire (contrepartie 603x pour les achats, 73x pour la production).</p>
-    ${cats.length > 1 || cats.some(x=>map[x]) ? `<div class="row" style="flex-wrap:wrap;gap:8px">${cats.map(ct=>`<label class="f" style="width:auto"><span>${esc(ct)}</span><select data-stkcat="${esc(ct)}" ${ok?'':'disabled'}>${STOCK_CPTS.map(([c,l])=>`<option value="${c}" ${(map[ct]||'31')===c?'selected':''}>${c} ${esc(l)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
+    ${cats.length > 1 || cats.some(x=>map[x]) ? `<div class="row" style="flex-wrap:wrap;gap:8px">${cats.map(ct=>`<label class="f" style="width:auto"><span>${esc(ct)}</span><select data-stkcat="${esc(ct)}" ${ok?'':'disabled'}>${STOCK_CPTS.map(([c,l])=>`<option value="${c}" ${stockCatCpt(co, ct)===c?'selected':''}>${c} ${esc(l)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
     <div class="tablewrap"><table><thead><tr><th>Compte</th><th class="n">En comptabilité</th>${hasMv?'<th class="n">Module Stock</th>':''}<th class="n">Valeur d’inventaire</th><th class="n">Écriture</th></tr></thead><tbody>
     ${(rows.length ? rows : STOCK_CPTS.slice(0,1).map(([c,lib,contre])=>({c,lib,contre,livre:0,calc:0,inv:0,variation:0}))).map(x=>`<tr><td>${x.c} ${esc(x.lib)}</td><td class="n">${fmt(x.livre)}</td>${hasMv?`<td class="n">${fmt(x.calc)}</td>`:''}
       <td class="n">${ok ? `<input type="number" step="any" min="0" data-flt="stkInv.v.${x.c}" value="${x.inv}" style="width:130px">` : fmt(x.inv)}</td><td class="n">${x.variation ? (x.variation > 0 ? 'Hausse ' : 'Baisse ') + fmt(Math.abs(x.variation)) : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -9846,7 +9864,7 @@ function stockDraftBlock(d, co){
 /* --- pages --- */
 function stockTabs(cur){
   if (typeof pageTabs === 'function') return '';   // remplacé par les onglets du module (menu regroupé)
-  const t = [['stock','Tableau de bord'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']];
+  const t = [['stock','Tableau de bord'],['stock_articles','Articles'],['stock_cats','Catégories'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']];
   return `<div class="seg" style="margin-bottom:var(--gap)">${t.map(([r,l])=>`<button data-act="go" data-r="${r}" class="${cur===r?'on':''}">${l}</button>`).join('')}</div>`;
 }
 function stockStats(co){
@@ -9880,12 +9898,64 @@ function pgStockArticles(){
   const deps = depotsOf(co);
   return pageHead('Articles', 'Le stock affiché est calculé à partir des mouvements ; il ne se modifie pas à la main.', can('stock_gerer')?'<button class="btn" data-act="art-new">Nouvel article</button>':'') + stockTabs('stock_articles') + `
   <section class="card"><div class="row"><input data-flt="art.q" value="${esc(f.q)}" placeholder="Référence, désignation, code-barres" style="flex:1;min-width:200px">
-    <select data-flt="art.cat" style="width:auto"><option value="">Toutes catégories</option>${(co.stock.categories||[]).map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+    <select data-flt="art.cat" style="width:auto"><option value="">Toutes catégories</option>${stockCats(co).map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
     <select data-flt="art.etat" style="width:auto"><option value="">Tous les états</option>${['Rupture','Stock faible','Normal','Surstock','inactif'].map(e=>`<option value="${e}" ${f.etat===e?'selected':''}>${e==='inactif'?'Inactifs':e}</option>`).join('')}</select></div></section>
   <section class="card"><div class="tablewrap"><table><thead><tr><th>Référence</th><th>Désignation</th><th>Catégorie</th>${deps.length>1?deps.map(d=>`<th class="n">${esc(d.nom)}</th>`).join(''):''}<th class="n">Stock</th><th class="n">Min.</th><th class="n">Prix achat</th><th class="n">Prix vente</th><th class="n">Valeur</th><th>État</th><th></th></tr></thead><tbody>
   ${list.length ? list.map(a=>`<tr class="${a.actif===false?'cancel':''}"><td><strong>${esc(a.ref)}</strong></td><td>${a.photo?`<img src="${a.photo}" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px">`:''}${esc(a.nom)}</td><td>${esc(a.categorie)}</td>${deps.length>1?deps.map(d=>`<td class="n">${fmt(idx.q(a.id, d.id))}</td>`).join(''):''}
     <td class="n"><strong>${fmt(idx.q(a.id))}</strong> <small class="muted">${esc(a.unite||'')}</small></td><td class="n">${fmt(a.stockMin||0)}</td><td class="n">${fmt(a.prixAchat)}</td><td class="n">${fmt(a.prixVente)}</td><td class="n">${fmt(Math.max(0, idx.q(a.id))*idx.cmup(a.id))}</td><td>${a.actif===false?'<span class="tag mute">Inactif</span>':etatTag(a, co)}</td><td><button class="btn ghost sm" data-act="art-open" data-id="${a.id}">Fiche</button></td></tr>`).join('') : '<tr><td colspan="12" class="muted">Aucun article.</td></tr>'}
   </tbody></table></div></section>`;
+}
+/* ---------- catégories d’articles ---------- */
+const stockCatsAdmin = () => can('stock_gerer') || can('parametres');
+function stockCatAdd(co, nom){
+  nom = String(nom||'').trim().replace(/\s+/g,' ').replace(/,/g,' '); if (!nom) throw new Error('Indiquez un nom.');
+  if (nom.length > 60) throw new Error('Nom trop long (60 caractères au plus).');
+  const ex = stockCats(co).find(c=>norm(c)===norm(nom)); if (ex) { if (!(co.stock.categories||[]).includes(ex)) { co.stock.categories = [...(co.stock.categories||[]), ex]; Store.saveCompany(co); } return ex; }
+  co.stock.categories = [...(co.stock.categories||[]), nom]; Store.saveCompany(co);
+  audit('stock', `Catégorie d’articles ajoutée : ${nom}`, {module:'stock'}); return nom;
+}
+function pgStockCats(){
+  const co = company(), idx = stockIdx(co), ad = stockCatsAdmin(), cats = stockCats(co), arts = articlesOf(co);
+  const list = (co.stock.categories||[]).map(norm), manq = STOCK_CATS_DEFAUT.filter(c=>!cats.some(x=>norm(x)===norm(c)));
+  const row = c => { const l = arts.filter(a=>norm(a.categorie||'Général')===norm(c)), v = l.reduce((s,a)=>s + Math.max(0, idx.q(a.id))*idx.cmup(a.id), 0), cpt = STOCK_CPTS.find(x=>x[0]===stockCatCpt(co, c));
+    return `<tr><td><strong>${esc(c)}</strong>${list.includes(norm(c)) ? '' : ' <span class="tag mute">utilisée par des articles</span>'}</td><td class="n">${l.filter(a=>a.actif!==false).length}${l.some(a=>a.actif===false)?` <small class="muted">+ ${l.filter(a=>a.actif===false).length} inactif(s)</small>`:''}</td><td class="n">${fmt(v)}</td><td><small>${cpt ? cpt[0]+' '+esc(cpt[1]) : ''}</small></td>
+      <td style="white-space:nowrap"><button class="btn ghost sm" data-act="cat-voir" data-c="${esc(c)}">Voir les articles</button>${ad ? ` <button class="btn ghost sm" data-act="cat-ren" data-c="${esc(c)}">Renommer</button> <button class="btn ghost sm" data-act="cat-del" data-c="${esc(c)}" style="color:var(--danger)">Supprimer</button>` : ''}</td></tr>`; };
+  return pageHead('Catégories d’articles', 'Classez vos articles (électroménager, alimentation…) pour les retrouver, les filtrer et suivre la valeur du stock par catégorie.', ad ? '<button class="btn" data-act="cat-new">Nouvelle catégorie</button>' : '') + stockTabs('stock_cats') + `
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>Catégorie</th><th class="n">Articles</th><th class="n">Valeur du stock</th><th>Compte de stock</th><th></th></tr></thead><tbody>
+  ${cats.length ? cats.map(row).join('') : '<tr><td colspan="5" class="muted">Aucune catégorie.</td></tr>'}</tbody></table></div></section>
+  ${ad && manq.length ? `<section class="card">${secHead('Catégories proposées', 'Touchez une catégorie pour l’ajouter.')}<div class="row" style="flex-wrap:wrap;gap:8px">${manq.map(c=>`<button class="btn secondary sm" data-act="cat-add" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div></section>` : ''}`;
+}
+function stockCatModal(old){
+  const co = company(); if (!stockCatsAdmin()) { toast('Action réservée aux gestionnaires de stock.', true); return; }
+  modal(old ? `Renommer « ${esc(old)} »` : 'Nouvelle catégorie', `<label class="f"><span>Nom de la catégorie</span><input id="catNom" value="${esc(old||'')}" placeholder="Ex. Électroménager" maxlength="60"></label>
+    ${old ? `<p class="muted">Les ${articlesOf(co).filter(a=>norm(a.categorie||'Général')===norm(old)).length} article(s) de cette catégorie suivent le nouveau nom.</p>` : ''}`,
+    [{label:'Annuler'}, {label: old ? 'Renommer' : 'Ajouter', kind:'', run: w=>{
+      const nom = val(w,'catNom').replace(/\s+/g,' ').replace(/,/g,' ').trim(); if (!nom) throw new Error('Indiquez un nom.');
+      if (!old){ if (stockCats(co).some(c=>norm(c)===norm(nom)) && (co.stock.categories||[]).some(c=>norm(c)===norm(nom))) throw new Error('Cette catégorie existe déjà.'); stockCatAdd(co, nom); render(); return; }
+      if (nom === old) return;
+      if (norm(nom) !== norm(old) && stockCats(co).some(c=>norm(c)===norm(nom))) throw new Error('Cette catégorie existe déjà : supprimez celle-ci pour déplacer ses articles.');
+      stockCatMove(co, old, nom, 'Renommage'); render();
+    }}]);
+}
+/* remplace la catégorie « old » par « to » dans la liste et sur les articles (to vide = retirée de la liste) */
+function stockCatMove(co, old, to, quoi){
+  const cats = (co.stock.categories||[]), i = cats.findIndex(c=>norm(c)===norm(old)), dejaTo = to && cats.some((c,j)=>j!==i && norm(c)===norm(to));
+  if (i >= 0){ if (to && !dejaTo) cats.splice(i, 1, to); else cats.splice(i, 1); } else if (to && !dejaTo) cats.push(to);
+  co.stock.categories = cats;
+  const map = co.stock.comptesCat; if (map && map[old] !== undefined){ if (to && map[to] === undefined) map[to] = map[old]; delete map[old]; }
+  let n = 0; articlesOf(co).forEach(a=>{ if (norm(a.categorie||'Général')===norm(old) && (a.categorie||'Général') !== to){ a.categorie = to; Store.saveArticle(a); n++; } });
+  if (UI.filters.art && norm(UI.filters.art.cat)===norm(old)) UI.filters.art.cat = to || '';
+  Store.saveCompany(co);
+  audit('stock', `${quoi} de la catégorie d’articles « ${old} »${to ? ` → « ${to} »` : ''} (${n} article(s))`, {module:'stock'});
+}
+function stockCatDel(c){
+  const co = company(); if (!stockCatsAdmin()) return;
+  const l = articlesOf(co).filter(a=>norm(a.categorie||'Général')===norm(c)), autres = stockCats(co).filter(x=>norm(x)!==norm(c));
+  if (!l.length) return confirmModal(`Supprimer la catégorie « ${esc(c)} » ?`, 'Aucun article n’est classé dans cette catégorie.', 'Supprimer', ()=>{ stockCatMove(co, c, '', 'Suppression'); render(); });
+  if (!autres.length) { toast('Créez d’abord une autre catégorie pour y déplacer les articles.', true); return; }
+  modal(`Supprimer la catégorie « ${esc(c)} »`, `<p>${l.length} article(s) sont classés dans cette catégorie. Choisissez où les déplacer ; leurs quantités et leurs mouvements ne changent pas.</p>
+    <label class="f"><span>Déplacer les articles vers</span><select id="catTo">${autres.map(x=>`<option ${norm(x)==='general'?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`,
+    [{label:'Annuler'}, {label:'Déplacer et supprimer', kind:'danger', run: w=>{ const to = val(w,'catTo'); if (!to) throw new Error('Choisissez une catégorie.'); stockCatMove(co, c, to, 'Suppression'); render(); }}]);
 }
 function articleModal(ex){
   const co = company(), ro = !can('stock_gerer'), a = ex ? clone(ex) : { id:uid(), companyId:co.id, ref:'', nom:'', categorie:(co.stock.categories||[])[0]||'', description:'', unite:(co.stock.unites||[])[0]||'unité', prixAchat:0, prixVente:0, stockMin:0, stockMax:0, fournisseurId:'', emplacement:'', codeBarres:'', photo:'', actif:true, depotDefaut:depotsOf(co)[0]?.id };
@@ -9893,7 +9963,8 @@ function articleModal(ex){
   const F = (k, l, t='text', x='') => `<label class="f"><span>${l}</span><input id="a_${k}" type="${t}" value="${esc(a[k]??'')}" ${t==='number'?'class="num" step="any" min="0"':''} ${ro?'disabled':''} ${x}></label>`;
   const w = modal(ex ? `Article ${esc(a.ref)} — ${esc(a.nom)}` : 'Nouvel article', `
     <div class="grid">${F('ref','Référence / code article')}${F('nom','Désignation')}
-      <label class="f"><span>Catégorie</span><select id="a_categorie" ${ro?'disabled':''}>${(co.stock.categories||[]).map(c=>`<option ${a.categorie===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+      <label class="f"><span>Catégorie</span><select id="a_categorie" ${ro?'disabled':''}>${[...stockCats(co), ...(a.categorie && !stockCats(co).includes(a.categorie) ? [a.categorie] : [])].map(c=>`<option ${a.categorie===c?'selected':''}>${esc(c)}</option>`).join('')}${ro?'':'<option value="__new">+ Nouvelle catégorie…</option>'}</select></label>
+      <label class="f" id="a_catNewBox" style="display:none"><span>Nom de la nouvelle catégorie</span><input id="a_catNew" placeholder="Ex. Électroménager"></label>
       <label class="f"><span>Unité</span><select id="a_unite" ${ro?'disabled':''}>${(co.stock.unites||[]).map(c=>`<option ${a.unite===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
       ${F('prixAchat','Prix d’achat HT','number')}${F('prixVente','Prix de vente HT','number')}${F('stockMin','Stock minimum','number')}${F('stockMax','Stock maximum (0 = aucun)','number')}
       <label class="f"><span>Fournisseur habituel</span><select id="a_fournisseurId" ${ro?'disabled':''}><option value="">—</option>${tiersOf(co,'fournisseur').map(t=>`<option value="${t.id}" ${a.fournisseurId===t.id?'selected':''}>${esc(t.nom)}</option>`).join('')}</select></label>
@@ -9913,6 +9984,10 @@ function articleModal(ex){
         if (!d.ref || !d.nom) throw new Error('Référence et désignation obligatoires.');
         if (articlesOf(co).some(x=>x.id!==a.id && x.ref===d.ref)) throw new Error(`La référence ${d.ref} existe déjà.`);
         if (d.codeBarres && articlesOf(co).some(x=>x.id!==a.id && x.codeBarres===d.codeBarres)) throw new Error('Ce code-barres est déjà utilisé.');
+        if (d.categorie === '__new'){
+          const nc = (g('catNew')?.value || '').trim(); if (!nc) throw new Error('Indiquez le nom de la nouvelle catégorie.');
+          d.categorie = stockCatAdd(co, nc);
+        }
         const file = g('photo')?.files?.[0]; if (file){ const l = await processLogo(file); d.photo = l.data; }
         if (ex){
           const changes = Object.keys(d).filter(k=>k!=='photo' && String(ex[k]??'')!==String(d[k]??'')).map(k=>`${k} : ${ex[k]??''} → ${d[k]}`);
@@ -9925,6 +10000,7 @@ function articleModal(ex){
         }
         render();
       }}]) ], {wide:true});
+  const cs = w.querySelector('#a_categorie'); if (cs) cs.addEventListener('change', ()=>{ const on = cs.value === '__new'; w.querySelector('#a_catNewBox').style.display = on ? '' : 'none'; if (on) w.querySelector('#a_catNew').focus(); });
   return w;
 }
 function stockOpModal(type, preset={}){
@@ -10038,7 +10114,7 @@ function pgInventaire(co, x){
 function invNewModal(){
   const co = company();
   modal('Nouvel inventaire', `<div class="grid"><label class="f"><span>Date</span><input id="ivD" type="date" value="${today()}"></label><label class="f"><span>Dépôt</span><select id="ivDep">${depotOptions(co)}</select></label>
-    <label class="f"><span>Catégorie</span><select id="ivCat"><option value="">Toutes</option>${(co.stock.categories||[]).map(c=>`<option>${esc(c)}</option>`).join('')}</select></label></div>`,
+    <label class="f"><span>Catégorie</span><select id="ivCat"><option value="">Toutes</option>${stockCats(co).map(c=>`<option>${esc(c)}</option>`).join('')}</select></label></div>`,
     [{label:'Annuler'},{label:'Créer la feuille de comptage', kind:'', run: w=>{
       const cat = val(w,'ivCat'), arts = articlesOf(co).filter(a=>a.actif!==false && (!cat || a.categorie===cat)).sort((a,b)=>a.ref.localeCompare(b.ref));
       if (!arts.length) throw new Error('Aucun article à inventorier.');
@@ -10085,7 +10161,7 @@ function psStock(){
     <section class="card">${secHead('Entrepôts / magasins','Un dépôt qui a des mouvements ne peut pas être supprimé : désactivez-le.')}
     <div class="tablewrap"><table><thead><tr><th>Nom</th><th>Actif</th><th></th></tr></thead><tbody>${depotsOf(co, true).map((d,i)=>`<tr><td><input data-bind="co.stock.depots.${i}.nom" value="${esc(d.nom)}" ${ad?'':'disabled'}></td><td><input type="checkbox" data-bind="co.stock.depots.${i}.actif" ${d.actif!==false?'checked':''} ${ad?'':'disabled'}></td><td>${ad && !mvsOf(co).some(m=>m.depot===d.id) && depotsOf(co,true).length>1 ? `<button class="btn ghost sm" data-act="dep-del" data-i="${i}" style="color:var(--danger)">Supprimer</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     ${ad?'<button class="btn secondary sm" data-act="dep-add" style="margin-top:8px">Ajouter un dépôt</button>':''}</section>
-    <section class="card">${secHead('Catégories et unités','Séparées par des virgules.')}
+    <section class="card">${secHead('Catégories et unités','Séparées par des virgules. Les catégories se gèrent aussi dans Stock › Catégories.')}
     <label class="f"><span>Catégories</span><input data-bind="co.stock.categories" data-list="1" value="${esc((co.stock.categories||[]).join(', '))}" ${ad?'':'disabled'}></label>
     <label class="f"><span>Unités</span><input data-bind="co.stock.unites" data-list="1" value="${esc((co.stock.unites||[]).join(', '))}" ${ad?'':'disabled'}></label></section>`;
 }
@@ -10855,6 +10931,11 @@ document.addEventListener('click', async e=>{
   case 'stk-recep': { const i = recById(b.dataset.id); if (i && can('stock_gerer')) receptionModal(i); break; }
   case 'stk-retour': if (can('stock_gerer')) retourModal(b.dataset.id); break;
   case 'art-new': if (can('stock_gerer')) articleModal(null); break;
+  case 'cat-new': stockCatModal(null); break;
+  case 'cat-ren': stockCatModal(b.dataset.c); break;
+  case 'cat-del': stockCatDel(b.dataset.c); break;
+  case 'cat-add': if (stockCatsAdmin()){ try{ const c = stockCatAdd(co, b.dataset.c); toast(`Catégorie « ${c} » ajoutée.`); }catch(e){ toast(e.message, true); } render(); } break;
+  case 'cat-voir': UI.filters.art = { ...(UI.filters.art || {q:'', etat:''}), cat:b.dataset.c }; UI.route = 'stock_articles'; render(); window.scrollTo(0,0); break;
   case 'art-open': { const a = articleById(b.dataset.id); if (a) articleModal(a); else { accessDenied(S.currentCompany, 'article'); toast('Article introuvable dans cette entreprise.', true); } break; }
   case 'inv-new': if (can('stock_gerer')) invNewModal(); break;
   case 'inv-open': UI.invId = b.dataset.id; render(); break;
@@ -13063,7 +13144,7 @@ const MENU = [
   { t:'Trésorerie', i:'cash', rs:[['caisse','Caisse'],['bons_e','Bons d’entrée'],['bons_s','Bons de sortie'],['banques','Banques et chèques'],['rappro','Rapprochement bancaire']] },
   { t:'Comptabilité', i:'book', rs:[['journal','Journaux / écritures'],['clients','Clients'],['fournisseurs','Fournisseurs'],['immos','Inventaire'],['controles','Contrôles']] },
   { t:'Paie', i:'pay', rs:[['paie','Paie'],['salaries','Salariés'],['paie_etats','États de paie']] },
-  { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
+  { t:'Stock', i:'list', rs:[['stock','Vue d’ensemble'],['stock_articles','Articles'],['stock_cats','Catégories'],['stock_mvts','Mouvements'],['stock_inv','Inventaires'],['stock_alertes','Alertes'],['stock_rapports','Rapports']] },
   { t:'Interventions', i:'wrench', b:['itv_mes','itv_demandes'], rs:[['itv','Vue d’ensemble'],['itv_mes','Mes interventions'],['itv_demandes','Demandes'],['itv_planning','Planning'],['itv_commandes','Bons de commande'],['itv_livraisons','Livraisons'],['itv_contrats','Contrats'],['itv_equip','Appareils et sites']] },
   { t:'Flotte', i:'truck', rs:[['flotte','Vue d’ensemble'],['flotte_vehicules','Véhicules et motos'],['flotte_conducteurs','Conducteurs'],['flotte_ops','Carburant, entretien…'],['flotte_rapports','Rentabilité']] },
   { sep:true },
