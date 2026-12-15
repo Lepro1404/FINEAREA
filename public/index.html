@@ -3732,7 +3732,7 @@ function pgDashboard(){
   if (can('stock_voir')){
     const s = stockStats(co);
     blocks.push(`<h2 class="dash-h">Stock</h2><div class="kpis">${kpi('Valeur du stock', money(s.valeur, co), 'Coût moyen pondéré', 'stock', 'main')}${kpi('Articles actifs', `${s.n}`, `${depotsOf(co).length} dépôt(s)`, 'stock_articles')}
-      ${kpi('Articles en rupture', `${s.rupture.length}`, s.rupture.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', s.rupture.length?'hot':'')}${kpi('Sous le seuil minimum', `${s.faible.length}`, s.faible.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', s.faible.length?'hot':'')}
+      ${kpi('Articles en rupture', `${s.rupture.length}`, s.rupture.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', s.rupture.length?'hot':'')}${kpi('Sous le seuil d’alerte', `${s.faible.length}`, s.faible.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', s.faible.length?'hot':'')}
       ${kpi('Entrées de l’exercice', money(s.ent, co), 'Valorisées', 'stock_mvts')}${kpi('Sorties de l’exercice', money(s.sor, co), 'Au coût moyen', 'stock_mvts')}</div>`);
   }
   if (can('flotte_voir')){
@@ -9221,7 +9221,7 @@ const ALERT_CATS = {
   paie_valid:['Personnel','Paie en attente de validation','info','paie_voir','paie','','👥'],
   paie_impayee:['Personnel','Salaires non réglés','warn','paie_voir','paie','','👥'],
   stock_rupture:['Stock','Article en rupture','urg','stock_voir','stock_alertes','','📦'],
-  stock_faible:['Stock','Stock sous le seuil minimum','warn','stock_voir','stock_alertes','','📦'],
+  stock_faible:['Stock','Stock sous le seuil d’alerte','warn','stock_voir','stock_alertes','','📦'],
   lot_perime:['Stock','Lot périmé en stock','urg','clinique_pharma','cl_pharma','','⌛'],
   lot_proche:['Stock','Péremption proche','warn','clinique_pharma','cl_pharma','','⌛']
 };
@@ -9757,8 +9757,7 @@ function stockIdx(co){
 function stockEtat(a, co){
   const q = stockIdx(co).q(a.id);
   if (q <= 0) return ['danger','Rupture'];
-  if (+a.stockMin > 0 && q <= +a.stockMin) return ['warn','Stock faible'];
-  if (+a.stockMax > 0 && q > +a.stockMax) return ['info','Surstock'];
+  if (+a.stockMin > 0 && q <= +a.stockMin) return ['warn','Stock faible'];   // seuil d’alerte facultatif (le stock maximum n’est plus utilisé)
   return ['good','Normal'];
 }
 const etatTag = (a, co) => { const [c,l] = stockEtat(a, co); return `<span class="tag ${c}">${l}</span>`; };
@@ -9881,9 +9880,9 @@ function pgStock(){
   const acts = can('stock_gerer') ? `<button class="btn" data-act="stk-op" data-t="ENT">Entrée</button><button class="btn" data-act="stk-op" data-t="SOR">Sortie</button><button class="btn secondary" data-act="stk-op" data-t="TRS">Transfert</button>` : '';
   return pageHead('Stock', `${esc(co.nom)} · ${depotsOf(co).length} dépôt(s)`, acts) + stockTabs('stock') + `
   <div class="kpis">${kpi('Valeur du stock', money(st.valeur, co), 'Coût moyen pondéré', 'stock_rapports', 'main')}${kpi('Articles actifs', `${st.n}`, '', 'stock_articles')}
-    ${kpi('Ruptures', `${st.rupture.length}`, st.rupture.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', st.rupture.length?'hot':'')}${kpi('Sous le seuil minimum', `${st.faible.length}`, st.faible.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', st.faible.length?'hot':'')}
-    ${kpi('Surstocks', `${st.sur.length}`, '', 'stock_alertes')}${kpi('Entrées de l’exercice', money(st.ent, co), 'Valorisées', 'stock_mvts')}${kpi('Sorties de l’exercice', money(st.sor, co), 'Valorisées au coût moyen', 'stock_mvts')}</div>
-  ${(st.rupture.length + st.faible.length) ? `<section class="card"><h2>Alertes</h2>${[...st.rupture, ...st.faible].slice(0,8).map(a=>`<div class="alert ${stockEtat(a, co)[0]}">⚠ ${esc(stockEtat(a, co)[1].toUpperCase())} — ${esc(a.ref)} ${esc(a.nom)} : ${fmt(idx.q(a.id))} ${esc(a.unite||'')} (minimum ${fmt(a.stockMin||0)})</div>`).join('')}</section>` : ''}
+    ${kpi('Ruptures', `${st.rupture.length}`, st.rupture.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', st.rupture.length?'hot':'')}${kpi('Sous le seuil d’alerte', `${st.faible.length}`, st.faible.slice(0,3).map(a=>a.ref).join(', '), 'stock_alertes', st.faible.length?'hot':'')}
+    ${kpi('Entrées de l’exercice', money(st.ent, co), 'Valorisées', 'stock_mvts')}${kpi('Sorties de l’exercice', money(st.sor, co), 'Valorisées au coût moyen', 'stock_mvts')}</div>
+  ${(st.rupture.length + st.faible.length) ? `<section class="card"><h2>Alertes</h2>${[...st.rupture, ...st.faible].slice(0,8).map(a=>`<div class="alert ${stockEtat(a, co)[0]}">⚠ ${esc(stockEtat(a, co)[1].toUpperCase())} — ${esc(a.ref)} ${esc(a.nom)} : ${fmt(idx.q(a.id))} ${esc(a.unite||'')} (seuil d’alerte ${fmt(a.stockMin||0)})</div>`).join('')}</section>` : ''}
   <section class="card"><h2>Derniers mouvements</h2>${mvTable(co, last)}</section>`;
 }
 function mvTable(co, list){
@@ -9894,15 +9893,16 @@ function mvTable(co, list){
 }
 function pgStockArticles(){
   const co = company(), idx = stockIdx(co), f = UI.filters.art || (UI.filters.art = {q:'', cat:'', etat:''});
+  if (f.etat === 'Surstock') f.etat = '';
   const list = articlesOf(co).filter(a=>(!f.cat || a.categorie===f.cat) && (!f.etat || (f.etat==='inactif' ? a.actif===false : a.actif!==false && stockEtat(a, co)[1]===f.etat)) && (!f.q || norm([a.ref,a.nom,a.codeBarres,a.categorie].join(' ')).includes(norm(f.q)))).sort((a,b)=>a.ref.localeCompare(b.ref));
   const deps = depotsOf(co);
   return pageHead('Articles', 'Le stock affiché est calculé à partir des mouvements ; il ne se modifie pas à la main.', can('stock_gerer')?'<button class="btn" data-act="art-new">Nouvel article</button>':'') + stockTabs('stock_articles') + `
   <section class="card"><div class="row"><input data-flt="art.q" value="${esc(f.q)}" placeholder="Référence, désignation, code-barres" style="flex:1;min-width:200px">
     <select data-flt="art.cat" style="width:auto"><option value="">Toutes catégories</option>${stockCats(co).map(c=>`<option ${f.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
-    <select data-flt="art.etat" style="width:auto"><option value="">Tous les états</option>${['Rupture','Stock faible','Normal','Surstock','inactif'].map(e=>`<option value="${e}" ${f.etat===e?'selected':''}>${e==='inactif'?'Inactifs':e}</option>`).join('')}</select></div></section>
-  <section class="card"><div class="tablewrap"><table><thead><tr><th>Référence</th><th>Désignation</th><th>Catégorie</th>${deps.length>1?deps.map(d=>`<th class="n">${esc(d.nom)}</th>`).join(''):''}<th class="n">Stock</th><th class="n">Min.</th><th class="n">Prix achat</th><th class="n">Prix vente</th><th class="n">Valeur</th><th>État</th><th></th></tr></thead><tbody>
+    <select data-flt="art.etat" style="width:auto"><option value="">Tous les états</option>${['Rupture','Stock faible','Normal','inactif'].map(e=>`<option value="${e}" ${f.etat===e?'selected':''}>${e==='inactif'?'Inactifs':e}</option>`).join('')}</select></div></section>
+  <section class="card"><div class="tablewrap"><table><thead><tr><th>Référence</th><th>Désignation</th><th>Catégorie</th>${deps.length>1?deps.map(d=>`<th class="n">${esc(d.nom)}</th>`).join(''):''}<th class="n">Stock</th><th class="n">Prix achat</th><th class="n">Prix vente</th><th class="n">Valeur</th><th>État</th><th></th></tr></thead><tbody>
   ${list.length ? list.map(a=>`<tr class="${a.actif===false?'cancel':''}"><td><strong>${esc(a.ref)}</strong></td><td>${a.photo?`<img src="${a.photo}" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px">`:''}${esc(a.nom)}</td><td>${esc(a.categorie)}</td>${deps.length>1?deps.map(d=>`<td class="n">${fmt(idx.q(a.id, d.id))}</td>`).join(''):''}
-    <td class="n"><strong>${fmt(idx.q(a.id))}</strong> <small class="muted">${esc(a.unite||'')}</small></td><td class="n">${fmt(a.stockMin||0)}</td><td class="n">${fmt(a.prixAchat)}</td><td class="n">${fmt(a.prixVente)}</td><td class="n">${fmt(Math.max(0, idx.q(a.id))*idx.cmup(a.id))}</td><td>${a.actif===false?'<span class="tag mute">Inactif</span>':etatTag(a, co)}</td><td><button class="btn ghost sm" data-act="art-open" data-id="${a.id}">Fiche</button></td></tr>`).join('') : '<tr><td colspan="12" class="muted">Aucun article.</td></tr>'}
+    <td class="n"><strong>${fmt(idx.q(a.id))}</strong> <small class="muted">${esc(a.unite||'')}</small></td><td class="n">${fmt(a.prixAchat)}</td><td class="n">${fmt(a.prixVente)}</td><td class="n">${fmt(Math.max(0, idx.q(a.id))*idx.cmup(a.id))}</td><td>${a.actif===false?'<span class="tag mute">Inactif</span>':etatTag(a, co)}</td><td><button class="btn ghost sm" data-act="art-open" data-id="${a.id}">Fiche</button></td></tr>`).join('') : '<tr><td colspan="11" class="muted">Aucun article.</td></tr>'}
   </tbody></table></div></section>`;
 }
 /* ---------- catégories d’articles ---------- */
@@ -9966,11 +9966,13 @@ function articleModal(ex){
       <label class="f"><span>Catégorie</span><select id="a_categorie" ${ro?'disabled':''}>${[...stockCats(co), ...(a.categorie && !stockCats(co).includes(a.categorie) ? [a.categorie] : [])].map(c=>`<option ${a.categorie===c?'selected':''}>${esc(c)}</option>`).join('')}${ro?'':'<option value="__new">+ Nouvelle catégorie…</option>'}</select></label>
       <label class="f" id="a_catNewBox" style="display:none"><span>Nom de la nouvelle catégorie</span><input id="a_catNew" placeholder="Ex. Électroménager"></label>
       <label class="f"><span>Unité</span><select id="a_unite" ${ro?'disabled':''}>${(co.stock.unites||[]).map(c=>`<option ${a.unite===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
-      ${F('prixAchat','Prix d’achat HT','number')}${F('prixVente','Prix de vente HT','number')}${F('stockMin','Stock minimum','number')}${F('stockMax','Stock maximum (0 = aucun)','number')}
+      ${F('prixAchat','Prix d’achat HT','number')}${F('prixVente','Prix de vente HT','number')}
       <label class="f"><span>Fournisseur habituel</span><select id="a_fournisseurId" ${ro?'disabled':''}><option value="">—</option>${tiersOf(co,'fournisseur').map(t=>`<option value="${t.id}" ${a.fournisseurId===t.id?'selected':''}>${esc(t.nom)}</option>`).join('')}</select></label>
       ${F('emplacement','Emplacement (rayon, étagère…)')}${F('codeBarres','Code-barres')}
       ${!ex ? `${F('qteInit','Quantité initiale','number')}<label class="f"><span>Dépôt de la quantité initiale</span><select id="a_depInit">${depotOptions(co, a.depotDefaut)}</select></label>` : `<label class="f"><span>Stock actuel (calculé)</span><input value="${esc(fmt(idx.q(a.id)))} ${esc(a.unite||'')}" disabled></label>`}
     </div>
+    <details class="card" style="margin:10px 0;padding:10px 12px" ${+a.stockMin > 0 ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Alerte de stock faible (facultatif)${+a.stockMin > 0 ? ` : ${esc(fmt(a.stockMin))} ${esc(a.unite||'')}` : ''}</summary>
+      <label class="f" style="margin-top:8px"><span>Me prévenir quand le stock descend à (0 = pas d’alerte)</span><input id="a_stockMin" type="number" class="num" step="any" min="0" value="${esc(a.stockMin||0)}" ${ro?'disabled':''}></label></details>
     <label class="f"><span>Description</span><textarea id="a_description" rows="2" ${ro?'disabled':''}>${esc(a.description)}</textarea></label>
     <div class="row">${a.photo?`<img src="${a.photo}" alt="Photo de l’article" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">`:''}${ro?'':`<label class="f" style="width:auto"><span>Photo (facultative)</span><input type="file" id="a_photo" accept="image/*"></label>`}
       <label class="check"><input type="checkbox" id="a_actif" ${a.actif!==false?'checked':''} ${ro?'disabled':''}><span>Article actif</span></label></div>
@@ -9979,7 +9981,7 @@ function articleModal(ex){
       {label: ro ? 'Fermer' : 'Annuler'},
       ...(ro ? [] : [{label: ex ? 'Enregistrer' : 'Créer l’article', kind:'', run: async w=>{
         const g = k => w.querySelector('#a_'+k), num = k => parseFloat(g(k).value) || 0;
-        const d = { ref:g('ref').value.trim().toUpperCase(), nom:g('nom').value.trim(), categorie:g('categorie').value, unite:g('unite').value, prixAchat:num('prixAchat'), prixVente:num('prixVente'), stockMin:num('stockMin'), stockMax:num('stockMax'),
+        const d = { ref:g('ref').value.trim().toUpperCase(), nom:g('nom').value.trim(), categorie:g('categorie').value, unite:g('unite').value, prixAchat:num('prixAchat'), prixVente:num('prixVente'), stockMin:num('stockMin'),
           fournisseurId:g('fournisseurId').value, emplacement:g('emplacement').value.trim(), codeBarres:g('codeBarres').value.trim(), description:g('description').value.trim(), actif:g('actif').checked };
         if (!d.ref || !d.nom) throw new Error('Référence et désignation obligatoires.');
         if (articlesOf(co).some(x=>x.id!==a.id && x.ref===d.ref)) throw new Error(`La référence ${d.ref} existe déjà.`);
@@ -10137,9 +10139,9 @@ async function invValider(co, x){
 }
 function pgStockAlertes(){
   const co = company(), idx = stockIdx(co), arts = articlesOf(co).filter(a=>a.actif!==false);
-  const groups = [['Rupture','danger'],['Stock faible','warn'],['Surstock','info']];
-  return pageHead('Alertes de stock', 'Rupture : stock nul ou négatif · Stock faible : inférieur ou égal au minimum · Surstock : supérieur au maximum.') + stockTabs('stock_alertes') + groups.map(([g, c])=>{ const l = arts.filter(a=>stockEtat(a, co)[1]===g);
-    return `<section class="card"><h2>${g} (${l.length})</h2>${l.length ? `<div class="tablewrap"><table><thead><tr><th>Article</th><th>Catégorie</th><th class="n">Stock</th><th class="n">Minimum</th><th class="n">Maximum</th><th>Fournisseur</th></tr></thead><tbody>${l.map(a=>`<tr><td><span class="tag ${c}">⚠</span> <strong>${esc(a.ref)}</strong> ${esc(a.nom)}</td><td>${esc(a.categorie)}</td><td class="n">${fmt(idx.q(a.id))}</td><td class="n">${fmt(a.stockMin||0)}</td><td class="n">${a.stockMax?fmt(a.stockMax):'—'}</td><td>${esc(tiersById(a.fournisseurId)?.nom||'')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucun article.</p>'}</section>`; }).join('');
+  const groups = [['Rupture','danger'],['Stock faible','warn']];
+  return pageHead('Alertes de stock', 'Rupture : stock nul ou négatif · Stock faible : stock descendu au seuil d’alerte choisi dans la fiche de l’article (facultatif).') + stockTabs('stock_alertes') + groups.map(([g, c])=>{ const l = arts.filter(a=>stockEtat(a, co)[1]===g);
+    return `<section class="card"><h2>${g} (${l.length})</h2>${l.length ? `<div class="tablewrap"><table><thead><tr><th>Article</th><th>Catégorie</th><th class="n">Stock</th><th class="n">Seuil d’alerte</th><th>Fournisseur</th></tr></thead><tbody>${l.map(a=>`<tr><td><span class="tag ${c}">⚠</span> <strong>${esc(a.ref)}</strong> ${esc(a.nom)}</td><td>${esc(a.categorie)}</td><td class="n">${fmt(idx.q(a.id))}</td><td class="n">${+a.stockMin ? fmt(a.stockMin) : '—'}</td><td>${esc(tiersById(a.fournisseurId)?.nom||'')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aucun article.</p>'}</section>`; }).join('');
 }
 function pgStockRapports(){
   const co = company(), idx = stockIdx(co), arts = articlesOf(co), deps = depotsOf(co, true);
@@ -10407,7 +10409,7 @@ async function sageImportFile(file){
 }
 
 function exportStockMv(){ const co = company(); csv(`mouvements_stock_${slug(co.nom)}.csv`, ['Date','Heure','N°','Type','Référence','Article','Dépôt','Stock avant','Quantité','Stock après','Document','Tiers','Utilisateur','Commentaire'], mvsOf(co).sort((a,b)=>a.ts.localeCompare(b.ts)).map(m=>[frDate(m.date), csvQ(frDateTime(m.ts).slice(-5)), csvQ(m.numero), csvQ(MV_TYPES[m.type]?.[0]), csvQ(m.artRef), csvQ(m.artNom), csvQ(depotNom(co, m.depot)), csvN(m.avant)||'0', csvN(m.qte), csvN(m.apres)||'0', csvQ(m.docNum), csvQ(m.tiers), csvQ(m.user), csvQ(m.commentaire)])); }
-function exportStock(){ const co = company(), idx = stockIdx(co); csv(`etat_stock_${slug(co.nom)}.csv`, ['Référence','Désignation','Catégorie','Unité','Stock','Minimum','Maximum','Coût moyen','Valeur','Prix de vente','État'], articlesOf(co).map(a=>[csvQ(a.ref), csvQ(a.nom), csvQ(a.categorie), csvQ(a.unite), csvN(idx.q(a.id))||'0', csvN(a.stockMin), csvN(a.stockMax), csvN(idx.cmup(a.id)), csvN(Math.max(0,idx.q(a.id))*idx.cmup(a.id)), csvN(a.prixVente), csvQ(stockEtat(a, co)[1])])); }
+function exportStock(){ const co = company(), idx = stockIdx(co); csv(`etat_stock_${slug(co.nom)}.csv`, ['Référence','Désignation','Catégorie','Unité','Stock','Seuil d’alerte','Coût moyen','Valeur','Prix de vente','État'], articlesOf(co).map(a=>[csvQ(a.ref), csvQ(a.nom), csvQ(a.categorie), csvQ(a.unite), csvN(idx.q(a.id))||'0', csvN(a.stockMin), csvN(idx.cmup(a.id)), csvN(Math.max(0,idx.q(a.id))*idx.cmup(a.id)), csvN(a.prixVente), csvQ(stockEtat(a, co)[1])])); }
 
 /* =====================================================================
    34. GESTION DE FLOTTE (module optionnel par entreprise)
