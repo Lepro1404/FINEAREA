@@ -484,6 +484,55 @@ label.busy{ opacity:.6; pointer-events:none; }
 .msg-row .btn{ flex:none; height:40px; }
 .msg-att{ display:flex; align-items:center; gap:6px; margin-bottom:6px; font-size:.9em; }
 .msg-att span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.msg-comp{ position:relative; }
+.msg-emob, .msg-mic{ flex:none; padding:0 10px; font-size:1.15em; display:inline-flex; align-items:center; justify-content:center; }
+.msg-mic{ width:44px; padding:0; }
+.msg-mic svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.msg-comp.empty #msgSendBtn{ display:none; }
+.msg-comp:not(.empty) .msg-mic{ display:none; }
+.msg-emob.on{ background:color-mix(in srgb, currentColor 12%, transparent); }
+.msg-emo{ position:absolute; left:8px; right:8px; bottom:calc(100% + 6px); z-index:30; background:var(--card,#fff); color:inherit; border:1px solid var(--border); border-radius:14px; box-shadow:0 12px 32px rgba(0,0,0,.2); display:flex; flex-direction:column; height:min(330px, 50vh); overflow:hidden; }
+.msg-emo-t{ display:flex; gap:2px; padding:4px 6px 0; border-bottom:1px solid var(--border); flex:none; }
+.msg-emo-t button{ border:0; background:none; color:inherit; font:inherit; font-weight:600; padding:8px 12px; border-bottom:2px solid transparent; cursor:pointer; }
+.msg-emo-t button.on{ border-bottom-color:var(--accent,#1f4e8c); color:var(--accent,#1f4e8c); }
+.msg-emo-t .msg-emo-x{ margin-left:auto; color:var(--muted,#667); }
+.msg-emo-c{ display:flex; gap:2px; padding:4px 6px; overflow-x:auto; border-bottom:1px solid var(--border); flex:none; }
+.msg-emo-c button{ border:0; background:none; font-size:1.2em; padding:4px 8px; border-radius:8px; cursor:pointer; opacity:.55; flex:none; }
+.msg-emo-c button.on{ opacity:1; background:color-mix(in srgb, currentColor 10%, transparent); }
+.msg-emo-g{ display:grid; grid-template-columns:repeat(auto-fill, minmax(42px, 1fr)); align-content:start; gap:2px; padding:6px; overflow-y:auto; min-height:0; flex:1; -webkit-overflow-scrolling:touch; }
+.msg-emo-g button{ border:0; background:none; font-size:1.6em; line-height:1; height:44px; border-radius:8px; cursor:pointer; padding:0; font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; }
+.msg-emo-g button:hover, .msg-stk-g button:hover{ background:color-mix(in srgb, currentColor 9%, transparent); }
+.msg-emo-none{ grid-column:1 / -1; padding:18px; text-align:center; margin:0; }
+.msg-stk-g{ display:grid; grid-template-columns:repeat(auto-fill, minmax(86px, 1fr)); align-content:start; gap:6px; padding:8px; overflow-y:auto; min-height:0; flex:1; -webkit-overflow-scrolling:touch; }
+.msg-stk-g button{ border:0; background:none; padding:4px; border-radius:12px; cursor:pointer; }
+.msg-stk-g img{ width:100%; max-width:100px; aspect-ratio:1; display:block; margin:auto; pointer-events:none; }
+.msg-b.bare .msg-bb{ background:none !important; box-shadow:none; padding:0 2px; }
+.msg-stk{ display:block; width:136px; height:136px; user-select:none; -webkit-user-select:none; }
+.msg-tx.big{ font-size:2.7em; line-height:1.15; font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; }
+.msg-voice{ display:flex; align-items:center; gap:9px; width:min(260px, 62vw); padding:3px 0 1px; }
+.msg-vp{ flex:none; width:40px; height:40px; border-radius:50%; border:0; background:var(--accent,#1f4e8c); color:#fff; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+.msg-vp svg{ width:18px; height:18px; }
+.msg-voice.load .msg-vp{ animation:msgRecPulse 1s infinite; }
+.msg-vw{ position:relative; flex:1; height:32px; cursor:pointer; min-width:0; }
+.msg-vb{ position:absolute; inset:0; display:flex; align-items:center; gap:2px; pointer-events:none; }
+.msg-vb i{ flex:1; min-width:2px; border-radius:2px; background:color-mix(in srgb, currentColor 28%, transparent); }
+.msg-vb i.on{ background:var(--accent,#1f4e8c); }
+.msg-vx{ flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:3px; font-size:.76em; color:var(--muted,#667); min-width:34px; font-variant-numeric:tabular-nums; }
+.msg-vr{ display:none; border:0; border-radius:8px; padding:1px 6px; font:inherit; font-weight:700; background:color-mix(in srgb, currentColor 12%, transparent); color:inherit; cursor:pointer; }
+.msg-voice.on .msg-vr{ display:inline-block; }
+.msg-rec{ display:flex; align-items:center; gap:10px; min-height:40px; }
+.msg-rec .btn{ height:40px; flex:none; }
+.msg-rec-x{ padding:0 10px; font-size:1.1em; }
+.msg-rec-dot{ width:12px; height:12px; border-radius:50%; background:#dc2626; animation:msgRecPulse 1s infinite; flex:none; }
+.msg-rec.full .msg-rec-dot, .msg-rec.send .msg-rec-dot, .msg-rec.wait .msg-rec-dot{ animation:none; background:#94a3b8; }
+.msg-rec-t{ font-variant-numeric:tabular-nums; font-weight:700; min-width:38px; }
+.msg-rec-m{ flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.msg-rec-m small{ color:var(--muted,#667); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.msg-rec-lv{ height:6px; border-radius:3px; background:color-mix(in srgb, currentColor 10%, transparent); overflow:hidden; }
+.msg-rec-lv i{ display:block; height:100%; background:#16a34a; transform-origin:left center; transform:scaleX(.06); transition:transform .12s linear; }
+@keyframes msgRecPulse{ 50%{ opacity:.3; } }
+@media (prefers-reduced-motion:reduce){ .msg-rec-dot, .msg-voice.load .msg-vp{ animation:none; } }
+@media (max-width:420px){ .msg-row{ gap:6px; } .msg-clip, .msg-emob{ padding:0 8px; } }
 .msg-empty{ margin:auto; text-align:center; padding:24px; max-width:420px; }
 .msg-empty svg{ width:46px; height:46px; fill:none; stroke:currentColor; stroke-width:1.5; opacity:.5; }
 .toast.msg-toast{ pointer-events:auto; padding:0; }
@@ -13573,6 +13622,7 @@ function msgOn(cid){
   return !!(cid && window.FNMSG && Store.mode === 'db' && u && !u.implicit && !isAdminG(u) && accessOf(u, cid) && canCompany(cid));
 }
 function msgReset(){
+  if (MSG.rec) msgRecCancel(); if (VOICE && VOICE.id) voiceStop(); MSG.emo = null;
   MSG.urls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch(e){} });
   Object.assign(MSG, { co:null, user:null, me:null, admin:false, people:[], groups:[], roster:null, convs:new Map(), reads:new Map(), max:0, loaded:false, loading:null, err:'', open:null, thread:null, dec:new Map(), urls:new Map(), drafts:{}, attach:null, sending:false, got:new Set(), lastN:null, pres:new Map(), ttls:new Map(), keyOf:new Map(), oldKeys:null, oldKeysP:null });
 }
@@ -13580,6 +13630,7 @@ function msgReset(){
 function msgSyncCo(){
   if (!window.FNMSG) return;
   const cid = S.currentCompany, u = currentUser(), on = msgOn(cid);
+  if (UI.route !== 'messagerie'){ if (MSG.rec) msgRecCancel(); if (VOICE && VOICE.id) voiceStop(); MSG.emo = null; }   // page quittée : enregistrement annulé, lecture arrêtée
   window.FNMSG.co = on ? cid : null;
   window.FNMSG.onTick = msgTick; window.FNMSG.onCalls = callOnRing; window.FNMSG.onPres = (co, p) => { if (co === MSG.co && MSG.loaded) msgPresSet(p); };
   if (!on){ if (MSG.co) msgReset(); msgBadges(); return; }
@@ -13671,10 +13722,18 @@ async function msgOpen(m){
       if (!o) for (const k of await msgOldKeys()){ o = await Vault.open(MSG.co, m.body, k.key); if (o){ MSG.keyOf.set(m.id, k.key); msgKeepKey(k.raw); break; } }
     } else o = JSON.parse(m.body);
   }catch(e){ o = null; }
-  const v = o && typeof o === 'object' ? { t: typeof o.t === 'string' ? o.t : '', f: o.f && typeof o.f === 'object' ? { name:String(o.f.name || 'fichier'), type:String(o.f.type || ''), size:+o.f.size || 0 } : null } : { t:null, f:null, bad:true };
+  const v = msgNorm(o, m);
+  MSG.dec.set(m.id, v); return v;
+}
+/* contenu déchiffré → forme connue (texte, pièce jointe, note vocale, sticker, trace d’appel…) */
+function msgNorm(o, m){
+  const f = o && o.f && typeof o.f === 'object' ? o.f : null;
+  const v = o && typeof o === 'object' ? { t: typeof o.t === 'string' ? o.t : '', f: f ? { name:String(f.name || 'fichier'), type:String(f.type || ''), size:+f.size || 0 } : null } : { t:null, f:null, bad:true };
+  if (v.f && msgIsVoice(v.f)){ v.f.dur = Math.max(0, Math.min(3600, +f.dur || 0)); if (typeof f.w === 'string' && /^[0-9]{1,64}$/.test(f.w)) v.f.w = f.w; }   // note vocale : durée et forme d’onde
+  if (o && typeof o.s === 'string' && o.s.length < 40) v.s = o.s;                                                                                  // sticker
   if (o && !m.enc && o.c && typeof o.c === 'object' && ['missed', 'declined', 'done', 'busy'].includes(o.c.s)) v.c = { v: o.c.v ? 1 : 0, s:o.c.s, d: Math.max(0, Math.round(+o.c.d || 0)) };   // trace d’appel notée par le serveur
   if (o && !m.enc && o.e && typeof o.e === 'object' && MSG_TTLS.some(x=>x[0] === +o.e.s)) v.e = { s: +o.e.s };   // messages éphémères activés ou désactivés
-  MSG.dec.set(m.id, v); return v;
+  return v;
 }
 async function msgFileUrl(m){
   const f = m.file; if (!f) return null;
@@ -13865,6 +13924,7 @@ window.addEventListener('focus', ()=>msgMarkRead());
 /* ---------- ouverture d’une conversation ---------- */
 function msgGo(conv){ UI.route = 'messagerie'; UI.navOpen = false; render(); msgOpenConv(conv); }
 async function msgOpenConv(conv){
+  if (MSG.rec) msgRecCancel(); if (VOICE && VOICE.id) voiceStop(); MSG.emo = null;
   MSG.open = conv; MSG.attach = null;
   if (!MSG.thread || MSG.thread.conv !== conv) MSG.thread = { conv, list:[], more:false, loading:true };
   msgRefresh(true);
@@ -13920,7 +13980,7 @@ async function msgSend(){
     MSG.dec.set(j.message.id, { t:text, f:meta });
     if (a && fileId){ MSG.urls.set(fileId, URL.createObjectURL(a.file)); }
     msgAdd(j.message); msgSetRead({ conv, user:MSG.me, last:j.message.id });
-    ta.value = ''; delete MSG.drafts[conv]; MSG.attach = null; msgAutoGrow(ta);
+    ta.value = ''; delete MSG.drafts[conv]; MSG.attach = null; msgAutoGrow(ta); msgCompEmpty();
   }catch(e){ toast(e.message || 'Message non envoyé.', true); }
   finally{ MSG.sending = false; }
   msgRefresh(true); msgComposerState(); $('#msgText')?.focus({ preventScroll:true });
@@ -13972,8 +14032,9 @@ function msgPreview(m){
   if (d.c) return '📞 ' + msgCallLabel(m, d.c);
   if (d.e) return '⏱ Messages éphémères ' + (d.e.s ? ': ' + msgTtlName(d.e.s) : 'désactivés');
   const who = m.sender === MSG.me ? 'Vous : ' : (msgDeptOf(m.conv) ? msgName(m.sender).split(' ')[0] + ' : ' : '');
+  if (d.s) return who + '✨ Sticker' + (msgStk(d.s) ? ' « ' + msgStk(d.s).label + ' »' : '');
   const txt = (d.t || '').replace(/\s+/g, ' ').trim();
-  return who + (txt || (d.f ? (d.f.type === 'application/pdf' ? '📄 PDF' : '📷 Photo') : ''));
+  return who + (txt || (d.f ? (msgIsVoice(d.f) ? '🎤 Note vocale (' + msgDur(d.f.dur) + ')' : d.f.type === 'application/pdf' ? '📄 PDF' : '📷 Photo') : ''));
 }
 function msgListHtml(){
   const q = norm(MSG.q || ''), co = company();
@@ -14004,7 +14065,7 @@ function msgBubble(m, prev, reads){
   const head = grp && !mine && (!prev || prev.sender !== m.sender || msgDay(prev.at) !== msgDay(m.at)) ? `<div class="msg-who">${esc(msgName(m.sender))}</div>` : '';
   let file = '';
   if (d.f && m.file){
-    file = d.f.type === 'application/pdf'
+    file = msgIsVoice(d.f) ? msgVoiceHtml(m, d) : d.f.type === 'application/pdf'
       ? `<button type="button" class="msg-pdf" data-act="msg-file" data-id="${m.id}">📄 <span>${esc(d.f.name)}</span><small>${esc(msgSize(d.f.size || m.file.size || 0))} · Ouvrir</small></button>`
       : `<button type="button" class="msg-img" data-act="msg-file" data-id="${m.id}" aria-label="Agrandir la photo"><img alt="${esc(d.f.name)}" data-msgimg="${m.id}"></button>`;
   }
@@ -14015,7 +14076,9 @@ function msgBubble(m, prev, reads){
     else state = (reads.get(msgPeer(m.conv)) || 0) >= m.id ? ' · <span class="msg-lu">Lu</span>' : ' · Envoyé';
   }
   const text = d.bad ? '<em class="muted">Message illisible (clé de l’entreprise indisponible sur cet appareil)</em>' : esc(d.t || '').replace(/\n/g, '<br>');
-  return `<div class="msg-b ${mine ? 'me' : 'them'}" data-mid="${m.id}">${head}<div class="msg-bb">${file}${text ? `<div class="msg-tx">${text}</div>` : ''}<div class="msg-meta">${m.exp ? `<span title="S’efface le ${esc(frDateTime(m.exp))}">⏱ </span>` : ''}${esc(msgTime(m.at))}${state}</div></div></div>`;
+  const big = !d.bad && !file && !d.s ? msgEmojiOnly(d.t) : 0, sk = d.s && msgStk(d.s);
+  const stk = d.s ? (sk ? `<img class="msg-stk" src="${msgStkUrl(d.s)}" alt="Sticker : ${esc(sk.label)}" draggable="false">` : '<div class="msg-tx"><em class="muted">Sticker</em></div>') : '';
+  return `<div class="msg-b ${mine ? 'me' : 'them'}${sk || big ? ' bare' : ''}" data-mid="${m.id}">${head}<div class="msg-bb">${file}${stk}${text ? `<div class="msg-tx${big ? ' big' : ''}">${text}</div>` : ''}<div class="msg-meta">${m.exp ? `<span title="S’efface le ${esc(frDateTime(m.exp))}">⏱ </span>` : ''}${esc(msgTime(m.at))}${state}</div></div></div>`;
 }
 function msgThreadHtml(){
   const t = MSG.thread; if (!t) return '';
@@ -14046,11 +14109,14 @@ function msgComposerHtml(){
   const conv = MSG.open; if (!conv) return '';
   const peer = msgPeer(conv), closed = peer && !msgPerson(peer);
   if (closed) return `<div class="msg-comp"><p class="muted" style="margin:0">Cette personne ne fait plus partie de l’entreprise : vous ne pouvez plus lui écrire.</p></div>`;
-  const a = MSG.attach;
-  return `<form class="msg-comp" id="msgForm" autocomplete="off">
+  if (MSG.rec && MSG.rec.conv === conv) return `<form class="msg-comp" id="msgForm" autocomplete="off">${msgRecBarHtml()}</form>`;
+  const a = MSG.attach, rec = msgRecSupported(), empty = rec && !a && !(MSG.drafts[conv] || '').trim();
+  return `<form class="msg-comp${empty ? ' empty' : ''}" id="msgForm" autocomplete="off">${msgEmoHtml()}
     ${a ? `<div class="msg-att">${a.type === 'application/pdf' ? '📄' : '📷'} <span>${esc(a.name)}</span> <small>${esc(msgSize(a.file.size))}</small><button type="button" class="btn ghost sm" data-act="msg-unattach" aria-label="Retirer la pièce jointe">✕</button></div>` : ''}
     <div class="msg-row"><label class="btn ghost msg-clip" title="Joindre une photo ou un PDF" aria-label="Joindre une photo ou un PDF">📎<input type="file" id="msgFile" class="sr" accept="image/*,application/pdf"></label>
+    <button type="button" class="btn ghost msg-emob${MSG.emo ? ' on' : ''}" data-act="msg-emo" title="Émojis et stickers" aria-label="Émojis et stickers" aria-expanded="${!!MSG.emo}">😊</button>
     <textarea id="msgText" rows="1" maxlength="${MSG_TEXT_MAX}" placeholder="Votre message…" aria-label="Votre message">${esc(MSG.drafts[conv] || '')}</textarea>
+    ${rec ? `<button type="button" class="btn msg-mic" data-act="msg-rec" title="Enregistrer une note vocale" aria-label="Enregistrer une note vocale">${MSG_MIC_ICON}</button>` : ''}
     <button type="submit" class="btn" id="msgSendBtn">Envoyer</button></div></form>`;
 }
 function pgMessagerie(){
@@ -14064,7 +14130,7 @@ function pgMessagerie(){
       <div class="msg-list" id="msgList">${msgListHtml()}</div>
     </aside>
     <section class="msg-main card" aria-label="Conversation">
-      ${MSG.open ? `<header class="msg-h" id="msgHead">${msgHeadHtml()}</header><div class="msg-thread" id="msgThread" aria-live="polite">${msgThreadHtml()}</div><div id="msgCompBox">${msgComposerHtml()}</div>`
+      ${MSG.open ? `<header class="msg-h" id="msgHead">${msgHeadHtml()}</header><div class="msg-thread" id="msgThread" aria-live="polite">${msgThreadHtml()}</div><div id="msgCompBox" data-sig="${esc(msgCompSig())}">${msgComposerHtml()}</div>`
         : `<div class="msg-empty">${icon('chat')}<p><strong>Choisissez une conversation</strong><br>ou écrivez à un collègue avec « Nouveau message ».</p><p class="muted" style="font-size:.88em">Seuls les participants lisent une conversation privée, et seuls les membres d’un département lisent son groupe${MSG.admin ? ' (ainsi que les administrateurs de l’entreprise)' : ''}.</p></div>`}
     </section></div>`;
 }
@@ -14076,17 +14142,17 @@ function msgRefresh(scrollEnd){
   if (!MSG.open) return;
   const hd = $('#msgHead'); if (hd) hd.innerHTML = msgHeadHtml();
   const box = $('#msgThread'); if (box){ const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.innerHTML = msgThreadHtml(); if (scrollEnd || atEnd) box.scrollTop = box.scrollHeight; }
-  const cb = $('#msgCompBox'); if (cb && !$('#msgForm') !== !msgComposerHtml().includes('msgForm')) cb.innerHTML = msgComposerHtml();
-  const att = $('#msgForm'); if (att){ const has = !!att.querySelector('.msg-att'); if (has !== !!MSG.attach){ const keep = $('#msgText')?.value; cb.innerHTML = msgComposerHtml(); if (keep !== undefined) $('#msgText').value = keep; } }
+  msgCompSync();
   msgHydrate();
 }
 function msgAfterRender(scrollEnd){
   if (UI.route !== 'messagerie') return;
   const box = $('#msgThread'); if (box && scrollEnd) box.scrollTop = box.scrollHeight;
   const ta = $('#msgText'); if (ta) msgAutoGrow(ta);
-  msgHydrate(); msgComposerState();
+  msgHydrate(); msgComposerState(); msgCompEmpty();
 }
 async function msgHydrate(){
+  voiceUi();
   for (const img of $$('img[data-msgimg]')){
     if (img.src) continue;
     const m = MSG.thread?.list.find(x=>x.id === +img.dataset.msgimg); if (!m) continue;
@@ -14123,7 +14189,7 @@ document.addEventListener('click', async e=>{
   try{ switch (act){
     case 'msg-go': b.closest('.toast')?.remove(); msgGo(b.dataset.conv); break;
     case 'msg-open': msgOpenConv(b.dataset.conv); break;
-    case 'msg-back': MSG.open = null; MSG.thread = null; render(); break;
+    case 'msg-back': if (MSG.rec) msgRecCancel(); voiceStop(); MSG.emo = null; MSG.open = null; MSG.thread = null; render(); break;
     case 'msg-new': msgNewModal(); break;
     case 'msg-older': msgOlder(); break;
     case 'msg-ttl': msgTtlModal(MSG.open); break;
@@ -14151,7 +14217,7 @@ document.addEventListener('keydown', e=>{
   e.preventDefault(); msgSend();
 });
 document.addEventListener('input', e=>{
-  if (e.target.id === 'msgText'){ if (MSG.open) MSG.drafts[MSG.open] = e.target.value; msgAutoGrow(e.target); }
+  if (e.target.id === 'msgText'){ if (MSG.open) MSG.drafts[MSG.open] = e.target.value; msgAutoGrow(e.target); msgCompEmpty(); }
   if (e.target.id === 'msgQ'){ MSG.q = e.target.value; const l = $('#msgList'); if (l) l.innerHTML = msgListHtml(); }
 });
 document.addEventListener('change', async e=>{
@@ -14160,6 +14226,390 @@ document.addEventListener('change', async e=>{
   if (!f) return;
   try{ MSG.attach = await msgPrepFile(f); msgRefresh(); }catch(err){ toast(err.message, true); }
 });
+
+/* =====================================================================
+   30 bis (suite). NOTES VOCALES, ÉMOJIS ET STICKERS
+   • Note vocale : enregistrée sur l’appareil (2 minutes au plus), convertie
+     en WAV (12 kHz, mono) pour être lue partout, iPhone compris, puis
+     chiffrée avec la clé de l’entreprise comme une photo ou un PDF.
+     Si la conversion échoue sur iPhone, le M4A d’origine est envoyé.
+   • Émojis : panneau au-dessus de la zone de saisie (récents gardés sur
+     l’appareil). Un message fait d’un à trois émojis s’affiche en grand.
+   • Stickers : dessins Finarea fabriqués ici (aucun téléchargement) ;
+     le message ne contient que le nom du sticker, chiffré comme le reste.
+   ===================================================================== */
+const MSG_VOICE_MAX = 120, MSG_VOICE_RATE = 12000, MSG_VOICE_BARS = 36;
+const MSG_MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>';
+const MSG_PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>';
+const MSG_PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></svg>';
+const msgDur = s => { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const msgIsVoice = f => !!f && /^audio\//.test(f.type || '');
+
+/* ---------- enregistrement ---------- */
+function msgRecSupported(){ return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && window.isSecureContext !== false); }
+function msgRecMime(){
+  const ok = t => { try{ return window.MediaRecorder.isTypeSupported(t); }catch(e){ return false; } };
+  const webkit = typeof window.GestureEvent !== 'undefined' || /iPhone|iPad|iPod/.test(navigator.userAgent || '');   // Safari (et tout navigateur sur iPhone) : M4A, qu’il sait relire
+  const list = webkit ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'] : ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  for (const t of list) if (ok(t)) return t;   // tout est converti en WAV ensuite
+  return '';
+}
+async function msgRecStart(){
+  const conv = MSG.open; if (!conv || MSG.rec || MSG.sending) return;
+  if ((typeof CALL !== 'undefined' && CALL.cur) || (typeof GC !== 'undefined' && GC.cur)){ toast('Terminez l’appel pour enregistrer une note vocale.', true); return; }
+  if (!msgRecSupported()){ toast('Ce navigateur ne permet pas d’enregistrer une note vocale. Mettez-le à jour ou essayez avec Chrome ou Safari.', true); return; }
+  voiceStop();
+  const r = MSG.rec = { conv, st:'wait', chunks:[], t0:0, secs:0 };
+  MSG.emo = null; msgCompSync();
+  let stream;
+  try{ stream = (await callMedia(false)).stream; }
+  catch(e){ if (MSG.rec === r) MSG.rec = null; msgCompSync(); toast(e.message || 'Micro indisponible.', true); return; }
+  if (MSG.rec !== r){ stream.getTracks().forEach(t=>t.stop()); return; }        // annulé pendant la demande d’autorisation
+  r.stream = stream;
+  try{
+    const mime = msgRecMime();
+    r.rec = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:64000 } : undefined);
+    r.mime = r.rec.mimeType || mime || '';
+    r.rec.ondataavailable = e=>{ if (e.data && e.data.size) r.chunks.push(e.data); };
+    r.done = new Promise(res=>{ r.rec.onstop = res; r.rec.onerror = res; });
+    r.rec.start(1000);
+  }catch(e){ msgRecCancel(); toast('Enregistrement impossible sur cet appareil : ' + (e.message || e), true); return; }
+  r.st = 'rec'; r.t0 = Date.now();
+  try{                                                                       // niveau du micro : montre que la voix est bien captée
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC){ r.ac = new AC(); const an = r.ac.createAnalyser(); an.fftSize = 512; r.ac.createMediaStreamSource(stream).connect(an); r.an = an; r.buf = new Uint8Array(an.fftSize); if (r.ac.resume) r.ac.resume().catch(()=>{}); }
+  }catch(e){}
+  r.timer = setInterval(()=>msgRecTick(r), 120);
+  msgCompSync();
+}
+function msgRecTick(r){
+  if (MSG.rec !== r || r.st !== 'rec') return;
+  r.secs = (Date.now() - r.t0) / 1000;
+  const t = $('#msgRecT'); if (t) t.textContent = msgDur(Math.floor(r.secs));
+  const lv = $('#msgRecLv');
+  if (lv && r.an){ try{ r.an.getByteTimeDomainData(r.buf); let m = 0; for (let i = 0; i < r.buf.length; i++) m = Math.max(m, Math.abs(r.buf[i] - 128)); lv.style.transform = `scaleX(${Math.min(1, 0.06 + m / 70).toFixed(2)})`; }catch(e){} }
+  if (r.secs >= MSG_VOICE_MAX - 0.2){ msgRecHalt(r); r.st = 'full'; msgCompSync(); }
+}
+function msgRecHalt(r){
+  clearInterval(r.timer); r.timer = null;
+  if (r.t0) r.secs = Math.min(MSG_VOICE_MAX, (Date.now() - r.t0) / 1000);
+  try{ if (r.rec && r.rec.state !== 'inactive') r.rec.stop(); }catch(e){}
+  try{ r.stream && r.stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ r.ac && r.ac.close(); }catch(e){} r.ac = null; r.an = null;
+}
+function msgRecCancel(){
+  const r = MSG.rec; if (!r) return;
+  MSG.rec = null; msgRecHalt(r); msgCompSync();
+}
+async function msgRecSend(){
+  const r = MSG.rec; if (!r || r.st === 'send' || r.st === 'wait') return;
+  if (r.st === 'rec') msgRecHalt(r);
+  r.st = 'send'; msgCompSync();
+  try{
+    await Promise.race([r.done, new Promise(res=>setTimeout(res, 3000))]);
+    if (r.secs < 0.8) throw new Error('Note vocale trop courte : parlez au moins une seconde.');
+    const raw = new Blob(r.chunks, { type:(r.mime || 'audio/webm').split(';')[0] });
+    if (!raw.size) throw new Error('Aucun son enregistré. Vérifiez le micro et réessayez.');
+    const v = await msgVoiceWav(raw).catch(e=>{
+      if (/mp4|m4a|aac/i.test(raw.type)) return { blob:new Blob([raw], { type:'audio/mp4' }), dur:r.secs, w:'' };   // iPhone : le M4A se lit partout
+      throw new Error('Note vocale illisible sur cet appareil : ' + (e.message || e));
+    });
+    if (v.blob.size > MSG_PDF_MAX) throw new Error('Note vocale trop longue.');
+    const type = v.blob.type === 'audio/mp4' ? 'audio/mp4' : 'audio/wav';
+    await msgPost(r.conv, { file:v.blob, type, meta:{ name:'note-vocale.' + (type === 'audio/mp4' ? 'm4a' : 'wav'), type, size:v.blob.size, dur:Math.round(v.dur * 10) / 10, w:v.w } });
+    if (MSG.rec === r) MSG.rec = null;
+  }catch(e){
+    if (MSG.rec === r){ r.st = 'full'; if (/courte|Aucun son/.test(e.message || '')) MSG.rec = null; }
+    toast(e.message || 'Note vocale non envoyée.', true);
+  }
+  msgCompSync(); msgRefresh(true);
+}
+/* décodage puis conversion en WAV 12 kHz mono (voix nette, lisible par tous les navigateurs), avec la forme d’onde */
+async function msgVoiceWav(blob){
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error('audio indisponible');
+  const ab = await blob.arrayBuffer(), ctx = new AC();
+  let buf;
+  try{ buf = await new Promise((res, rej)=>{ const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }); }
+  finally{ try{ ctx.close(); }catch(e){} }
+  const sr = buf.sampleRate, nc = buf.numberOfChannels, len = buf.length, chs = []; for (let c = 0; c < nc; c++) chs.push(buf.getChannelData(c));
+  const ratio = sr / MSG_VOICE_RATE, n = Math.max(1, Math.floor(len / ratio)), out = new Float32Array(n);
+  for (let i = 0; i < n; i++){                                          // moyenne sur chaque intervalle : mono + rééchantillonnage
+    const a = Math.floor(i * ratio), b = Math.max(a + 1, Math.min(len, Math.floor((i + 1) * ratio))); let s = 0;
+    for (let c = 0; c < nc; c++){ const d = chs[c]; for (let k = a; k < b; k++) s += d[k]; }
+    out[i] = s / ((b - a) * nc);
+  }
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const gain = peak > 0.0001 ? Math.min(4, 0.9 / peak) : 1;           // voix trop faible : remontée (4 fois au plus)
+  const bars = [], step = n / MSG_VOICE_BARS;
+  for (let j = 0; j < MSG_VOICE_BARS; j++){ let s = 0, c = 0; for (let k = Math.floor(j * step); k < Math.floor((j + 1) * step); k++){ s += out[k] * out[k]; c++; } bars.push(Math.sqrt(s / Math.max(1, c)) * gain); }
+  const top = Math.max(...bars, 0.0001), w = bars.map(x=>Math.min(9, Math.round(x / top * 9))).join('');
+  const ab2 = new ArrayBuffer(44 + n * 2), v = new DataView(ab2), wr = (o, t) => [...t].forEach((ch, i)=>v.setUint8(o + i, ch.charCodeAt(0)));
+  wr(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); wr(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, MSG_VOICE_RATE, true); v.setUint32(28, MSG_VOICE_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); wr(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, out[i] * gain)) * 32767, true);
+  return { blob:new Blob([ab2], { type:'audio/wav' }), dur:n / MSG_VOICE_RATE, w };
+}
+/* envoi d’une note vocale ou d’un sticker (même chemin que les messages : chiffrement puis envoi) */
+async function msgPost(conv, att, extra){
+  const cid = MSG.co; let fileId = null, meta = null;
+  if (att){
+    let bytes = new Uint8Array(await att.file.arrayBuffer());
+    const k = Vault.keys[cid];
+    if (k) bytes = Vault.unb64(await Vault.aesEnc(k, bytes)); else if (Vault.on) throw new Error('Clé de l’entreprise indisponible.');
+    const up = await window.FNMSG.upload(cid, conv, att.type, !!k, new Blob([bytes], { type:'application/octet-stream' }));
+    fileId = up.id; meta = att.meta;
+  }
+  const payload = Object.assign({ t:'', f:meta }, extra || {});
+  const sealed = await msgSeal(payload);
+  const j = await window.FNMSG.send({ co:cid, conv, body:sealed.body, enc:sealed.enc, file:fileId });
+  if (MSG.co !== cid) return j.message;
+  MSG.dec.delete(j.message.id); MSG.dec.set(j.message.id, msgNorm(payload, j.message));
+  if (att && fileId) MSG.urls.set(fileId, URL.createObjectURL(att.file));
+  msgAdd(j.message); msgSetRead({ conv, user:MSG.me, last:j.message.id });
+  return j.message;
+}
+
+/* ---------- lecture ---------- */
+var VOICE = { a:null, id:null, rate:1, load:false, raf:0 };   // var : lu aussi par msgSyncCo, qui peut tourner avant cette section
+function voiceEl(){
+  if (VOICE.a) return VOICE.a;
+  const a = VOICE.a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', '');
+  const up = () => voiceUi();
+  ['play', 'pause', 'loadedmetadata', 'seeked'].forEach(t=>a.addEventListener(t, up));
+  a.addEventListener('ended', ()=>{ VOICE.id = null; voiceUi(); });
+  a.addEventListener('error', ()=>{ if (VOICE.id && !VOICE.load && !VOICE.sil0 && a.src){ VOICE.id = null; voiceUi(); toast('Cette note vocale ne peut pas être lue sur cet appareil.', true); } });
+  return a;
+}
+function voiceSilent(){                                     // 50 ms de silence : sert à « ouvrir » le lecteur pendant le toucher (iPhone)
+  if (VOICE.sil) return VOICE.sil;
+  const n = 400, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i)=>v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return VOICE.sil = URL.createObjectURL(new Blob([b], { type:'audio/wav' }));
+}
+async function voicePlay(id){
+  const m = MSG.thread?.list.find(x=>x.id === +id); if (!m || !m.file) return;
+  const a = voiceEl();
+  if (MSG.rec) { toast('Terminez d’abord la note vocale en cours.', true); return; }
+  if (VOICE.id === m.id && !VOICE.load){ if (a.paused){ const p = a.play(); if (p && p.catch) p.catch(()=>{}); } else a.pause(); return; }
+  try{ a.pause(); }catch(e){}
+  VOICE.id = m.id; VOICE.load = true; voiceUi();
+  const ready = MSG.urls.get(m.file.id);
+  if (!ready){ try{ a.src = voiceSilent(); VOICE.sil0 = true; const p = a.play(); if (p && p.catch) p.catch(()=>{}); }catch(e){} }   // iPhone : le lecteur est « ouvert » pendant le toucher
+  let url;
+  try{ url = ready || await msgFileUrl(m); }
+  catch(e){ if (VOICE.id === m.id){ VOICE.id = null; VOICE.load = false; voiceUi(); } toast(e.message || 'Note vocale indisponible.', true); return; }
+  if (VOICE.id !== m.id) return;
+  try{ a.pause(); }catch(e){}
+  a.src = url; a.playbackRate = VOICE.rate; VOICE.load = false; VOICE.sil0 = false;
+  try{ await a.play(); }catch(e){ if (VOICE.id === m.id && e && e.name === 'NotAllowedError') toast('Touchez ▶ de nouveau pour écouter la note vocale.'); }   // un nouveau toucher la lance
+  voiceUi();
+}
+function voiceStop(){ if (!VOICE.a) { VOICE.id = null; return; } try{ VOICE.a.pause(); }catch(e){} VOICE.id = null; VOICE.load = false; voiceUi(); }
+function voiceSeek(id, frac){
+  const a = VOICE.a; if (!a || VOICE.id !== +id || VOICE.load) return;
+  const m = MSG.thread?.list.find(x=>x.id === +id), d = isFinite(a.duration) && a.duration > 0 ? a.duration : (MSG.dec.get(+id)?.f?.dur || 0);
+  if (d) try{ a.currentTime = Math.max(0, Math.min(d - 0.05, frac * d)); }catch(e){}
+  voiceUi();
+}
+function voiceRate(){
+  VOICE.rate = VOICE.rate === 1 ? 1.5 : VOICE.rate === 1.5 ? 2 : 1;
+  if (VOICE.a) VOICE.a.playbackRate = VOICE.rate; voiceUi();
+}
+function voiceUi(){
+  cancelAnimationFrame(VOICE.raf);
+  const a = VOICE.a, playing = !!(a && VOICE.id && !a.paused && !VOICE.load);
+  for (const el of document.querySelectorAll('.msg-voice[data-vid]')){
+    const id = +el.dataset.vid, on = id === VOICE.id, d = MSG.dec.get(id)?.f?.dur || 0;
+    const dur = on && a && isFinite(a.duration) && a.duration > 0 ? a.duration : d, cur = on && a ? a.currentTime || 0 : 0;
+    el.classList.toggle('on', on); el.classList.toggle('play', on && playing); el.classList.toggle('load', on && VOICE.load);
+    const bars = el.querySelectorAll('.msg-vb i'), k = String(on && dur ? Math.round(Math.min(1, cur / dur) * bars.length) : 0);
+    if (el.dataset.k !== k){ el.dataset.k = k; bars.forEach((x, i)=>x.classList.toggle('on', i < +k)); }
+    const b = el.querySelector('.msg-vp');
+    if (b){ const want = on && playing ? 'p' : 'l'; if (b.dataset.s !== want){ b.dataset.s = want; b.innerHTML = want === 'p' ? MSG_PAUSE_ICON : MSG_PLAY_ICON; b.setAttribute('aria-label', want === 'p' ? 'Mettre en pause' : 'Écouter la note vocale'); } }
+    const t = el.querySelector('.msg-vt'); if (t) t.textContent = on && (cur > 0 || playing) ? msgDur(Math.floor(cur)) : msgDur(d);
+    const r = el.querySelector('.msg-vr'); if (r) r.textContent = String(VOICE.rate).replace('.', ',') + '×';
+  }
+  if (playing) VOICE.raf = requestAnimationFrame(voiceUi);
+}
+function msgVoiceHtml(m, d){
+  const w = /^[0-9]{8,64}$/.test(d.f.w || '') ? d.f.w : '3456545675434567865434565434567654', n = Math.min(MSG_VOICE_BARS, w.length);
+  const bars = [...w.slice(0, n)].map(c=>`<i style="height:${Math.round(18 + +c * 9)}%"></i>`).join('');
+  return `<div class="msg-voice" data-vid="${m.id}">
+    <button type="button" class="msg-vp" data-act="msg-vplay" data-id="${m.id}" data-s="l" aria-label="Écouter la note vocale">${MSG_PLAY_ICON}</button>
+    <div class="msg-vw" data-act="msg-vseek" data-id="${m.id}" role="presentation"><span class="msg-vb">${bars}</span></div>
+    <span class="msg-vx"><span class="msg-vt">${esc(msgDur(d.f.dur))}</span><button type="button" class="msg-vr" data-act="msg-vrate" aria-label="Vitesse de lecture">1×</button></span></div>`;
+}
+
+/* ---------- émojis ---------- */
+const MSG_EMO = [
+  ['😀', 'Sourires', '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😮‍💨 😴 🥱 😪 🤤 😷 🤒 🤕 🥵 🥶 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 😈 💀 🤡 👻 👽 🤖 💩 😺 😸 😹 😻 🙈 🙉 🙊'],
+  ['👍', 'Gestes', '👍 👎 👌 🤌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 👏 🙌 👐 🤲 🙏 🤝 💪 ✍️ 💅 🤳 👀 👂 🧠 🫶 🙋 🙋‍♂️ 🙋‍♀️ 🤷 🤷‍♂️ 🤷‍♀️ 🤦 🙆 🙅 💁 🙇 🏃 🚶 💃 🕺 👨‍💼 👩‍💼 👨‍💻 👩‍💻 🧑‍🤝‍🧑 👪'],
+  ['❤️', 'Cœurs', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💯 ✨ ⭐ 🌟 💫 🔥 💥 💢 💦 💨 💤 🎉 🎊 🎈 🎁 🏆 🥇 🥈 🥉 🏅 🎯 ✅ ☑️ ✔️ ❌ ❎ ⚠️ ❗ ❓ ‼️ ⁉️ 🔴 🟠 🟡 🟢 🔵 🟣'],
+  ['💼', 'Travail', '💼 📁 📂 📄 📃 📑 📊 📈 📉 🗂️ 🗒️ 📋 📌 📍 📎 🖇️ ✏️ 🖊️ 📝 📅 📆 🗓️ ⏰ ⏱️ ⌛ ⏳ 🕐 💻 🖥️ ⌨️ 🖨️ 📱 ☎️ 📞 📠 📧 📨 📩 📤 📥 📦 🏷️ 🔒 🔓 🔑 🗝️ 🏢 🏦 🏪 🏭 🚚 🚗 ✈️ 🧾 💳 💰 💵 💶 💷 💴 💸 🪙 🏧 ⚖️ 🧮 🔍 💡 📣 📢 🔔'],
+  ['☕', 'Repas', '☕ 🍵 🥤 🧃 🍺 🍻 🥂 🍷 🍾 🍞 🥐 🥖 🥪 🍔 🍟 🍕 🌭 🌮 🍝 🍜 🍲 🍛 🍣 🍱 🥗 🍗 🍖 🥩 🐟 🍚 🍳 🥞 🧇 🍰 🎂 🧁 🍩 🍪 🍫 🍬 🍭 🍎 🍌 🍉 🍇 🍓 🍍 🥭 🥥 🥑 🌶️ 🌽 🥕 🧅 🥜'],
+  ['🌍', 'Nature', '🌍 ☀️ 🌤️ ⛅ 🌥️ 🌦️ 🌧️ ⛈️ 🌩️ 🌈 🌙 🌛 ⭐ ❄️ 💧 🌊 🌴 🌳 🌲 🌵 🌱 🌿 🍀 🌸 🌺 🌻 🌹 🌷 🐶 🐱 🐭 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦋 🐝 🐞 🐢 🐍 🐘 🦒 🦓 ⚽ 🏀 🎵 🎶 🎮 📷 🏖️ 🏠'],
+  ['🏳️', 'Drapeaux', '🇨🇮 🇫🇷 🇸🇳 🇲🇱 🇧🇫 🇬🇳 🇨🇲 🇧🇯 🇹🇬 🇳🇪 🇬🇭 🇳🇬 🇨🇩 🇨🇬 🇬🇦 🇲🇦 🇩🇿 🇹🇳 🇧🇪 🇨🇭 🇨🇦 🇺🇸 🇬🇧 🇪🇸 🇮🇹 🇩🇪 🇵🇹 🇨🇳 🇯🇵 🇧🇷 🏳️ 🏴 🏁 🚩'],
+];
+const MSG_EMO_KEY = 'fn_emo_recents';
+function msgEmoRecents(){ try{ const r = JSON.parse(localStorage.getItem(MSG_EMO_KEY) || '[]'); return Array.isArray(r) ? r.filter(x=>typeof x === 'string' && x.length <= 16).slice(0, 32) : []; }catch(e){ return []; } }
+function msgEmoUse(e){ try{ localStorage.setItem(MSG_EMO_KEY, JSON.stringify([e, ...msgEmoRecents().filter(x=>x !== e)].slice(0, 32))); }catch(err){} }
+/* un message fait seulement d’un à trois émojis s’affiche en grand */
+function msgEmojiOnly(t){
+  t = (t || '').trim(); if (!t || t.length > 40) return 0;
+  try{
+    if (!/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(t)) return 0;
+    if (t.replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[‍️⃣\s]|[#*0-9](?=️?⃣)/gu, '') !== '') return 0;
+    const n = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('fr', { granularity:'grapheme' }).segment(t.replace(/\s+/g, ''))].length : [...t.replace(/\s+/g, '')].length;
+    return n <= 3 ? n : 0;
+  }catch(e){ return 0; }
+}
+function msgEmoInsert(e){
+  const ta = $('#msgText'); if (!ta) return;
+  const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s;
+  if ((ta.value.length - (en - s) + e.length) > MSG_TEXT_MAX) return;
+  ta.value = ta.value.slice(0, s) + e + ta.value.slice(en);
+  const p = s + e.length; try{ ta.setSelectionRange(p, p); }catch(err){}
+  if (MSG.open) MSG.drafts[MSG.open] = ta.value;
+  msgEmoUse(e); msgAutoGrow(ta); msgCompEmpty();
+  const rec = $('#msgEmoRec'); if (rec && MSG.emo?.cat === 'r') rec.outerHTML = msgEmoGrid('r');
+  if (!(window.matchMedia && matchMedia('(pointer:coarse)').matches)) ta.focus({ preventScroll:true });   // téléphone : le clavier reste fermé
+}
+function msgEmoGrid(cat){
+  const list = cat === 'r' ? msgEmoRecents() : ((MSG_EMO.find(x=>x[0] === cat) || MSG_EMO[0])[2]).split(' ');
+  if (!list.length) return '<div class="msg-emo-g" id="msgEmoRec"><p class="muted msg-emo-none">Vos émojis récents apparaîtront ici.</p></div>';
+  return `<div class="msg-emo-g"${cat === 'r' ? ' id="msgEmoRec"' : ''}>${list.map(e=>`<button type="button" data-act="msg-emo-pick" data-e="${esc(e)}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`;
+}
+function msgEmoHtml(){
+  const o = MSG.emo; if (!o) return '';
+  const tab = (k, l) => `<button type="button" role="tab" class="${o.tab === k ? 'on' : ''}" aria-selected="${o.tab === k}" data-act="msg-emo-tab" data-tab="${k}">${l}</button>`;
+  let body;
+  if (o.tab === 'stk') body = `<div class="msg-stk-g">${MSG_STK.map(s=>`<button type="button" data-act="msg-stk" data-s="${s.id}" title="${esc(s.label)}" aria-label="Envoyer le sticker ${esc(s.label)}"><img src="${msgStkUrl(s.id)}" alt="" draggable="false"></button>`).join('')}</div>`;
+  else {
+    const cat = o.cat || (msgEmoRecents().length ? 'r' : MSG_EMO[0][0]);
+    body = `<div class="msg-emo-c">${[['r', '🕘', 'Récents'], ...MSG_EMO.map(x=>[x[0], x[0], x[1]])].map(([k, ic, l])=>`<button type="button" class="${k === cat ? 'on' : ''}" data-act="msg-emo-cat" data-cat="${esc(k)}" title="${esc(l)}" aria-label="${esc(l)}">${ic}</button>`).join('')}</div>${msgEmoGrid(cat)}`;
+  }
+  return `<div class="msg-emo" id="msgEmo" role="dialog" aria-label="Émojis et stickers"><div class="msg-emo-t" role="tablist">${tab('emo', '😊 Émojis')}${tab('stk', '✨ Stickers')}<button type="button" class="msg-emo-x" data-act="msg-emo" aria-label="Fermer">✕</button></div>${body}</div>`;
+}
+
+/* ---------- stickers (dessins Finarea, fabriqués ici) ---------- */
+const MSG_STK = [
+  { id:'bonjour', label:'Bonjour !', c:'#2563eb', eyes:'n', mouth:'s', blush:1, acc:'hand' },
+  { id:'merci', label:'Merci !', c:'#db2777', eyes:'love', mouth:'s', blush:1, acc:'heart' },
+  { id:'bravo', label:'Bravo !', c:'#7c3aed', eyes:'h', mouth:'g', blush:1, acc:'confetti' },
+  { id:'ok', label:'D’accord', c:'#16a34a', eyes:'wink', mouth:'s', acc:'check' },
+  { id:'top', label:'Top !', c:'#0f172a', eyes:'cool', mouth:'s', acc:'spark' },
+  { id:'paye', label:'C’est payé', c:'#059669', eyes:'h', mouth:'g', blush:1, acc:'bill' },
+  { id:'facture', label:'Facture envoyée', c:'#0369a1', eyes:'n', mouth:'s', acc:'paper' },
+  { id:'urgent', label:'Urgent !', c:'#dc2626', eyes:'wow', mouth:'o', acc:'bang' },
+  { id:'cafe', label:'Pause café', c:'#92400e', eyes:'sleep', mouth:'t', acc:'coffee' },
+  { id:'arrive', label:'J’arrive !', c:'#ea580c', eyes:'n', mouth:'f', acc:'clock', sweat:1 },
+  { id:'journee', label:'Bonne journée', c:'#d97706', eyes:'h', mouth:'s', blush:1, acc:'sun' },
+  { id:'nuit', label:'Bonne nuit', c:'#1e3a8a', eyes:'sleep', mouth:'t', acc:'moon' },
+  { id:'felicitations', label:'Félicitations', c:'#c026d3', eyes:'h', mouth:'g', blush:1, acc:'hat' },
+  { id:'courage', label:'Courage !', c:'#0d9488', eyes:'firm', mouth:'s', acc:'bolt' },
+  { id:'desole', label:'Désolé', c:'#64748b', eyes:'sad', mouth:'d', acc:'tear' },
+  { id:'regarde', label:'Je regarde', c:'#4f46e5', eyes:'think', mouth:'f', acc:'glass' },
+];
+const msgStk = id => MSG_STK.find(s=>s.id === id);
+const MSG_STK_URL = {};
+function msgStkUrl(id){
+  if (MSG_STK_URL[id]) return MSG_STK_URL[id];
+  const s = msgStk(id); if (!s) return '';
+  const ink = '#3b2412', st = `stroke="${ink}" stroke-width="3.6" stroke-linecap="round" fill="none"`;
+  const eye = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="4.6" ry="6.4" fill="${ink}"/><circle cx="${x + 1.6}" cy="${y - 2.4}" r="1.6" fill="#fff"/>`;
+  const arc = (x, y, up) => `<path d="M${x - 6} ${y + (up ? 2 : -2)} q6 ${up ? -8 : 7} 12 0" ${st}/>`;
+  const heart = (x, y, r, c) => `<path d="M${x} ${y + r * 0.9} C${x - r * 1.6} ${y - r * 0.1} ${x - r * 0.9} ${y - r * 1.4} ${x} ${y - r * 0.55} C${x + r * 0.9} ${y - r * 1.4} ${x + r * 1.6} ${y - r * 0.1} ${x} ${y + r * 0.9}Z" fill="${c}"/>`;
+  const E = { n:eye(66, 60) + eye(94, 60), h:arc(66, 61, 1) + arc(94, 61, 1), wink:eye(66, 60) + arc(94, 61, 1), love:heart(66, 60, 8, '#e11d48') + heart(94, 60, 8, '#e11d48'),
+    cool:`<path d="M52 54h56v4c0 9-6 14-13 14s-11-5-12-11h-6c-1 6-5 11-12 11s-13-5-13-14z" fill="#111827"/><path d="M57 58l7-2M87 58l7-2" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/>`,
+    sleep:arc(66, 61, 0) + arc(94, 61, 0), wow:`<circle cx="66" cy="59" r="6.5" fill="#fff" stroke="${ink}" stroke-width="3"/><circle cx="66" cy="59" r="2.6" fill="${ink}"/><circle cx="94" cy="59" r="6.5" fill="#fff" stroke="${ink}" stroke-width="3"/><circle cx="94" cy="59" r="2.6" fill="${ink}"/>`,
+    firm:eye(66, 61) + eye(94, 61) + `<path d="M58 49l14 5M102 49l-14 5" ${st}/>`, sad:eye(66, 61) + eye(94, 61) + `<path d="M58 52l13-4M102 52l-13-4" ${st}/>`,
+    think:eye(66, 61) + eye(94, 61) + `<path d="M58 50q8-6 15-2M88 52l14 1" ${st}/>` };
+  const M = { s:`<path d="M66 76q14 13 28 0" ${st}/>`, t:`<path d="M72 78q8 6 16 0" ${st}/>`, f:`<path d="M70 80h20" ${st}/>`, d:`<path d="M68 84q12-10 24 0" ${st}/>`,
+    o:`<ellipse cx="80" cy="81" rx="6" ry="7.5" fill="#7c2d12"/>`, g:`<path d="M63 74q17 22 34 0z" fill="#7c2d12" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/><path d="M71 83q9 6 18 0q-9-6-18 0z" fill="#f87171"/>` };
+  const A = {
+    hand:`<g transform="rotate(14 128 46)" fill="#fcd34d" stroke="#b45309" stroke-width="2.4" stroke-linejoin="round"><rect x="116" y="22" width="7" height="22" rx="3.5"/><rect x="123" y="18" width="7" height="25" rx="3.5"/><rect x="130" y="20" width="7" height="24" rx="3.5"/><rect x="137" y="25" width="6.5" height="20" rx="3.2"/><rect x="114" y="36" width="30" height="24" rx="10"/><rect x="104" y="40" width="16" height="7" rx="3.5" transform="rotate(30 112 44)"/></g><path d="M146 20q6 6 4 14M151 14q9 9 6 22" stroke="#2563eb" stroke-width="2.6" fill="none" stroke-linecap="round"/>`,
+    heart:heart(130, 28, 13, '#e11d48') + heart(146, 50, 6.5, '#fb7185'),
+    confetti:['#ef4444,22,22,20', '#3b82f6,134,16,-25', '#22c55e,144,44,40', '#eab308,14,48,-15', '#a855f7,120,4,10', '#f97316,36,8,30'].map(x=>{ const [c, cx, cy, r] = x.split(','); return `<rect x="${cx}" y="${cy}" width="9" height="5" rx="1.5" fill="${c}" transform="rotate(${r} ${cx} ${cy})"/>`; }).join('') + '<circle cx="28" cy="34" r="3.5" fill="#06b6d4"/><circle cx="138" cy="32" r="3.5" fill="#f43f5e"/>',
+    check:`<circle cx="130" cy="30" r="17" fill="#16a34a" stroke="#fff" stroke-width="4"/><path d="M121 30l6 6 11-12" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+    spark:`<path d="M132 10l4 11 11 4-11 4-4 11-4-11-11-4 11-4z" fill="#facc15"/><path d="M28 22l2.5 6.5 6.5 2.5-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.5z" fill="#facc15"/>`,
+    bill:`<g transform="rotate(-14 128 36)"><rect x="104" y="20" width="46" height="28" rx="5" fill="#22c55e" stroke="#fff" stroke-width="3.5"/><circle cx="127" cy="34" r="8" fill="#bbf7d0"/><text x="127" y="38.5" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" fill="#15803d" text-anchor="middle">F</text></g>`,
+    paper:`<g transform="rotate(12 128 40)"><path d="M110 14h26l10 10v34h-36z" fill="#fff" stroke="#0369a1" stroke-width="3" stroke-linejoin="round"/><path d="M117 30h20M117 37h20M117 44h13" stroke="#93c5fd" stroke-width="3" stroke-linecap="round"/></g><path d="M134 66l16-6-6 16-3-7z" fill="#0ea5e9" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`,
+    bang:`<circle cx="130" cy="28" r="17" fill="#dc2626" stroke="#fff" stroke-width="4"/><path d="M130 18v12" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="130" cy="37.5" r="3" fill="#fff"/>`,
+    coffee:`<path d="M112 92h30l-3 22a6 6 0 0 1-6 5h-12a6 6 0 0 1-6-5z" fill="#fff" stroke="#92400e" stroke-width="3" stroke-linejoin="round"/><path d="M141 97h4a6 6 0 0 1 0 12h-6" fill="none" stroke="#92400e" stroke-width="3"/><path d="M120 84q-4-6 0-10t0-10M130 84q-4-6 0-10t0-10" stroke="#a16207" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".8"/><text x="124" y="34" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" fill="#64748b">z</text><text x="136" y="22" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" fill="#94a3b8">z</text>`,
+    clock:`<circle cx="132" cy="30" r="17" fill="#fff" stroke="#ea580c" stroke-width="4"/><path d="M132 20v10l7 5" stroke="#0f172a" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+    sun:`<g transform="translate(24 24)"><circle r="11" fill="#facc15"/>${[0, 45, 90, 135, 180, 225, 270, 315].map(a=>`<path d="M0 -15v-6" transform="rotate(${a})" stroke="#f59e0b" stroke-width="3.4" stroke-linecap="round"/>`).join('')}</g>`,
+    moon:`<path d="M138 12a16 16 0 1 0 12 26a13 13 0 0 1-12-26z" fill="#fde68a" stroke="#ca8a04" stroke-width="2"/><path d="M118 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fde68a"/><text x="24" y="34" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" fill="#64748b">z</text><text x="36" y="22" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" fill="#94a3b8">z</text>`,
+    hat:`<path d="M80 2l-17 26h34z" fill="#c026d3" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M73 13l13 5M67 22l22 4" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><circle cx="80" cy="4" r="5" fill="#fde047" stroke="#fff" stroke-width="2"/>` + '<rect x="22" y="26" width="9" height="5" rx="1.5" fill="#22c55e" transform="rotate(20 22 26)"/><rect x="132" y="22" width="9" height="5" rx="1.5" fill="#3b82f6" transform="rotate(-30 132 22)"/><circle cx="140" cy="48" r="3.5" fill="#f97316"/><circle cx="20" cy="50" r="3.5" fill="#ef4444"/>',
+    bolt:`<path d="M134 6l-16 26h11l-6 22 20-30h-12z" fill="#f59e0b" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>`,
+    tear:`<path d="M58 70q-5 8 0 11t6-6q-2-3-6-5z" fill="#60a5fa"/>`,
+    glass:`<circle cx="128" cy="70" r="13" fill="rgba(191,219,254,.6)" stroke="#334155" stroke-width="4.5"/><path d="M137 80l12 12" stroke="#334155" stroke-width="6" stroke-linecap="round"/>`,
+  };
+  const lw = Math.min(150, Math.round(s.label.length * 8.6 + 26)), fs = 15;
+  const label = `<rect x="${80 - lw / 2}" y="120" width="${lw}" height="30" rx="15" fill="${s.c}" stroke="#fff" stroke-width="3.5"/><text x="80" y="140.5" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" font-weight="800" fill="#fff" text-anchor="middle"${s.label.length > 13 ? ` textLength="${lw - 22}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(s.label)}</text>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+    <defs><radialGradient id="g" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#fff7d6"/><stop offset=".42" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></radialGradient>
+    <filter id="d" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2.5" stdDeviation="2.4" flood-color="#000" flood-opacity=".22"/></filter></defs>
+    <g filter="url(#d)"><circle cx="80" cy="68" r="51" fill="#fff"/><circle cx="80" cy="68" r="47" fill="url(#g)" stroke="#d97706" stroke-width="2.4"/><circle cx="80" cy="68" r="39" fill="none" stroke="#fbbf24" stroke-width="2" opacity=".75"/>
+    <path d="M50 44q10-16 28-18" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"/>
+    ${s.blush ? '<ellipse cx="57" cy="75" rx="6.5" ry="4.2" fill="#f87171" opacity=".45"/><ellipse cx="103" cy="75" rx="6.5" ry="4.2" fill="#f87171" opacity=".45"/>' : ''}
+    ${E[s.eyes] || E.n}${M[s.mouth] || M.s}${s.sweat ? '<path d="M112 38q-6 9 0 12t6-6q-2-3-6-6z" fill="#60a5fa" stroke="#fff" stroke-width="1.5"/>' : ''}${A[s.acc] || ''}${label}</g></svg>`;
+  return MSG_STK_URL[id] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/\s*\n\s*/g, ' '));
+}
+async function msgStkSend(id){
+  const conv = MSG.open, s = msgStk(id); if (!conv || !s || MSG.sending) return;
+  MSG.sending = true; msgComposerState();
+  try{ await msgPost(conv, null, { s:id }); }
+  catch(e){ toast(e.message || 'Sticker non envoyé.', true); }
+  finally{ MSG.sending = false; }
+  msgRefresh(true); msgComposerState();
+}
+
+/* ---------- zone de saisie : bouton micro ou Envoyer, panneau d’émojis, barre d’enregistrement ---------- */
+function msgCompEmpty(){
+  const f = $('#msgForm'), ta = $('#msgText'); if (!f || !ta) return;
+  f.classList.toggle('empty', msgRecSupported() && !ta.value.trim() && !MSG.attach);
+}
+function msgRecBarHtml(){
+  const r = MSG.rec; if (!r) return '';
+  const h = r.st === 'wait' ? 'Autorisez le micro pour enregistrer…' : r.st === 'full' ? `${msgDur(MSG_VOICE_MAX)} au plus : touchez Envoyer` : r.st === 'send' ? 'Envoi de la note vocale…' : 'Parlez, puis touchez Envoyer';
+  return `<div class="msg-rec ${r.st}" role="group" aria-label="Note vocale">
+    <button type="button" class="btn ghost msg-rec-x" data-act="msg-rec-x" title="Supprimer la note vocale" aria-label="Supprimer la note vocale" ${r.st === 'send' ? 'disabled' : ''}>🗑</button>
+    <span class="msg-rec-dot" aria-hidden="true"></span><span class="msg-rec-t" id="msgRecT" aria-live="off">${esc(msgDur(Math.floor(r.secs || 0)))}</span>
+    <span class="msg-rec-m"><span class="msg-rec-lv" aria-hidden="true"><i id="msgRecLv"></i></span><small>${esc(h)}</small></span>
+    <button type="button" class="btn msg-rec-s" data-act="msg-rec-send" ${r.st === 'send' || r.st === 'wait' ? 'disabled' : ''}>${r.st === 'send' ? 'Envoi…' : 'Envoyer'}</button></div>`;
+}
+/* redessine la zone de saisie seulement si son état a changé (le texte en cours est gardé) */
+function msgCompSig(){ const peer = msgPeer(MSG.open); return [MSG.open || '', !!(peer && !msgPerson(peer)), !!MSG.attach, MSG.rec ? MSG.rec.st : '', MSG.emo ? MSG.emo.tab + '/' + (MSG.emo.cat || '') : ''].join('|'); }
+function msgCompSync(){
+  const cb = $('#msgCompBox'); if (!cb) return;
+  const sig = msgCompSig();
+  if (cb.dataset.sig === sig && cb.firstElementChild) return;
+  const ta0 = $('#msgText'), keep = ta0 ? ta0.value : undefined, sel = ta0 ? [ta0.selectionStart, ta0.selectionEnd] : null;
+  cb.innerHTML = msgComposerHtml(); cb.dataset.sig = sig;
+  const ta = $('#msgText');
+  if (ta){ if (keep !== undefined) ta.value = keep; if (sel) try{ ta.setSelectionRange(sel[0], sel[1]); }catch(e){} msgAutoGrow(ta); }
+  msgCompEmpty(); msgComposerState();
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-act]');
+  if (MSG.emo && !e.target.closest('#msgEmo') && !(b && b.dataset.act === 'msg-emo') && e.target.isConnected){ MSG.emo = null; msgCompSync(); }   // toucher ailleurs ferme le panneau
+  if (!b) return;
+  try{ switch (b.dataset.act){
+    case 'msg-emo': MSG.emo = MSG.emo ? null : { tab:'emo' }; msgCompSync(); break;
+    case 'msg-emo-tab': MSG.emo = { tab:b.dataset.tab === 'stk' ? 'stk' : 'emo' }; msgCompSync(); break;
+    case 'msg-emo-cat': MSG.emo = { tab:'emo', cat:b.dataset.cat }; msgCompSync(); $('#msgEmo .msg-emo-g')?.scrollTo?.(0, 0); break;
+    case 'msg-emo-pick': msgEmoInsert(b.dataset.e); break;
+    case 'msg-stk': MSG.emo = null; msgCompSync(); msgStkSend(b.dataset.s); break;
+    case 'msg-rec': msgRecStart(); break;
+    case 'msg-rec-x': msgRecCancel(); break;
+    case 'msg-rec-send': msgRecSend(); break;
+    case 'msg-vplay': voicePlay(b.dataset.id); break;
+    case 'msg-vrate': voiceRate(); break;
+    case 'msg-vseek': { const r = b.getBoundingClientRect(); if (r.width) voiceSeek(b.dataset.id, (e.clientX - r.left) / r.width); break; }
+  } }catch(err){ toast(err.message || String(err), true); }
+});
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && MSG.emo){ MSG.emo = null; msgCompSync(); } });
 
 /* =====================================================================
    30 ter. APPELS DANS LA MESSAGERIE
