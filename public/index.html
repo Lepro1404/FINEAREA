@@ -550,6 +550,36 @@ label.busy{ opacity:.6; pointer-events:none; }
 .msg-sys{ text-align:center; font-size:.85em; color:var(--muted, #64748b); margin:10px auto; max-width:92%; padding:6px 10px; border-radius:10px; background:rgba(100,116,139,.08); }
 .msg-sys small{ opacity:.8; margin-left:4px; }
 .msg-eph{ font-size:.85em; margin:4px 0 10px; padding:8px 10px; border-radius:10px; background:rgba(245,158,11,.12); color:inherit; text-align:center; }
+.msg-thread.has-bg .msg-bb{ box-shadow:0 1px 2px rgba(0,0,0,.14), 0 1px 1px rgba(0,0,0,.06); }
+.msg-thread.has-bg .msg-day span{ box-shadow:0 1px 2px rgba(0,0,0,.12); }
+.msg-thread.has-bg .msg-who, .msg-thread.has-bg .msg-b.bare .msg-meta, .msg-thread.has-bg .msg-sys, .msg-thread.has-bg > .msg-pad{ background:color-mix(in srgb, var(--card,#fff) 92%, transparent); box-shadow:0 1px 2px rgba(0,0,0,.1); border-radius:10px; }
+.msg-thread.has-bg .msg-who{ align-self:flex-start; padding:1px 8px; margin-left:4px; color:var(--text); }
+.msg-thread.has-bg .msg-b.bare .msg-meta{ padding:1px 7px; display:table; margin-left:auto; color:var(--text); }
+.msg-thread.has-bg .msg-sys{ color:var(--text); }
+.msg-thread.has-bg > .msg-pad{ align-self:center; padding:8px 14px; }
+.msg-thread.has-bg .msg-eph{ background:linear-gradient(rgba(245,158,11,.16), rgba(245,158,11,.16)), var(--card,#fff); box-shadow:0 1px 2px rgba(0,0,0,.1); }
+.msg-thread.has-bg .msg-b.bare .msg-stk, .msg-thread.has-bg .msg-tx.big{ filter:drop-shadow(0 1px 2px rgba(0,0,0,.18)); }
+.msg-bgb svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; display:block; }
+.msg-bgb{ padding:0 9px; }
+.msg-bg-g{ display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:10px; max-height:min(56vh, 520px); overflow-y:auto; padding:2px; -webkit-overflow-scrolling:touch; }
+.msg-bgt{ display:flex; flex-direction:column; gap:5px; border:0; background:none; padding:0; color:inherit; font:inherit; cursor:pointer; text-align:center; }
+.msg-bgt-p{ position:relative; display:block; aspect-ratio:3 / 4; border-radius:12px; overflow:hidden; border:1px solid var(--border); background:color-mix(in srgb, currentColor 3%, var(--card,#fff)); }
+.msg-bgt-p.up{ display:flex; align-items:center; justify-content:center; border-style:dashed; border-width:2px; }
+.msg-bgt-p.up b{ font-size:2em; font-weight:400; color:var(--muted,#667); }
+.msg-bgt-a, .msg-bgt-b{ position:absolute; height:14px; border-radius:7px; box-shadow:0 1px 1px rgba(0,0,0,.12); }
+.msg-bgt-a{ left:8px; top:24%; width:58%; background:var(--card,#fff); }
+.msg-bgt-b{ right:8px; top:46%; width:50%; background:color-mix(in srgb, var(--accent,#1f4e8c) 16%, var(--card,#fff)); }
+.msg-bgt-n{ font-size:.84em; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.msg-bgt.on .msg-bgt-p{ outline:3px solid var(--accent,#1f4e8c); outline-offset:2px; }
+.msg-bgt.on .msg-bgt-n{ color:var(--accent-ink, var(--accent,#1f4e8c)); }
+.msg-bgt:focus-visible .msg-bgt-p{ outline:3px solid var(--accent,#1f4e8c); outline-offset:2px; }
+.msg-bg-x{ margin-top:10px; }
+.msg-bg-x label{ cursor:pointer; }
+.msg-bg-v{ display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
+.msg-bg-v input{ flex:1; min-width:140px; }
+.msg-bg-v small{ min-width:3em; text-align:right; color:var(--muted,#667); }
+#msgBgBody.busy{ opacity:.55; pointer-events:none; }
+@media (max-width:420px){ .msg-back-t{ display:none; } .msg-bg-g{ grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; } }
 .msg-ttlb.on{ color:#b45309; font-weight:600; }
 .msg-ttl-opts{ display:grid; gap:8px; margin-top:10px; }
 .msg-ttl-o{ display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid rgba(100,116,139,.25); border-radius:10px; cursor:pointer; flex-wrap:wrap; }
@@ -14098,11 +14128,12 @@ function msgHeadHtml(){
   const d = msgDeptOf(conv), g = d && msgGroup(conv), peer = msgPeer(conv);
   const sub = d ? (g ? `${g.members.length} membre${g.members.length>1?'s':''} : ${g.members.slice(0, 6).map(x=>msgName(x)).join(', ')}${g.members.length > 6 ? '…' : ''}` : '') : msgPersonSub(peer);
   const c = MSG.convs.get(conv);
-  return `<button type="button" class="btn ghost sm msg-back" data-act="msg-back" aria-label="Retour aux conversations">← Retour</button>
+  return `<button type="button" class="btn ghost sm msg-back" data-act="msg-back" aria-label="Retour aux conversations">←<span class="msg-back-t"> Retour</span></button>
     <span class="msg-av${d ? ' grp' : ''}" aria-hidden="true">${d ? icon('users') : esc(initials(msgTitle(conv)))}</span>
     <div class="msg-h-t"><strong>${d ? '' : msgDot(peer)}${esc(msgTitle(conv))}</strong><small>${esc(d || !msgPerson(peer) ? sub : [msgSeenText(peer), sub].filter(Boolean).join(' · '))}</small></div>
     ${c?.last && c.last.sender !== MSG.me ? `<button type="button" class="btn ghost sm" data-act="msg-unread" title="Marquer comme non lu">Non lu</button>` : ''}
     ${!peer || msgPerson(peer) ? `<button type="button" class="btn ghost sm msg-ttlb${MSG.ttls.get(conv) ? ' on' : ''}" data-act="msg-ttl" title="Messages éphémères" aria-label="Messages éphémères : ${MSG.ttls.get(conv) ? esc(msgTtlName(MSG.ttls.get(conv))) : 'désactivés'}">⏱${MSG.ttls.get(conv) ? ' ' + esc(msgTtlShort(MSG.ttls.get(conv))) : ''}</button>` : ''}
+    <button type="button" class="btn ghost sm msg-bgb" data-act="msg-bg" title="Fond des conversations" aria-label="Changer le fond des conversations">${MSG_BG_ICON}</button>
     ${peer && msgPerson(peer) && callSupported() ? `<button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="0" title="Appeler" aria-label="Appeler ${esc(msgTitle(conv))}">${CALL_ICON}</button><button type="button" class="btn ghost sm msg-cbtn" data-act="msg-call" data-conv="${esc(conv)}" data-video="1" title="Appel vidéo" aria-label="Appel vidéo avec ${esc(msgTitle(conv))}">${CALL_VIDEO_ICON}</button>` : ''}`;
 }
 function msgComposerHtml(){
@@ -14130,7 +14161,7 @@ function pgMessagerie(){
       <div class="msg-list" id="msgList">${msgListHtml()}</div>
     </aside>
     <section class="msg-main card" aria-label="Conversation">
-      ${MSG.open ? `<header class="msg-h" id="msgHead">${msgHeadHtml()}</header><div class="msg-thread" id="msgThread" aria-live="polite">${msgThreadHtml()}</div><div id="msgCompBox" data-sig="${esc(msgCompSig())}">${msgComposerHtml()}</div>`
+      ${MSG.open ? `<header class="msg-h" id="msgHead">${msgHeadHtml()}</header><div${msgBgAttrs()} id="msgThread" aria-live="polite">${msgThreadHtml()}</div><div id="msgCompBox" data-sig="${esc(msgCompSig())}">${msgComposerHtml()}</div>`
         : `<div class="msg-empty">${icon('chat')}<p><strong>Choisissez une conversation</strong><br>ou écrivez à un collègue avec « Nouveau message ».</p><p class="muted" style="font-size:.88em">Seuls les participants lisent une conversation privée, et seuls les membres d’un département lisent son groupe${MSG.admin ? ' (ainsi que les administrateurs de l’entreprise)' : ''}.</p></div>`}
     </section></div>`;
 }
@@ -14149,7 +14180,7 @@ function msgAfterRender(scrollEnd){
   if (UI.route !== 'messagerie') return;
   const box = $('#msgThread'); if (box && scrollEnd) box.scrollTop = box.scrollHeight;
   const ta = $('#msgText'); if (ta) msgAutoGrow(ta);
-  msgHydrate(); msgComposerState(); msgCompEmpty();
+  msgHydrate(); msgComposerState(); msgCompEmpty(); msgBgApply();
 }
 async function msgHydrate(){
   voiceUi();
@@ -14611,6 +14642,219 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && MSG.emo){ MSG.emo = null; msgCompSync(); } });
 
+/* =====================================================================
+   30 bis (suite 2). FONDS DES CONVERSATIONS
+   Chacun choisit son fond : un des fonds Finarea dessinés ici (motifs et dégradés, en clair et en sombre)
+   ou sa propre photo. Le choix reste chez la personne, sur cet appareil ; la photo ne quitte jamais l’appareil.
+   ===================================================================== */
+const MSG_BG_KEY = 'fn_msg_fond', MSG_BG_DEF = 'bureau', MSG_BG_MAXPX = 1600;
+const msgBgSvg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+const msgBgUrl = svg => 'url("data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27') + '")';
+/* petits dessins du motif « Bureau » (traits, grille de 24) */
+const MSG_BG_ICO = {
+  coin:'<circle cx="12" cy="12" r="8"/><path d="M10 8h5M10 8v8M10 12h4"/>',
+  recu:'<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5zM9 8h6M9 12h6M9 16h3"/>',
+  graph:'<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>',
+  bulle:'<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/>',
+  avion:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+  etoile:'<path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6z"/>',
+  calc:'<path d="M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>',
+  stylo:'<path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3"/>',
+  coeur:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  cafe:'<path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 11h2a2 2 0 0 1 0 4h-2M8 3v3M11 3v3"/>',
+  horloge:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  camion:'<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4"/>',
+  colis:'<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+  cible:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>'
+};
+function msgBgBureau(ink){
+  const P = [[12,10,-12,'coin'],[66,4,8,'recu'],[124,14,-6,'graph'],[176,8,10,'colis'],[34,56,14,'bulle'],[94,54,-10,'avion'],[150,64,6,'etoile'],
+    [6,104,-4,'calc'],[60,104,10,'stylo'],[118,112,-14,'coeur'],[174,108,4,'horloge'],[28,152,6,'cafe'],[86,156,-8,'camion'],[144,160,12,'cible'],[188,160,-6,'etoile']];
+  const dots = [[52,40],[112,92],[18,84],[168,140],[76,138],[136,44],[200,60],[44,196],[104,200],[190,206]].map(([x, y])=>`<circle cx="${x}" cy="${y}" r="1.4" fill="${ink}"/>`).join('');
+  return msgBgSvg(220, 220, `<g fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${P.map(([x, y, r, k])=>`<g transform="translate(${x} ${y}) rotate(${r} 12 12) scale(1.05)">${MSG_BG_ICO[k]}</g>`).join('')}</g>${dots}`);
+}
+function msgBgGrain(r, g, b, a){
+  return msgBgSvg(160, 160, `<filter id="n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} 0 0 0 ${a} 0"/></filter><rect width="160" height="160" filter="url(#n)"/>`);
+}
+const msgBgDots = ink => msgBgSvg(24, 24, `<g fill="${ink}"><circle cx="0" cy="0" r="1.4"/><circle cx="24" cy="0" r="1.4"/><circle cx="0" cy="24" r="1.4"/><circle cx="24" cy="24" r="1.4"/><circle cx="12" cy="12" r="1.1"/></g>`);
+function msgBgSeigaiha(base, ink){
+  const sc = (x, y) => `<circle cx="${x}" cy="${y}" r="20" fill="${base}"/>` + [17, 12, 7].map(r=>`<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${ink}" stroke-width="1.1"/>`).join('') + `<circle cx="${x}" cy="${y}" r="2" fill="${ink}"/>`;
+  return msgBgSvg(40, 40, `<rect width="40" height="40" fill="${base}"/>${sc(20, 0)}${sc(0, 20)}${sc(40, 20)}${sc(20, 40)}`);
+}
+const msgBgWaves = ink => msgBgSvg(80, 22, `<path d="M0 11 Q10 4 20 11 T40 11 T60 11 T80 11" fill="none" stroke="${ink}" stroke-width="1.2"/>`);
+const msgBgTri = ink => msgBgSvg(40, 69.28, `<path d="M0 0H40M0 34.64H40M0 0L40 69.28M40 0L0 69.28" fill="none" stroke="${ink}" stroke-width="1"/>`);
+function msgBgLeaves(ink){
+  const leaf = (x, y, r, s) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 0C6-9 18-9 24 0C18 9 6 9 0 0Z"/><path d="M0 0H20M8 0l4-3M14 0l3-2.5M8 0l4 3M14 0l3 2.5"/></g>`;
+  return msgBgSvg(140, 140, `<g fill="none" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${leaf(10,20,-20,1.1)}${leaf(70,14,25,.9)}${leaf(112,52,-60,1)}${leaf(30,74,40,1.05)}${leaf(86,92,-15,1.15)}${leaf(8,122,-50,.9)}${leaf(120,126,30,.85)}<path d="M44 40c8 6 10 14 8 22M98 30c-6 8-6 16 0 22M58 120c6-6 14-8 22-6"/></g>`);
+}
+function msgBgKente(a){
+  const c = (hex, k=1) => `fill="${hex}" fill-opacity="${(a * k).toFixed(3)}"`, T = '#b5653f', O = '#c89a3c', G = '#3f6b4f', K = '#2a2420';
+  let s = `<rect y="0" width="64" height="3" ${c(K)}/><path d="M0 12l8-6 8 6 8-6 8 6 8-6 8 6 8-6 8 6v3l-8-6-8 6-8-6-8 6-8-6-8 6-8-6-8 6z" ${c(T)}/><rect y="19" width="64" height="2" ${c(O)}/>`;
+  for (let i = 0; i < 8; i++) s += `<rect x="${i * 8}" y="24" width="8" height="8" ${c(i % 2 ? O : G)}/><rect x="${i * 8}" y="32" width="8" height="8" ${c(i % 2 ? G : T)}/>`;
+  s += `<rect y="43" width="64" height="2" ${c(K)}/><rect y="47" width="64" height="1" ${c(O)}/>`;
+  for (let i = 0; i < 16; i++) s += `<rect x="${i * 4}" y="51" width="2" height="10" ${c(i % 3 === 0 ? T : i % 3 === 1 ? G : O, .9)}/>`;
+  return msgBgSvg(64, 64, s);
+}
+function msgBgBubbles(fill){
+  const C = [[20,24,14],[78,12,6],[130,40,22],[176,10,8],[52,78,8],[104,96,18],[168,86,10],[16,132,20],[70,150,10],[140,160,26],[190,140,6],[40,190,9],[100,196,14],[180,196,12]];
+  return msgBgSvg(200, 200, C.map(([x, y, r])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join(''));
+}
+function msgBgTerrazzo(cols, a){
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  let s = '';
+  for (let i = 0; i < 26; i++){
+    const x = 8 + rnd() * 124, y = 8 + rnd() * 124, r = 2 + rnd() * 5, n = 5 + Math.floor(rnd() * 3), col = cols[i % cols.length];
+    const pts = []; for (let k = 0; k < n; k++){ const t = k / n * Math.PI * 2, q = r * (.6 + rnd() * .6); pts.push((x + Math.cos(t) * q).toFixed(1) + ',' + (y + Math.sin(t) * q).toFixed(1)); }
+    s += `<polygon points="${pts.join(' ')}" fill="${col}" fill-opacity="${a}"/>`;
+  }
+  return msgBgSvg(140, 140, s);
+}
+const msgBgLines = ink => msgBgSvg(12, 12, `<path d="M0 12L12 0M-3 3L3-3M9 15L15 9" stroke="${ink}" stroke-width="1"/>`);
+/* chaque fond : [id, nom, clair, sombre] ; une variante = { b: couleur de fond, g: dégradé CSS, t: motif SVG, s: taille du motif } */
+const MSG_BGS = [
+  ['bureau', 'Bureau', { b:'#ebe4da', t:msgBgBureau('rgba(92,70,44,.17)'), s:[220, 220] }, { b:'#0d1418', t:msgBgBureau('rgba(220,235,240,.065)'), s:[220, 220] }],
+  ['sable', 'Sable', { b:'#f3ebdf', g:['165deg', '#f7f0e6', '#ecdfcb'], t:msgBgGrain(.35, .25, .12, .1), s:[160, 160] }, { b:'#16130f', g:['165deg', '#1c1813', '#110e0b'], t:msgBgGrain(1, .95, .85, .045), s:[160, 160] }],
+  ['menthe', 'Menthe', { b:'#e3f2ec', g:['160deg', '#eaf6f1', '#d4ebe2'], t:msgBgDots('rgba(15,110,80,.16)'), s:[24, 24] }, { b:'#0b1814', g:['160deg', '#0e1d18', '#09130f'], t:msgBgDots('rgba(110,220,180,.08)'), s:[24, 24] }],
+  ['marine', 'Marine et or', { b:'#14305d', t:msgBgSeigaiha('#14305d', 'rgba(214,178,98,.32)'), s:[40, 40] }, { b:'#0c1a33', t:msgBgSeigaiha('#0c1a33', 'rgba(214,178,98,.2)'), s:[40, 40] }],
+  ['lavande', 'Lavande', { b:'#eee8f6', g:['150deg', '#ede6f8', '#f8e9f0'], t:msgBgWaves('rgba(110,80,160,.1)'), s:[80, 22] }, { b:'#17131f', g:['150deg', '#1a1524', '#1d1219'], t:msgBgWaves('rgba(200,170,255,.06)'), s:[80, 22] }],
+  ['geometrie', 'Géométrie', { b:'#e8ecf1', t:msgBgTri('rgba(40,60,90,.09)'), s:[40, 69.28] }, { b:'#10151c', t:msgBgTri('rgba(255,255,255,.045)'), s:[40, 69.28] }],
+  ['feuillage', 'Feuillage', { b:'#e8f0e3', g:['170deg', '#edf4e9', '#dfeada'], t:msgBgLeaves('rgba(60,100,50,.15)'), s:[140, 140] }, { b:'#0d1510', g:['170deg', '#101a13', '#0a110c'], t:msgBgLeaves('rgba(170,220,160,.065)'), s:[140, 140] }],
+  ['kente', 'Kente', { b:'#f3ebdf', t:msgBgKente(.075), s:[64, 64] }, { b:'#15110e', t:msgBgKente(.12), s:[64, 64] }],
+  ['aurore', 'Aurore', { b:'#f8dfe0', g:['135deg', '#fde6d6', '#f8d9e4 50%', '#e2ddf6'] }, { b:'#211a24', g:['135deg', '#2a1a1d', '#231a2a 50%', '#151a2d'] }],
+  ['ciel', 'Ciel', { b:'#e6effa', g:['175deg', '#e1ecf9', '#f2f6fc'], t:msgBgBubbles('rgba(255,255,255,.55)'), s:[200, 200] }, { b:'#0c1624', g:['175deg', '#0e1a2b', '#0a121d'], t:msgBgBubbles('rgba(140,180,255,.045)'), s:[200, 200] }],
+  ['terracotta', 'Terracotta', { b:'#f1e1d5', t:msgBgTerrazzo(['#c0765a', '#d9a77f', '#8a9b7b', '#fffaf4', '#7b5a4a'], .45), s:[140, 140] }, { b:'#1b1411', t:msgBgTerrazzo(['#c0765a', '#d9a77f', '#8a9b7b', '#e8dccf', '#a07a63'], .13), s:[140, 140] }],
+  ['ardoise', 'Ardoise', { b:'#2c333b', g:['160deg', '#323a43', '#252b32'], t:msgBgLines('rgba(255,255,255,.045)'), s:[12, 12] }, { b:'#14181d', g:['160deg', '#171c21', '#101317'], t:msgBgLines('rgba(255,255,255,.03)'), s:[12, 12] }]
+];
+const msgBgById = id => MSG_BGS.find(x=>x[0] === id);
+function msgBgDark(){
+  const t = document.documentElement.getAttribute('data-theme');
+  if (t === 'dark') return true; if (t === 'light') return false;
+  try{ return !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }catch(e){ return false; }
+}
+/* propriétés CSS d’un fond ; null = pas de fond (teinte simple d’origine) */
+function msgBgProps(id, dark, photoUrl, veil){
+  if (id === 'img'){
+    if (!photoUrl) return null;
+    const v = Math.max(0, Math.min(80, +veil || 0)) / 100, c = dark ? `rgba(0,0,0,${v})` : `rgba(255,255,255,${v})`;
+    return { backgroundColor: dark ? '#111' : '#ddd', backgroundImage:`linear-gradient(${c}, ${c}), url("${photoUrl}")`, backgroundSize:'100% 100%, cover', backgroundRepeat:'no-repeat, no-repeat', backgroundPosition:'center, center' };
+  }
+  const p = msgBgById(id); if (!p) return null;
+  const x = dark ? p[3] : p[2], imgs = [], size = [], rep = [];
+  if (x.t){ imgs.push(msgBgUrl(x.t)); size.push(`${x.s[0]}px ${x.s[1]}px`); rep.push('repeat'); }
+  if (x.g){ imgs.push(`linear-gradient(${x.g.join(', ')})`); size.push('100% 100%'); rep.push('no-repeat'); }
+  return { backgroundColor:x.b, backgroundImage:imgs.join(', ') || 'none', backgroundSize:size.join(', ') || 'auto', backgroundRepeat:rep.join(', ') || 'repeat', backgroundPosition:imgs.map(()=>'0 0').join(', ') || '0 0' };
+}
+const msgBgCssText = props => props ? Object.entries(props).map(([k, v])=>k.replace(/[A-Z]/g, m=>'-' + m.toLowerCase()) + ':' + v).join(';') : '';
+/* choix de la personne : { id, v (voile de la photo, en %) } */
+const MSG_BG = { url:null, urlFor:null, loading:null };
+const msgBgUser = () => String(MSG.me || currentUser()?.id || 'poste');
+function msgBgGet(){
+  try{ const o = JSON.parse(localStorage.getItem(MSG_BG_KEY + ':' + msgBgUser()) || 'null');
+    if (o && typeof o.id === 'string' && (o.id === 'none' || o.id === 'img' || msgBgById(o.id))) return { id:o.id, v: Number.isFinite(+o.v) ? Math.max(0, Math.min(80, +o.v)) : 20 }; }catch(e){}
+  return { id:MSG_BG_DEF, v:20 };
+}
+function msgBgSet(o){ try{ localStorage.setItem(MSG_BG_KEY + ':' + msgBgUser(), JSON.stringify({ id:o.id, v:o.v })); }catch(e){} }
+const msgBgPhotoId = () => 'msgfond:' + msgBgUser();
+/* photo de la personne, gardée dans la base de l’appareil (IndexedDB) */
+async function msgBgPhotoUrl(){
+  const who = msgBgUser();
+  if (MSG_BG.urlFor === who && MSG_BG.url) return MSG_BG.url;
+  if (MSG_BG.loading && MSG_BG.loading.who === who) return MSG_BG.loading.p;
+  const p = (async ()=>{
+    try{ const data = await fsGet(msgBgPhotoId()); if (!data) return null;
+      if (MSG_BG.url) URL.revokeObjectURL(MSG_BG.url);
+      MSG_BG.url = URL.createObjectURL(new Blob([data], { type:'image/jpeg' })); MSG_BG.urlFor = who; return MSG_BG.url; }
+    catch(e){ return null; }
+    finally{ MSG_BG.loading = null; }
+  })();
+  MSG_BG.loading = { who, p }; return p;
+}
+/* applique le fond choisi au fil ouvert */
+function msgBgApply(){
+  const box = $('#msgThread'); if (!box) return;
+  const o = msgBgGet(), dark = msgBgDark();
+  const put = (props, id) => {
+    const b = $('#msgThread'); if (!b) return;
+    ['backgroundColor', 'backgroundImage', 'backgroundSize', 'backgroundRepeat', 'backgroundPosition'].forEach(k=>{ b.style[k] = props ? props[k] : ''; });
+    b.classList.toggle('has-bg', !!props); b.dataset.bg = props ? id : 'none';
+  };
+  if (o.id !== 'img') return put(msgBgProps(o.id, dark), o.id);
+  const ready = MSG_BG.urlFor === msgBgUser() && MSG_BG.url;
+  if (ready) return put(msgBgProps('img', dark, MSG_BG.url, o.v), 'img');
+  msgBgPhotoUrl().then(u=>{ if (msgBgGet().id !== 'img') return; put(u ? msgBgProps('img', msgBgDark(), u, msgBgGet().v) : msgBgProps(MSG_BG_DEF, msgBgDark()), u ? 'img' : MSG_BG_DEF); });
+}
+try{ window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ if (UI.route === 'messagerie') msgBgApply(); }); }catch(e){}
+/* réduit la photo (1600 px au plus, JPEG) avant de la garder */
+async function msgBgShrink(file){
+  if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Choisissez une photo (JPEG, PNG, WebP ou HEIC).');
+  if (file.size > 40 * 1024 * 1024) throw new Error('Cette photo est trop lourde (40 Mo au plus).');
+  const url = URL.createObjectURL(file);
+  try{
+    const img = await new Promise((res, rej)=>{ const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Cette photo ne peut pas être lue ici. Essayez une photo JPEG ou PNG.')); i.src = url; });
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height; if (!w0 || !h0) throw new Error('Cette photo ne peut pas être lue ici. Essayez une photo JPEG ou PNG.');
+    const k = Math.min(1, MSG_BG_MAXPX / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(res=>cv.toBlob(res, 'image/jpeg', .85));
+    if (!blob) throw new Error('Cette photo ne peut pas être préparée ici. Essayez une autre photo.');
+    return new Uint8Array(await blob.arrayBuffer());
+  }finally{ URL.revokeObjectURL(url); }
+}
+async function msgBgSavePhoto(file){
+  const data = await msgBgShrink(file);
+  await fsPut(msgBgPhotoId(), '', data);
+  if (MSG_BG.url) URL.revokeObjectURL(MSG_BG.url);
+  MSG_BG.url = URL.createObjectURL(new Blob([data], { type:'image/jpeg' })); MSG_BG.urlFor = msgBgUser();
+}
+/* fenêtre de choix */
+function msgBgTile(id, name, props, on, extra=''){
+  return `<button type="button" class="msg-bgt${on ? ' on' : ''}" data-act="msg-bg-pick" data-bg="${esc(id)}" aria-pressed="${on}" aria-label="Fond ${esc(name)}">
+    <span class="msg-bgt-p${props ? '' : ' plain'}" style="${esc(msgBgCssText(props))}">${extra}<i class="msg-bgt-a"></i><i class="msg-bgt-b"></i></span><span class="msg-bgt-n">${esc(name)}</span></button>`;
+}
+function msgBgModalBody(){
+  const o = msgBgGet(), dark = msgBgDark(), photo = MSG_BG.urlFor === msgBgUser() ? MSG_BG.url : null;
+  const tiles = [msgBgTile('none', 'Aucun', null, o.id === 'none'),
+    ...MSG_BGS.map(([id, name])=>msgBgTile(id, name, msgBgProps(id, dark), o.id === id))];
+  const ph = photo ? msgBgTile('img', 'Ma photo', msgBgProps('img', dark, photo, o.v), o.id === 'img')
+    : `<label class="msg-bgt msg-bgt-up" title="Choisir une photo de votre appareil"><span class="msg-bgt-p up"><b aria-hidden="true">＋</b></span><span class="msg-bgt-n">Ma photo</span><input type="file" id="msgBgFile" class="sr" accept="image/*"></label>`;
+  return `<p class="muted" style="margin-top:0">Ce fond s’affiche derrière toutes vos conversations. Vos collègues ne le voient pas, et il reste sur cet appareil.</p>
+    <div class="msg-bg-g">${ph}${tiles.join('')}</div>
+    ${photo ? `<div class="msg-bg-x"><label class="btn secondary sm">Choisir une autre photo<input type="file" id="msgBgFile" class="sr" accept="image/*"></label></div>` : ''}
+    ${o.id === 'img' && photo ? `<label class="msg-bg-v"><span>Atténuer la photo</span><input type="range" id="msgBgVeil" min="0" max="80" step="5" value="${o.v}" aria-label="Atténuer la photo"><small>${o.v} %</small></label>` : ''}`;
+}
+async function msgBgModal(){
+  await msgBgPhotoUrl();
+  modal('Fond des conversations', `<div id="msgBgBody">${msgBgModalBody()}</div>`, [{ label:'Terminé', kind:'' }], { wide:true });
+}
+function msgBgRefreshModal(){ const b = $('#msgBgBody'); if (b) b.innerHTML = msgBgModalBody(); }
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-act="msg-bg"],[data-act="msg-bg-pick"]'); if (!b) return;
+  if (b.dataset.act === 'msg-bg'){ msgBgModal(); return; }
+  const id = b.dataset.bg, o = msgBgGet();
+  if (id !== 'none' && !msgBgById(id) && !(id === 'img' && MSG_BG.url && MSG_BG.urlFor === msgBgUser())) return;
+  msgBgSet({ id, v:o.v }); msgBgApply(); msgBgRefreshModal();
+});
+document.addEventListener('change', async e=>{
+  if (e.target.id !== 'msgBgFile') return;
+  const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  const body = $('#msgBgBody'); body?.classList.add('busy');
+  try{ await msgBgSavePhoto(f); const o = msgBgGet(); msgBgSet({ id:'img', v: o.id === 'img' ? o.v : 20 }); msgBgApply(); msgBgRefreshModal(); toast('Votre photo est maintenant le fond de vos conversations.'); }
+  catch(err){ toast(err.message || String(err), true); }
+  finally{ $('#msgBgBody')?.classList.remove('busy'); }
+});
+document.addEventListener('input', e=>{
+  if (e.target.id !== 'msgBgVeil') return;
+  const v = Math.max(0, Math.min(80, +e.target.value || 0)); msgBgSet({ id:'img', v }); msgBgApply();
+  const s = e.target.parentElement?.querySelector('small'); if (s) s.textContent = v + ' %';
+  const p = $('[data-bg="img"] .msg-bgt-p'); if (p && MSG_BG.url) p.setAttribute('style', msgBgCssText(msgBgProps('img', msgBgDark(), MSG_BG.url, v)));
+});
+/* attributs du fil au premier affichage (évite un éclair sans fond) */
+function msgBgAttrs(){
+  const o = msgBgGet(), dark = msgBgDark();
+  const props = o.id === 'img' ? (MSG_BG.urlFor === msgBgUser() && MSG_BG.url ? msgBgProps('img', dark, MSG_BG.url, o.v) : null) : msgBgProps(o.id, dark);
+  return props ? ` class="msg-thread has-bg" data-bg="${esc(o.id)}" style="${esc(msgBgCssText(props))}"` : ' class="msg-thread"';
+}
+const MSG_BG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10" cy="7.5" r="1.2"/><circle cx="14.5" cy="7.5" r="1.2"/><circle cx="17" cy="11" r="1.2"/></svg>';
 /* =====================================================================
    30 ter. APPELS DANS LA MESSAGERIE
    Appel audio ou vidéo entre deux collègues, depuis une conversation privée.
