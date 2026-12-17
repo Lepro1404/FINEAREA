@@ -1863,6 +1863,30 @@ function finishLoad(){
    que pour les entreprises où l'utilisateur a le droit de consultation correspondant */
 const COLL_PERM = { pieces:['gestion','rapports','caisse','compta','paie_voir','stock_voir'], drafts:['factures','gestion','caisse','bons'], salaries:'paie_voir', paies:'paie_voir', articles:['stock_voir','itv_voir'], inventaires:'stock_voir', stockmv:['stock_voir','itv_tech','itv_gerer'], interventions:'itv_voir', equipements:'itv_voir', contrats:'itv_voir', commandes:'itv_voir', livraisons:'itv_voir', vehicules:'flotte_voir', conducteurs:'flotte_voir', flotteops:'flotte_voir', patients:'clinique_voir', consultations:'clinique_medical', notifications:'clinique_voir', labo:['clinique_labo','clinique_medical'], pharma:['clinique_pharma','clinique_medical'], lots:'clinique_pharma', prestations:['clinique_caisse','clinique_labo','clinique_medical','clinique_pharma'], releves:['compta','caisse'] };
 function okFor(coll, ok){ const p = COLL_PERM[coll]; return p ? new Set([...ok].filter(c=>[].concat(p).some(x=>can(x, c)))) : ok; }
+/* Accès à une entreprise : la fiche de l’entreprise est modifiable par chaque membre (échéances, catégories…),
+   alors que le document des comptes ne l’est que par l’administrateur de l’entreprise (contrôlé par le serveur).
+   La liste des accès, les rôles et les droits sont donc relus depuis le document des comptes : un accès ajouté,
+   retiré ou élargi directement dans la fiche de l’entreprise n’a aucun effet. */
+function trustAcces(co){
+  if (!S.securite.loginActif || !co || typeof co !== 'object') return co;
+  const cur = co.acces && typeof co.acces === 'object' ? co.acces : {}, kr = S.keyring[co.id] || {}, out = {};
+  for (const u of S.users || []){
+    if (!u || !u.id) continue;
+    const a = cur[u.id] && typeof cur[u.id] === 'object' ? cur[u.id] : null;
+    const ac = u.acces && typeof u.acces === 'object' ? u.acces : null;
+    if (u.role === 'admin'){ if (a) out[u.id] = a; else if (ac && ac[co.id] !== undefined) out[u.id] = { role:'admin' }; continue; }
+    if (!ac){ if (a && kr[u.id]) out[u.id] = a; continue; }        // ancien compte sans liste d’accès
+    const m = ac[co.id]; if (m === undefined || m === null) continue;
+    const role = typeof m === 'string' ? m : (m && typeof m.role === 'string' ? m.role : a?.role);
+    if (!role) continue;
+    let x = a && a.role === role ? { ...a } : { role };
+    const pm = u.perms && typeof u.perms === 'object' ? u.perms[co.id] : undefined;
+    if (pm && typeof pm === 'object'){ if (Object.keys(pm).length) x.perms = { ...pm }; else delete x.perms; }
+    out[u.id] = x;
+  }
+  co.acces = out;
+  return co;
+}
 async function decodeAll(opts={}){
   const u = currentUser(), keep = { prefs:S.prefs, securite:S.securite, roles:S.roles, users:S.users, keyring:S.keyring, recovery:S.recovery, platform:S.platform };
   const cur = S.currentCompany;
@@ -1878,6 +1902,7 @@ async function decodeAll(opts={}){
       if (o && Vault.keys[id] && !(await Vault.open(id, doc.e, Vault.keys[id]))) stale = true;
     }
     if (!o) continue;
+    trustAcces(o);
     if (u.implicit || (o.acces || {})[u.id] || opts.recovery) { if (!stale) pre[o.id] = JSON.stringify(o); cos.push(upgradeCompany(o)); }   // stale : réenregistrée avec la clé actuelle
   }
   S.companies = cos;
@@ -2069,6 +2094,13 @@ function restoreEditing(x){
 }
 /* --- remise des clés aux utilisateurs autorisés, retrait et renouvellement --- */
 async function syncGrants(){
+  { const me0 = currentUser(); if (me0 && !me0.implicit && S.securite.loginActif){       // droits pas encore recopiés dans le document des comptes (comptes créés avant)
+      let mig = false;
+      for (const co of S.companies){ if (!canAdminCompany(co.id)) continue;
+        for (const u of S.users){ if (!u || u.role === 'admin' || !u.acces || u.acces[co.id] === undefined) continue;
+          if (u.perms && typeof u.perms === 'object' && u.perms[co.id] !== undefined) continue;
+          const a = (co.acces || {})[u.id]; u.perms = { ...(u.perms && typeof u.perms === 'object' ? u.perms : {}), [co.id]:{ ...((a && a.perms) || {}) } }; mig = true; } }
+      if (mig) Store.saveMeta(); } }
   if (!Vault.on) return false;
   const me = currentUser(); if (!me || me.implicit) return false;
   let changed = false; const rotate = [];
@@ -5516,6 +5548,9 @@ function userModal(u){
       }
       u.acces = Object.fromEntries(Object.entries(u.acces||{}).filter(([cid])=>!rows.some(r=>r.co?.id===cid)).concat(rows.filter(r=>r.on && r.co).map(r=>[r.co.id, r.co.acces[u.id].role])));
       if (u.mods && typeof u.mods === 'object'){ rows.filter(r=>!r.on && r.co).forEach(r=>{ delete u.mods[r.co.id]; }); if (!Object.keys(u.mods).length) delete u.mods; }
+      { const pm = { ...(u.perms && typeof u.perms === 'object' ? u.perms : {}) };   // droits recopiés dans le document des comptes, seule source retenue
+        rows.forEach(r=>{ if (!r.co) return; if (r.on && r.co.acces?.[u.id]) pm[r.co.id] = { ...(r.co.acces[u.id].perms || {}) }; else delete pm[r.co.id]; });
+        if (Object.keys(pm).length) u.perms = pm; else delete u.perms; }
       if (actif && u.pending) delete u.pending;
       if ((pwd || wasPending) && Vault.on && u.pub){ const fp = await keyFp(u.pub); S.companies.forEach(c=>{ if (c.acces?.[u.id] && canAdminCompany(c.id)) c.cles = { ...(c.cles||{}), [u.id]:fp }; }); }
       if (beforeRole !== u.role || isNew) audit('utilisateur', `${isNew?'Création':'Modification'} du compte ${login} (${type==='admin'?'administrateur général':'utilisateur'}${actif?'':', désactivé'})${pwd&&!isNew?', mot de passe changé':''}`, { companyId:'', module:'utilisateurs', avant:isNew?'':ROLE_NAMES[beforeRole]||beforeRole, apres:ROLE_NAMES[u.role]||u.role });
@@ -11535,6 +11570,7 @@ function pzUserModal(u){
       target.nom = full; if (eh) target.emailH = eh; else delete target.emailH;
       co.acces = co.acces || {}; co.acces[target.id] = { role, ...(perms ? { perms } : {}) };
       target.acces = { ...(target.acces || {}), [co.id]:role }; if (!isAdminG(target)) target.role = role;
+      target.perms = { ...(target.perms && typeof target.perms === 'object' ? target.perms : {}), [co.id]:{ ...(perms || {}) } };
       const ms = { ...(target.mods && typeof target.mods === 'object' ? target.mods : {}) }; if (mods) ms[co.id] = mods; else delete ms[co.id];
       if (Object.keys(ms).length) target.mods = ms; else delete target.mods;
       co.personnel = co.personnel || {}; co.personnel[target.id] = { ...(co.personnel[target.id] || {}), nom, prenom, email, tel, fonction, etab, ...(isNew ? { createdAt:nowIso() } : {}) };
