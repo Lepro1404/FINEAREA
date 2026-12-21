@@ -1104,6 +1104,11 @@ function upgradeJournaux(co){
   const P = co.paie, D = defaultPaie();
   ['rubriques','cotisations','impots','organismes','etablissements'].forEach(k=>{ if (!Array.isArray(P[k])) P[k] = D[k]; });
   ['anc','parts','comptes'].forEach(k=>{ P[k] = {...D[k], ...(P[k]||{})}; });
+  if (!P.majTaux202612){   // correction des anciens réglages par défaut (seulement s'ils n'ont pas été modifiés)
+    P.cotisations.forEach(c=>{ if (['c_pf','c_at'].includes(c.id) && +c.plafond === 75000) c.plafond = 70000; });
+    P.impots.forEach(t=>{ if (t.id==='i_fpc'){ if (+t.taux === 0.6) t.taux = 1.2; if (t.compteCharge==='6413') t.compteCharge = '6415'; } if (t.id==='i_ta' && t.compteCharge==='6413') t.compteCharge = '6414'; });
+    P.majTaux202612 = true;
+  }
 }
 const company = () => S.companies.find(c=>c.id===S.currentCompany) || S.companies[0] || null;
 const companyById = id => S.companies.find(c=>c.id===id);
@@ -6987,8 +6992,8 @@ function defaultPaie(){
     ],
     cotisations:[
       cot('c_ret','CNPS-RET','CNPS – Retraite','CNPS',6.3,7.7,3375000),
-      cot('c_pf','CNPS-PF','CNPS – Prestations familiales et maternité','CNPS',0,5.75,75000),
-      cot('c_at','CNPS-AT','CNPS – Accidents du travail','CNPS',0,2,75000),
+      cot('c_pf','CNPS-PF','CNPS – Prestations familiales et maternité','CNPS',0,5.75,70000),
+      cot('c_at','CNPS-AT','CNPS – Accidents du travail','CNPS',0,2,70000),
       cot('c_cmu','CMU','Couverture maladie universelle','CMU',0,0,0,{base:'fixe', fixeSal:500, fixePat:500, parPersonne:1000, compteDette:'438'})
     ],
     impots:[
@@ -6998,8 +7003,8 @@ function defaultPaie(){
         applique:'tous', compteCharge:'', compteDette:'447', actif:true },
       imp('i_isn','IS-NAT','Contribution employeur – personnel national','DGI',1.2,'nationaux'),
       imp('i_ise','IS-EXP','Contribution employeur – personnel expatrié','DGI',10.4,'expatries'),
-      imp('i_ta','TA','Taxe d’apprentissage','FDFP',0.4,'tous'),
-      imp('i_fpc','TFPC','Taxe additionnelle formation professionnelle continue','FDFP',0.6,'tous')
+      imp('i_ta','TA','Taxe d’apprentissage','FDFP',0.4,'tous',{compteCharge:'6414'}),
+      imp('i_fpc','TFPC','Taxe additionnelle formation professionnelle continue','FDFP',1.2,'tous',{compteCharge:'6415'})
     ]
   };
 }
@@ -7039,7 +7044,7 @@ function paieTag(x){ const s = paieState(x); const c = {brouillon:'mute',calcule
 function pretRembourse(empId, loanId, excludeId){
   return round2(S.paies.filter(x=>x.id!==excludeId && paieValidated(x)).reduce((a,x)=>a+x.bulletins.filter(b=>b.empId===empId).reduce((c,b)=>c+b.lines.filter(l=>l.pretId===loanId).reduce((d,l)=>d+l.montant,0),0),0));
 }
-function partsOf(P, e){ const p = P.parts, n = +e.enfants || 0; let x = e.situation==='M' ? +p.marie : +p.celib; x += n * (+p.enfant||0); if (e.situation!=='M' && n > 0) x += +p.parentIsole || 0; return Math.min(+p.max || 5, x); }
+function partsOf(P, e){ const p = P.parts, n = +e.enfants || 0; const commeMarie = e.situation==='M' || (e.situation==='V' && n > 0); let x = commeMarie ? +p.marie : +p.celib; x += n * (+p.enfant||0); if (!commeMarie && n > 0) x += +p.parentIsole || 0; return Math.min(+p.max || 5, x); }
 function ancPct(P, e, fin){ if (!e.embauche) return 0; const y = yearsBetween(e.embauche, fin); if (y < +P.anc.seuil) return 0; return Math.min(+P.anc.max, +P.anc.tauxDebut + (y - +P.anc.seuil) * (+P.anc.tauxAn)); }
 function progressive(base, bareme){
   let tax = 0, prev = 0;
@@ -7101,7 +7106,7 @@ function computeBulletin(co, x, e){
     const sal = R(b * (+c.tauxSal||0) / 100 + (+c.fixeSal||0) + (+c.parPersonne||0) * pers);
     const pat = R(b * (+c.tauxPat||0) / 100 + (+c.fixePat||0));
     if (sal || pat) trace.push(`${c.code} : base ${fmt(b)}${+c.plafond>0 && b0>+c.plafond?` (plafonnée à ${fmt(+c.plafond)})`:''} → salarié ${fmt(sal)}${c.parPersonne?` (dont ${pers} ayant(s) droit × ${fmt(+c.parPersonne)})`:''}, employeur ${fmt(pat)}`);
-    return { id:c.id, code:c.code, libelle:c.libelle, org:c.org, base:b, tauxSal:+c.tauxSal||0, tauxPat:+c.tauxPat||0, sal, pat, compteCharge:c.compteCharge || (e.nationalite==='expatrie'?'6642':'6641'), compteDette:c.compteDette || orgCompte(P, c.org) };
+    return { id:c.id, code:c.code, libelle:c.libelle, org:c.org, base:b, tauxSal:+c.tauxSal||0, tauxPat:+c.tauxPat||0, sal, pat, compteCharge:(e.nationalite==='expatrie' && (!c.compteCharge || c.compteCharge==='6641')) ? '6642' : (c.compteCharge || '6641'), compteDette:c.compteDette || orgCompte(P, c.org) };
   }).filter(c=>c.sal || c.pat);
   const cotSal = R(cots.reduce((a,c)=>a+c.sal,0)), cotPat = R(cots.reduce((a,c)=>a+c.pat,0));
   const parts = partsOf(P, e);
