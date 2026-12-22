@@ -869,7 +869,7 @@ const DEFAULT_RULES = [
   ['A',"produit d'entretien, produits d'entretien, nettoyage, détergent",'6054',"Fournitures d'entretien"],
   ['A',"fourniture de bureau, fournitures de bureau, papeterie, ramette, cartouche, toner",'6055','Fournitures de bureau'],
   ['A',"petit matériel, outillage, outil",'6056','Petit matériel et outillage'],
-  ['A',"fret, transitaire, dédouanement, transport sur achat",'611','Transports sur achats'],
+  ['A',"fret, transitaire, dédouanement, transport sur achat",'6015','Frais sur achats'],
   ['A',"taxi, voyage, déplacement, billet d'avion, mission",'6181','Voyages et déplacements'],
   ['A',"loyer, location, bail",'622','Locations et charges locatives'],
   ['A',"entretien, réparation, maintenance, dépannage",'624','Entretien, réparations et maintenance'],
@@ -1086,6 +1086,11 @@ function upgradeCompany(co){
   delete co.tiers; delete co.compteurs; delete co.chain; delete co.logo; delete co.name;
   /* anciens comptes par défaut hors plan : 646 = droits d’enregistrement, 447 = impôts retenus à la source (paie).
      Les pièces déjà validées restent telles quelles ; seules les prochaines écritures utilisent 648 et 446. */
+  /* compte 611 « Transports sur achats » absent du plan révisé : la règle proposée par défaut passe en 6015 « Frais sur achats » */
+  if (!co.migRegle6015 && Array.isArray(co.regles)){
+    co.regles.forEach(r=>{ if (String(r.compte) === '611' && /^transports? sur achats?$/i.test(String(r.libelle||'').trim())){ r.compte = '6015'; r.libelle = 'Frais sur achats'; } });
+    co.migRegle6015 = nowIso();
+  }
   if (!co.migPlan2017){
     if (co.comptes.autresAchat === '646') co.comptes.autresAchat = '648';
     if (co.comptes.autresVente === '447') co.comptes.autresVente = '446';
@@ -4630,10 +4635,15 @@ document.addEventListener('change', async e=>{
    • Les écritures sont calculées seules et passées après un clic de contrôle (écritures d’inventaire).
    ===================================================================== */
 const IMMO_DUREES = [['211',5],['212',5],['213',3],['217',5],['231',20],['232',20],['233',20],['234',10],['235',10],['237',10],['238',10],['239',0],
-  ['241',5],['242',5],['243',5],['2441',10],['2442',5],['2443',5],['2444',3],['2445',5],['2446',5],['244',5],['245',4],['246',5],['247',5],['248',5],['249',0]];
-function immoDureeDef(c){
+  ['241',5],['242',5],['243',5],['2441',5],['2442',3],['2443',5],['2444',10],['2445',10],['2446',5],['2447',10],['244',5],['245',4],['246',5],['247',5],['248',5],['249',0]];
+/* durées proposées avant le 22 déc. 2026 (2441 matériel de bureau 10 ans, 2442 informatique 5 ans, 2444 mobilier 3 ans) :
+   gardées pour les biens déjà enregistrés, afin de ne pas changer les amortissements en cours */
+const IMMO_DUREES_V1 = { '2441':10, '2442':5, '2444':3, '2445':5, '2447':5 };
+const IMMO_DUREES_V2 = '2026-12-22T18:00:00Z';
+function immoDureeDef(c, validatedAt){
   c = String(c||'');
   if (/^(214|215|216|218|219|22|25|26|27)/.test(c)) return 0;          // non amortissables (marques, fonds, terrains, avances…)
+  if (validatedAt && validatedAt < IMMO_DUREES_V2){ const k = Object.keys(IMMO_DUREES_V1).find(p=>c.startsWith(p)); if (k) return IMMO_DUREES_V1[k]; }
   let best = null; IMMO_DUREES.forEach(([p, d])=>{ if (c.startsWith(p) && (!best || p.length > best[0].length)) best = [p, d]; });
   return best ? best[1] : 5;
 }
@@ -4647,7 +4657,7 @@ function immosOf(co){
       if (!/^2[1-4]/.test(String(l.compte)) || !(+l.debit > 0)) return;
       const key = `${r.id}:${gi}:${li}`, p = P[key] || {};
       out.push({ key, compte:String(l.compte), libelle:p.libelle || l.libelle || accountName(l, co), piece:g.piece, date:r.date, valeur:round2(+l.debit),
-        debut:p.debut || r.date, duree:p.duree ?? immoDureeDef(l.compte), sortie:p.sortie || '', anterieur:+p.anterieur || 0 });
+        debut:p.debut || r.date, duree:p.duree ?? immoDureeDef(l.compte, r.validatedAt), sortie:p.sortie || '', anterieur:+p.anterieur || 0 });
     }));
   });
   Object.entries(P).forEach(([key, p])=>{ if (p.manuel) out.push({ key, manuel:true, compte:String(p.compte), libelle:p.libelle || '', piece:'', date:p.date, valeur:round2(+p.valeur||0),
@@ -5178,7 +5188,12 @@ function pgRapports(){
   const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
   const f = UI.filters.rap || (UI.filters.rap = {from:co.exDebut, to:co.exFin, compte:''});
   const period = `<section class="card"><div class="row"><label class="f" style="width:auto"><span>Du</span><input type="date" data-flt="rap.from" value="${esc(f.from)}"></label><label class="f" style="width:auto"><span>Au</span><input type="date" data-flt="rap.to" value="${esc(f.to)}"></label></div></section>`;
-  const lines = allLines(co).filter(e=>(!f.from || e.r.date>=f.from) && (!f.to || e.r.date<=f.to));
+  /* période des mouvements : jamais avant les derniers à-nouveaux (ils résument les exercices clos) ; ce qui précède dans l’exercice devient le solde d’ouverture */
+  const pTo = f.to || '9999-12-31', pBase = efBase(co, pTo), pFrom = pBase && (!f.from || f.from < pBase) ? pBase : (f.from || '');
+  const oBase = pFrom ? efBase(co, pFrom) : '', ramene = !!(f.from && pFrom > f.from);
+  const lines = allLines(co).filter(e=>(!pFrom || e.r.date>=pFrom) && e.r.date<=pTo);
+  const ouv = {}; if (pFrom) allLines(co).forEach(({r, l})=>{ if (r.date < pFrom && (!oBase || r.date >= oBase)) ouv[l.compte] = (ouv[l.compte]||0) + (+l.debit||0) - (+l.credit||0); });
+  const ramTxt = ramene ? `<div class="alert info">La période commence au ${frDate(pFrom)}, date des derniers à-nouveaux : les exercices clos sont repris dans ces à-nouveaux.</div>` : '';
   let body = '';
   if (sub === 'etats'){
     const es = UI.sub.etats || 'bilan', E = efAll(co, f.from || co.exDebut, f.to || co.exFin);
@@ -5186,18 +5201,21 @@ function pgRapports(){
       <button class="btn secondary" data-act="csv-etats">Exporter (Excel)</button><button class="btn secondary" data-act="print">Imprimer / PDF</button></div>` + efHtml(co, es, E)
       + `<p class="muted" style="font-size:.85em">États établis automatiquement à partir des écritures validées, selon le SYSCOHADA révisé. Ils doivent être revus et arrêtés par la direction, avec votre expert-comptable, avant dépôt (au plus tard 4 mois après la clôture).</p>`;
   } else if (sub === 'balance'){
-    const acc = {}; lines.forEach(({l})=>{ const a = acc[l.compte] || (acc[l.compte] = {d:0,c:0,lib:accountName(l, co)}); a.d += l.debit; a.c += l.credit; });
-    const keys = Object.keys(acc).sort(); let td=0, tc=0;
-    body = period + `<section class="card"><h2>Balance des comptes</h2><div class="tablewrap"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde débiteur</th><th class="n">Solde créditeur</th></tr></thead><tbody>
-      ${keys.map(k=>{ const a=acc[k]; td+=a.d; tc+=a.c; const s=a.d-a.c; return `<tr><td>${esc(k)}</td><td>${esc(a.lib)}</td><td class="n">${fmt(a.d)}</td><td class="n">${fmt(a.c)}</td><td class="n">${s>0.004?fmt(s):''}</td><td class="n">${s<-0.004?fmt(-s):''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune écriture.</td></tr>'}
-      </tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${fmt(td)}</td><td class="n">${fmt(tc)}</td><td></td><td></td></tr></tfoot></table></div></section>`;
+    const acc = {}, get = (c, l) => acc[c] || (acc[c] = {o:0,d:0,c:0,lib:accountName(l || {compte:c, libelle:''}, co)});
+    Object.entries(ouv).forEach(([c, v])=>{ if (Math.abs(v) > .004) get(c).o = round2(v); });
+    lines.forEach(({l})=>{ const a = get(l.compte, l); a.d += l.debit; a.c += l.credit; });
+    const keys = Object.keys(acc).sort(); let to_d=0, to_c=0, td=0, tc=0, ts_d=0, ts_c=0;
+    body = period + ramTxt + `<section class="card"><h2>Balance des comptes</h2><div class="tablewrap"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">Ouverture débit</th><th class="n">Ouverture crédit</th><th class="n">Mouvements débit</th><th class="n">Mouvements crédit</th><th class="n">Solde débiteur</th><th class="n">Solde créditeur</th></tr></thead><tbody>
+      ${keys.map(k=>{ const a=acc[k]; const s=round2(a.o + a.d - a.c); td+=a.d; tc+=a.c; if (a.o>0) to_d+=a.o; else to_c-=a.o; if (s>0) ts_d+=s; else ts_c-=s; return `<tr><td>${esc(k)}</td><td>${esc(a.lib)}</td><td class="n">${a.o>0.004?fmt(a.o):''}</td><td class="n">${a.o<-0.004?fmt(-a.o):''}</td><td class="n">${fmt(a.d)}</td><td class="n">${fmt(a.c)}</td><td class="n">${s>0.004?fmt(s):''}</td><td class="n">${s<-0.004?fmt(-s):''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Aucune écriture.</td></tr>'}
+      </tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${fmt(to_d)}</td><td class="n">${fmt(to_c)}</td><td class="n">${fmt(td)}</td><td class="n">${fmt(tc)}</td><td class="n">${fmt(ts_d)}</td><td class="n">${fmt(ts_c)}</td></tr></tfoot></table></div></section>`;
   } else if (sub === 'grandlivre'){
-    const comptes = [...new Set(lines.map(e=>e.l.compte))].sort();
+    const comptes = [...new Set([...lines.map(e=>e.l.compte), ...Object.keys(ouv).filter(c=>Math.abs(ouv[c]) > .004)])].sort();
     const cpt = f.compte && comptes.includes(f.compte) ? f.compte : comptes[0];
-    let s = 0; const rows = lines.filter(e=>e.l.compte===cpt), tiersCpt = [co.comptes.client, co.comptes.fournisseur, co.comptes.fournisseurImmo].some(x=>x && String(cpt).startsWith(x)), LT = tiersCpt ? lettrage(co) : {};
-    body = period + `<section class="card"><div class="row"><h2 style="margin:0">Grand livre</h2><span class="spacer"></span><select data-flt="rap.compte" style="width:auto">${comptes.map(c=>`<option value="${esc(c)}" ${c===cpt?'selected':''}>${esc(c)} – ${esc(accountName({compte:c, libelle:(lines.find(e=>e.l.compte===c)||{l:{}}).l.libelle||''}, co))}</option>`).join('')}</select></div>
+    let s = round2(ouv[cpt] || 0); const s0 = s; const rows = lines.filter(e=>e.l.compte===cpt), tiersCpt = [co.comptes.client, co.comptes.fournisseur, co.comptes.fournisseurImmo].some(x=>x && String(cpt).startsWith(x)), LT = tiersCpt ? lettrage(co) : {};
+    body = period + ramTxt + `<section class="card"><div class="row"><h2 style="margin:0">Grand livre</h2><span class="spacer"></span><select data-flt="rap.compte" style="width:auto">${comptes.map(c=>`<option value="${esc(c)}" ${c===cpt?'selected':''}>${esc(c)} – ${esc(accountName({compte:c, libelle:(lines.find(e=>e.l.compte===c)||{l:{}}).l.libelle||''}, co))}</option>`).join('')}</select></div>
       <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th>${tiersCpt?'<th>Let.</th>':''}<th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
-      ${rows.map(({r,g,l})=>{ s += l.debit - l.credit; return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td>${tiersCpt?`<td>${esc(LT[r.id]||'')}</td>`:''}<td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(s)} ${s>=0?'D':'C'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune écriture.</td></tr>'}
+      ${s0 ? `<tr class="muted"><td>${frDate(pFrom)}</td><td></td><td>Solde reporté</td>${tiersCpt?'<td></td>':''}<td class="n">${s0>0?fmt(s0):''}</td><td class="n">${s0<0?fmt(-s0):''}</td><td class="n">${fmt(Math.abs(s0))} ${s0>=0?'D':'C'}</td></tr>` : ''}
+      ${rows.map(({r,g,l})=>{ s = round2(s + l.debit - l.credit); return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td>${tiersCpt?`<td>${esc(LT[r.id]||'')}</td>`:''}<td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(Math.abs(s))} ${s>=0?'D':'C'}</td></tr>`; }).join('') || (s0 ? '' : `<tr><td colspan="${tiersCpt?7:6}" class="muted">Aucune écriture.</td></tr>`)}
       </tbody></table></div></section>`;
   } else if (sub === 'agee'){
     const block = sens => {
@@ -7190,7 +7208,7 @@ function computeBulletin(co, x, e){
       case 'pret': m = +it.montant || 0; how = `Mensualité de prêt ${fmt(m)} (${it.info||''})`; break;
     }
     m = R(m);
-    return { rubId:r.id, code:r.code, libelle:it.libelle || (statut==='stage' && r.mode==='base' ? 'Allocation de stage' : r.libelle), type:r.type, base:bs, taux:tx, qte:q, montant:m, brut:r.brut!==false, net:r.net!==false, cot:!!r.cot, imp:!!r.imp, exo:+r.exo||0, compte:r.compte, pretId:it.pretId||'', src:it.src, how };
+    return { rubId:r.id, code:r.code, libelle:it.libelle || (statut==='stage' && r.mode==='base' ? 'Allocation de stage' : r.libelle), type:r.type, base:bs, taux:tx, qte:q, montant:m, brut:r.brut!==false, net:r.net!==false, cot:!!r.cot, imp:!!r.imp, exo:+r.exo||0, compte:(e && e.nationalite==='expatrie' && /^661/.test(String(r.compte||''))) ? '662' + String(r.compte).slice(3) : r.compte, pretId:it.pretId||'', src:it.src, how };   /* SYSCOHADA : 661 personnel national, 662 personnel non national */
   }).filter(l=>l.montant || l.type==='gain' && l.src==='fiche' && l.code===P.rubriques.find(r=>r.mode==='base')?.code);
   let brut = 0, cotisable = 0, imposable = 0, avantages = 0, retenues = 0;
   lines.forEach(l=>{
