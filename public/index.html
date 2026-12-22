@@ -9444,6 +9444,7 @@ const ALERT_SOURCES = [
 ];
 function alertScan(co, force){
   if (!co || !canCompany(co.id)) return false;
+  let rolled = false; try{ rolled = echeRoll(co); }catch(e){}
   const found = new Map(); const now = nowIso(); const hv = ALERT_T.last[co.id] = ALERT_T.last[co.id] || 0; ALERT_T.heavy = !force && Date.now() - hv < 20000 ? false : true; if (ALERT_T.heavy) ALERT_T.last[co.id] = Date.now();
   ALERT_SOURCES.forEach(fn=>{ try{ fn(co).forEach(a=>{ if (!ALERT_CATS[a.cat] || !alertOn(co, a.cat)) return; let prio = alertBasePrio(co, a.cat); if (a.prio && ALERT_RANK[a.prio] > ALERT_RANK[prio]) prio = a.prio; found.set(a.cat + ':' + a.subj, { ...a, prio }); }); }catch(e){} });
   const before = JSON.stringify(co.alertes || {}), al = co.alertes = co.alertes || {};
@@ -9453,7 +9454,7 @@ function alertScan(co, force){
   Object.values(al).forEach(cur=>{ if (!cur.resolved && !found.has(cur.key) && (ALERT_T.heavy || !['draft_anomalie'].includes(cur.cat) && !/^compta_incoh:(?!chaine)/.test(cur.key))) cur.resolved = now; });
   const lim = addDays(today(), -120); Object.values(al).filter(x=>x.resolved && x.resolved.slice(0,10) < lim).forEach(x=>delete al[x.key]);
   const res = Object.values(al).filter(x=>x.resolved).sort((a,b)=>b.resolved.localeCompare(a.resolved)); res.slice(400).forEach(x=>delete al[x.key]);
-  if (JSON.stringify(al) !== before){ Store.saveCompany(co); return true; } return false;
+  if (rolled || JSON.stringify(al) !== before){ Store.saveCompany(co); return true; } return false;
 }
 const alertSeenBy = (a, u) => !!(a.lu && a.lu[u.id]);
 function alertVisible(co, a, u){
@@ -9537,7 +9538,7 @@ function nfOverview(u){
 function nfEcheRows(co){
   const t = today(), list = (co.echeances||[]).slice().sort((a,b)=>(a.statut==='fait') - (b.statut==='fait') || a.date.localeCompare(b.date));
   return list.length ? `<div class="tablewrap"><table><thead><tr><th>Date limite</th><th>Obligation</th><th>Type</th><th>Récurrence</th><th>Statut</th><th></th></tr></thead><tbody>${list.map(e=>{ const late = e.statut!=='fait' && e.date < t;
-    return `<tr class="${late?'hot':''}"><td>${esc(frDate(e.date))}</td><td><strong>${esc(e.libelle)}</strong>${e.note?`<br><small class="muted">${esc(e.note)}</small>`:''}</td><td>${esc(ECHE_TYPES[e.type]||'')}</td><td>${esc({none:'—',mensuel:'Mensuelle',trimestre:'Trimestrielle',annuel:'Annuelle'}[e.recur||'none'])}</td>
+    return `<tr class="${late?'hot':''}"><td>${esc(frDate(e.date))}</td><td><strong>${esc(e.libelle)}</strong>${e.note?`<br><small class="muted">${esc(e.note)}</small>`:''}</td><td>${esc(ECHE_TYPES[e.type]||'')}</td><td>${esc(ECHE_REC[e.recur] || '—')}</td>
     <td>${e.statut==='fait' ? `<span class="tag good">Fait le ${esc(frDate((e.faitLe||'').slice(0,10)))}</span>` : late ? '<span class="tag danger">Dépassée</span>' : '<span class="tag info">À faire</span>'}</td>
     <td style="white-space:nowrap">${e.statut!=='fait' ? `<button class="btn sm" data-nf="edone" data-id="${e.id}">Marquer comme faite</button> ` : ''}<button class="btn ghost sm" data-nf="eedit" data-id="${e.id}">Modifier</button> <button class="btn ghost sm" data-nf="edel" data-id="${e.id}">Supprimer</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted">Aucune échéance enregistrée. Ajoutez vos déclarations fiscales, cotisations CNPS, attestations et documents à renouveler : FINAREA vous alertera avant la date limite.</div>';
 }
@@ -9592,13 +9593,37 @@ function nfEcheModal(co, ex){
     <label>Type<select id="en_t">${Object.entries(ECHE_TYPES).map(([k,l])=>`<option value="${k}" ${e.type===k?'selected':''}>${l}</option>`).join('')}</select></label>
     <label>Date limite<input type="date" id="en_d" value="${esc(e.date)}"></label>
     <label>Récurrence<select id="en_r">${[['none','Aucune'],['mensuel','Tous les mois'],['trimestre','Tous les trimestres'],['annuel','Tous les ans']].map(([k,l])=>`<option value="${k}" ${e.recur===k?'selected':''}>${l}</option>`).join('')}</select></label>
-    <label style="grid-column:1/-1">Note<input id="en_n" value="${esc(e.note||'')}"></label></div>`,
+    <label style="grid-column:1/-1">Note<input id="en_n" value="${esc(e.note||'')}"></label></div>
+    <p class="muted" style="margin-bottom:0">Avec une récurrence, FINAREA ajoute seul l’échéance suivante, au même jour, dès que celle-ci est marquée comme faite ou que sa date est passée. Le rappel de la cloche suit le délai « Rappel avant échéance administrative » des paramètres.</p>`,
     [{label:'Annuler'},{label:'Enregistrer', kind:'', run:w=>{ const g = id => w.querySelector('#'+id).value.trim(); if (!g('en_l')) throw new Error('Indiquez l’obligation à suivre.'); if (!/^\d{4}-\d{2}-\d{2}$/.test(g('en_d'))) throw new Error('Date limite invalide.');
       co.echeances = co.echeances || []; const d = { libelle:g('en_l'), type:g('en_t'), date:g('en_d'), recur:g('en_r'), note:g('en_n') };
-      if (ex){ Object.assign(ex, d); } else co.echeances.push({ id:uid(), statut:'a_faire', created:nowIso(), ...d });
+      if (ex){ if (!ex.serie) ex.serie = echeSerie(ex); if (d.date !== ex.date) d.jour = +d.date.slice(8); Object.assign(ex, d); } else co.echeances.push({ id:uid(), serie:uid(), jour:+d.date.slice(8), statut:'a_faire', created:nowIso(), ...d });
       Store.saveCompany(co); audit('notifications', `Échéance ${ex?'modifiée':'ajoutée'} : ${d.libelle}`, { module:'notifications' }); alertScan(co, true); render(); }}]);
 }
-function nfNext(date, recur){ const d = new Date(date+'T12:00:00'), n = recur==='mensuel' ? 1 : recur==='trimestre' ? 3 : 12, day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth()+n); const last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate(); d.setDate(Math.min(day, last)); return d.toISOString().slice(0,10); }
+/* répétition des échéances : l’occurrence suivante d’une série reprend le jour d’origine (le 31 donne le 28 ou 29 février,
+   puis de nouveau le 31 en mars) ; aucune date légale n’est inventée, on répète seulement la date saisie par l’utilisateur */
+function nfNext(date, recur, jour){ const [y, m, d0] = date.split('-').map(Number), n = recur==='mensuel' ? 1 : recur==='trimestre' ? 3 : 12, day = Math.min(31, Math.max(1, +jour || d0));
+  const t = (m - 1) + n, ny = y + Math.floor(t / 12), nm = t % 12 + 1, last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2,'0')}-${String(Math.min(day, last)).padStart(2,'0')}`; }
+const ECHE_REC = { mensuel:'Mensuelle', trimestre:'Trimestrielle', annuel:'Annuelle' };
+/* une série = même identifiant de série ; les échéances plus anciennes sans série se regroupent par intitulé et type */
+const echeSerie = e => e.serie || ('L|' + String(e.libelle||'').trim().toLowerCase() + '|' + (e.type||''));
+function echeHash(str){ let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0; return h.toString(36); }
+/* crée l’échéance suivante de chaque série répétée dès que la dernière est faite ou que sa date est passée ;
+   les échéances existantes ne sont jamais modifiées, seules les suivantes sont ajoutées (au plus 12 mois de retard rattrapés) */
+function echeRoll(co){
+  const list = Array.isArray(co && co.echeances) ? co.echeances : null; if (!list || !list.length) return false;
+  const t = today(), lim = addDays(t, -366), saut = new Set(Array.isArray(co.echeSaut) ? co.echeSaut : []), groups = new Map(); let added = 0;
+  list.forEach(e=>{ if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')) return; const k = echeSerie(e); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); });
+  groups.forEach((g, k)=>{ const L = g.reduce((a, e)=>!a || e.date > a.date ? e : a, null); if (!L || !ECHE_REC[L.recur]) return;
+    const jour = +L.jour || +L.date.slice(8), dates = new Set(g.map(e=>e.date)); let cur = { date:L.date, fait:L.statut==='fait' };
+    for (let i = 0; i < 60 && (cur.fait || cur.date < t); i++){
+      const nd = nfNext(cur.date, L.recur, jour); if (dates.has(nd)) break;
+      if (saut.has(k + '|' + nd) || nd < lim){ cur = { date:nd, fait:true }; continue; }
+      list.push({ id:'ech' + echeHash(k) + nd.replace(/-/g,''), serie:k, jour, libelle:L.libelle, type:L.type, date:nd, recur:L.recur, note:L.note||'', statut:'a_faire', created:nowIso(), auto:true });
+      dates.add(nd); added++; cur = { date:nd, fait:false }; } });
+  return added > 0;
+}
 function nfItemById(co, id){ return nfAll(co, currentUser()).find(x=>x.id===id); }
 document.addEventListener('click', e=>{
   const b = e.target.closest('[data-nf]'); if (!b) return; const co = company(), u = currentUser(); if (!co) return; const act = b.dataset.nf, id = b.dataset.id;
@@ -9613,9 +9638,17 @@ document.addEventListener('click', e=>{
   else if (act==='enew'){ if (can('compta')) nfEcheModal(co, null); }
   else if (act==='eedit'){ const x = (co.echeances||[]).find(y=>y.id===id); if (x && can('compta')) nfEcheModal(co, x); }
   else if (act==='edone'){ const x = (co.echeances||[]).find(y=>y.id===id); if (!x || !can('compta')) return; x.statut = 'fait'; x.faitLe = nowIso();
-    if (x.recur && x.recur!=='none'){ const nd = nfNext(x.date, x.recur); if (!co.echeances.some(y=>y.id!==x.id && y.libelle===x.libelle && y.date===nd)) co.echeances.push({ id:uid(), libelle:x.libelle, type:x.type, date:nd, recur:x.recur, note:x.note, statut:'a_faire', created:nowIso() }); }
+    echeRoll(co);
     Store.saveCompany(co); audit('notifications', `Échéance réalisée : ${x.libelle}`, { module:'notifications' }); alertScan(co, true); render(); }
-  else if (act==='edel'){ const x = (co.echeances||[]).find(y=>y.id===id); if (x && can('compta')) confirmModal('Supprimer l’échéance', `Supprimer « ${esc(x.libelle)} » de l’échéancier ?`, 'Supprimer', ()=>{ co.echeances = co.echeances.filter(y=>y.id!==id); Store.saveCompany(co); audit('notifications', `Échéance supprimée : ${x.libelle}`, { module:'notifications' }); alertScan(co, true); render(); }); }
+  else if (act==='edel'){ const x = (co.echeances||[]).find(y=>y.id===id); if (!x || !can('compta')) return;
+    const done = why => { Store.saveCompany(co); audit('notifications', why, { module:'notifications' }); alertScan(co, true); render(); };
+    if (!ECHE_REC[x.recur]){ confirmModal('Supprimer l’échéance', `Supprimer « ${esc(x.libelle)} » de l’échéancier ?`, 'Supprimer', ()=>{ co.echeances = co.echeances.filter(y=>y.id!==id); done(`Échéance supprimée : ${x.libelle}`); }); return; }
+    const k = echeSerie(x);
+    modal('Supprimer l’échéance', `<p>« ${esc(x.libelle)} » du ${esc(frDate(x.date))} se répète (${esc(ECHE_REC[x.recur].toLowerCase())}).</p><p class="muted">Supprimer seulement celle-ci garde la répétition pour les suivantes. Arrêter la répétition supprime celle-ci et plus aucune échéance de cette série n’est créée ; les échéances déjà enregistrées restent.</p>`,
+      [{label:'Annuler'},
+       {label:'Supprimer seulement celle-ci', kind:'secondary', run:()=>{ co.echeSaut = [...new Set([...(Array.isArray(co.echeSaut) ? co.echeSaut : []), k + '|' + x.date])].slice(-500); co.echeances = co.echeances.filter(y=>y.id!==id); done(`Échéance supprimée (répétition conservée) : ${x.libelle}`); }},
+       {label:'Arrêter la répétition', kind:'danger', run:()=>{ co.echeances = co.echeances.filter(y=>y.id!==id); co.echeances.forEach(y=>{ if (echeSerie(y)===k) y.recur = 'none'; }); done(`Répétition arrêtée : ${x.libelle}`); }}]);
+  }
   else if (act==='dest'){ if (canAdminCompany(co.id) && ALERT_CATS[id]) nfDestModal(co, id); }
 });
 document.addEventListener('change', e=>{
