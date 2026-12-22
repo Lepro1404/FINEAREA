@@ -1046,7 +1046,7 @@ function newCompany(nom, pays='CI', from=null){
     banque:{nom:'', titulaire:'', rib:'', iban:'', swift:''},
     facture:{prefixe:'FV', prefixeAvoir:'AV', prefixeReglement:'REG', mentions:'', conditions:'Paiement à 30 jours à réception de facture.', afficherBanque:true, afficherIds:true, piedPage:''},
     comptes:{ fournisseur:'401', client:'411', tvaAchats:'4452', tvaTransport:'4453', tvaServices:'4454', tvaImmo:'4451',
-      tvaVentes:'4431', tvaPrestations:'4432', chargeDefaut:'638', produitDefaut:'701', autresAchat:'648', autresVente:'446',
+      tvaVentes:'4431', tvaPrestations:'4432', fournisseurImmo:'481', chargeDefaut:'638', produitDefaut:'701', autresAchat:'648', autresVente:'446',
       caisse:'571', banque:'521', mobile:'552', capital:'101', apport:'462', personnel:'421', salaires:'422' },
     aux:{ actif:false, longueur:6 },
     journaux:{ achats:{code:'AC01',nom:'Achats',prefixe:'AC',type:'achat',actif:true}, ventes:{code:'VT01',nom:'Ventes',prefixe:'VT',type:'vente',actif:true},
@@ -2315,6 +2315,8 @@ function verifyChain(co){
   return { ok:true, count:list.length };
 }
 const isCancelled = rec => S.records.some(r=>r.kind==='extourne' && r.refId===rec.id);
+/* facture de vente établie dans Finarea ou portant un n° FNE : remise au client, elle se corrige par un avoir */
+const needsAvoir = rec => rec.rtype==='inv' && TYPES[rec.type]?.sens==='V' && (!!rec.emise || !!fneNorm(rec.fne));
 const cancelOf = rec => S.records.find(r=>r.kind==='extourne' && r.refId===rec.id);
 const recordsOf = co => S.records.filter(r=>r.companyId===co.id);
 const invoicesOf = co => recordsOf(co).filter(r=>r.rtype==='inv');
@@ -2355,11 +2357,13 @@ function matchTiers(co, party, role){
 }
 function findTiersByName(co, name, role){ const m = matchTiers(co, {nom:name}, role); return m ? m.tiers : null; }
 const tiersById = id => S.tiers.find(t=>t.id===id && t.companyId===S.currentCompany);
-function tiersAccountFor(tiers, role, co){
+function tiersAccountFor(tiers, role, co, immo){
   const base = role==='client' ? co.comptes.client : co.comptes.fournisseur;
-  if (tiers && tiers.aux) return tiers.aux;
-  if (co.aux.actif && tiers) return base + auxCode(tiers.nom, co.aux.longueur);
-  return base;
+  /* SYSCOHADA révisé : la dette sur l’achat d’une immobilisation va en 481 « Fournisseurs d’investissements » (passif HAO), pas en 401 */
+  const fi = immo && role==='fournisseur' ? String(co.comptes.fournisseurImmo || '481') : '';
+  if (tiers && tiers.aux) return fi ? (String(tiers.aux).startsWith(base) ? fi + String(tiers.aux).slice(base.length) : fi) : tiers.aux;
+  if (co.aux.actif && tiers) return (fi || base) + auxCode(tiers.nom, co.aux.longueur);
+  return fi || base;
 }
 async function createTiers(co, data){
   return Store.lock(async ()=>{
@@ -2711,6 +2715,13 @@ function computeEcritures(d, co){
   const lsum = (d.lignes||[]).reduce((a,l)=>a+(+l.m||0),0);
   if (!d.emise && d.lignes?.length > 1 && ht && Math.abs(lsum - ht) > Math.max(tol, 1)) alerts.push({s:'warn', m:`La somme des lignes (${fmt(lsum)}) diffère du total HT (${fmt(ht)}) : contrôlez la pièce.`});
   if (d.lecture?.erreur) alerts.push({s:'warn', m:esc(d.lecture.erreur)});
+  if (AVOIR_POUR[d.type]){
+    const o = d.avoirDe ? S.records.find(r=>r.id===d.avoirDe && r.companyId===co.id) : null;
+    if (!d.avoirDe) alerts.push({s:'warn', m:'Rattachez l’avoir à la facture qu’il corrige (champ « Facture corrigée ») : sinon cette facture reste due en entier dans le suivi, la balance âgée et les relances.'});
+    else if (!o || isCancelled(o) || !AVOIR_POUR[d.type].includes(o.type)) alerts.push({s:'danger', m:'La facture corrigée par cet avoir est introuvable ou annulée : choisissez-en une autre.'});
+    else if (d.tiersId && o.tiersId && o.tiersId !== d.tiersId) alerts.push({s:'danger', m:`La facture ${esc(o.numero)} appartient à un autre tiers (${esc(o.tiers)}).`});
+    else { const rest = payInfo(o, co).reste; if (round2(d.ttc) - rest > tol) alerts.push({s:'warn', m:`L’avoir (${fmt(d.ttc)}) dépasse le reste dû sur la facture ${esc(o.numero)} (${fmt(rest)}) : l’excédent restera au crédit du tiers, à rembourser ou à imputer.`}); }
+  }
   const lkm = lockMsg(co, d.date); if (lkm) alerts.push({s:'danger', m:lkm});
   else if (d.date && co.exDebut && co.exFin && (d.date < co.exDebut || d.date > co.exFin)) alerts.push({s:'warn', m:`Date hors de l’exercice (${frDate(co.exDebut)} – ${frDate(co.exFin)}).`});
   if (d.devise && d.devise !== co.devise) alerts.push({s:'warn', m:`Pièce en ${esc(d.devise)} : convertissez les montants en ${esc(co.devise)} avant validation.`});
@@ -2730,7 +2741,7 @@ function computeEcritures(d, co){
     if (det && !d.emise && (+d.tva || det.some(x=>x.tva))){ const st = round2(det.reduce((a,x)=>a + x.tva, 0)); if (Math.abs(st - (+d.tva||0)) > Math.max(2, Math.abs(+d.tva||0) * .005)) alerts.push({s:'warn', m:`TVA par taux (${fmt(st)}) différente de la TVA totale lue (${fmt(+d.tva||0)}) : contrôlez la pièce.`}); } }
 
   const t = d.tiersId ? tiersById(d.tiersId) : null;
-  const tAcc = tiersAccountFor(t, role, co);
+  const tAcc = tiersAccountFor(t, role, co, T.sens==='A' && String(d.compte)[0]==='2');
   const numero = d.numero || (d.emise ? '(n° à la validation)' : '');
   const lib = `${T.short} ${numero} ${d.tiers||''}`.replace(/\s+/g,' ').trim().slice(0,70);
   let L = [];
@@ -2778,20 +2789,29 @@ function tresoSolde(co, k, until){
 }
 function capitalTotal(co){ return recordsOf(co).filter(r=>r.kind==='capital' && !isCancelled(r)).reduce((a,r)=>a+r.montant,0); }
 function paymentsOf(inv){ return S.records.filter(r=>r.invoiceId===inv.id && (r.kind==='paiement'||r.kind==='bon') && !isCancelled(r)); }
+/* avoirs validés rattachés à une facture (champ avoirDe) : ils réduisent ce qui reste dû */
+const AVOIR_POUR = { avoirC:['vente','ndE'], avoirF:['achat','ndR'] };
+function avoirsOf(inv){ return S.records.filter(r=>r.rtype==='inv' && r.avoirDe===inv.id && AVOIR_POUR[r.type] && !isCancelled(r)); }
+function avoirCandidates(d, co){
+  const types = AVOIR_POUR[d.type]; if (!types) return [];
+  return invoicesOf(co).filter(i=>types.includes(i.type) && !isCancelled(i) && (!d.tiersId || i.tiersId===d.tiersId) && (i.id===d.avoirDe || payInfo(i, co).reste > 0))
+    .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+}
 function payInfo(inv, co){
   const T = TYPES[inv.type]; const ttc = round2(inv.ttc);
   const legacy = (inv.groupes||[]).some(g=>TRESO_TYPES.includes(companyById(inv.companyId)?.journaux[g.jkey]?.type)) ? ttc : 0;
   const paye = round2(legacy + paymentsOf(inv).reduce((a,r)=>a+r.montant,0));
-  const reste = round2(Math.max(0, ttc - retSourceOf(inv).montant - paye));
+  const avoir = T && T.suivi ? round2(avoirsOf(inv).reduce((a,r)=>a+(+r.ttc||0),0)) : 0;
+  const reste = round2(Math.max(0, ttc - retSourceOf(inv).montant - paye - avoir));
   const t = inv.tiersId ? tiersById(inv.tiersId) : null;
   const due = inv.echeance || addDays(inv.date, (t && t.delai) || co.delai);
-  const out = { ttc, paye, reste, due, retard:0, statut:'impayee' };
+  const out = { ttc, paye, avoir, reste, due, retard:0, statut:'impayee' };
   if (isCancelled(inv)) { out.statut = 'annulee'; out.reste = 0; return out; }
   if (!T.suivi) { out.statut = 'na'; out.reste = 0; return out; }
   if (reste <= (+co.tolerance||1)) { out.statut = 'payee'; out.reste = 0; return out; }
   const d = daysBetween(due, today());
   if (d > 0) { out.statut = 'retard'; out.retard = d; out.partiel = paye > 0; }
-  else if (paye > 0) out.statut = 'partielle';
+  else if (paye > 0 || avoir > 0) out.statut = 'partielle';
   out.jours = -d;
   return out;
 }
@@ -2952,6 +2972,8 @@ async function cancelRecord(rec, motif, date){
   if (rec.kind === 'extourne') throw new Error('Une annulation ne peut pas être annulée.');
   if (isCancelled(rec)) throw new Error('Cette opération est déjà annulée.');
   if (rec.rtype==='inv' && paymentsOf(rec).length) throw new Error('Des règlements sont liés à cette facture : annulez-les d’abord (Gestion des factures).');
+  if (rec.rtype==='inv' && avoirsOf(rec).length) throw new Error(`L’avoir ${avoirsOf(rec)[0].numero} est rattaché à cette facture : traitez-le d’abord.`);
+  if (needsAvoir(rec)) throw new Error(TYPES[rec.type].inv ? 'Cet avoir a été remis au client : il ne s’annule pas par contrepassation. Établissez une nouvelle facture.' : 'Cette facture a été remise au client : elle ne s’annule pas par contrepassation. Établissez un avoir rattaché à cette facture (bouton « Établir un avoir » dans le détail de la pièce).');
   if (rec.cheque && remiseOf(rec)) throw new Error(`Ce chèque a été remis en banque (pièce ${remiseOf(rec).piece}) : annulez d’abord la remise.`);
   if (rec.kind==='paie' && S.records.some(r=>r.paieId===rec.paieId && ['paiesal','paieorg'].includes(r.kind) && !isCancelled(r))) throw new Error('Des règlements (salaires ou organismes) sont liés à cette paie : annulez-les d’abord.');
   if (!motif || motif.trim().length < 4) throw new Error('Indiquez le motif de l’annulation.');
@@ -3979,6 +4001,7 @@ function cardHtml(d){
           ${fld('date','Date',d.date,'type="date"')}
           ${d.emise ? '' : fld('tiers', role==='client'?'Client (sur la pièce)':'Fournisseur (sur la pièce)', d.tiers)}
           ${journalFactSelect(d, co)}
+          ${AVOIR_POUR[d.type] ? `<label class="f"><span>Facture corrigée</span><select data-f="avoirDe"><option value="">— Choisir la facture —</option>${avoirCandidates(d, co).map(i=>`<option value="${i.id}" ${i.id===d.avoirDe?'selected':''}>${esc(i.numero)} du ${frDate(i.date)} · ${esc(i.tiers)} · reste ${fmt(payInfo(i, co).reste)}</option>`).join('')}</select></label>` : ''}
         </div>
         <label class="f"><span>Désignation</span><textarea data-f="designation" rows="2">${esc(d.designation)}</textarea></label>
         ${lignesEdit}
@@ -4406,11 +4429,12 @@ function efFlux(d, rs){
   const ZA = [...all].reduce((x,c)=>x + (treso(c) ? open[c]||0 : 0), 0), ZHreel = [...all].reduce((x,c)=>x + (treso(c) ? close[c]||0 : 0), 0);
   const R = rs.v.XI, res = d.res;
   const FA = R + mc(c=>pre(c,['15','19','28','29'])) - md(c=>pre(c,['15','19','29'])) - md(c=>pre(c,['14'])) + sumIf(res, c=>pre(c,['81'])) + sumIf(res, c=>pre(c,['82']));
-  const hao = c => pre(c,['481','482','484','485','488','498']), wcEx = c => hao(c) || pre(c,['465','499']);
+  const fImmo = c => pre(c,['404','481','482','4451']);                  // dettes et TVA sur acquisitions d’immobilisations : flux d’investissement
+  const hao = c => pre(c,['484','485','488','498']), wcEx = c => hao(c) || fImmo(c) || pre(c,['465','499']);
   const FB = -delta(hao), FC = -delta(c=>c[0]==='3');
   const FD = -delta(c=>c[0]==='4' && !wcEx(c) && (close[c]||0) > 0), FE = -delta(c=>(c[0]==='4' && !wcEx(c) && !((close[c]||0) > 0)) || pre(c,['499']));
   const ZB = FA + FB + FC + FD + FE;
-  const FF = -md(c=>pre(c,['21'])), FG = -md(c=>pre(c,['22','23','24','25'])), FH = -md(c=>pre(c,['26','27']));
+  const FF = -md(c=>pre(c,['21'])), FG = -md(c=>pre(c,['22','23','24','25'])) - delta(fImmo), FH = -md(c=>pre(c,['26','27']));
   const FI = -sumIf(res, c=>pre(c,['821','822'])), FJ = -sumIf(res, c=>pre(c,['82']) && !pre(c,['821','822']));
   const ZC = FF + FG + FH + FI + FJ;
   const FK = mc(c=>pre(c,['10'])), FL = mc(c=>pre(c,['14'])), FM = -md(c=>pre(c,['10'])), FN = -delta(c=>pre(c,['11','12','13','465']));
@@ -4592,6 +4616,8 @@ document.addEventListener('change', async e=>{
   const id = e.target.id; if (id !== 'lkAuto' && id !== 'lkDelai') return;
   const co = company(); if (!co || !can('parametres', co.id)) return;
   co.cloture = co.cloture || {};
+  /* une période déjà clôturée automatiquement le reste : on fige sa date avant de désactiver ou d’allonger le délai */
+  { const a = autoLockDate(co); if (a && a > (co.verrou || '')) co.verrou = a; }
   if (id === 'lkAuto') co.cloture.auto = e.target.checked; else co.cloture.delai = Math.min(Math.max(Math.round(+e.target.value || 0), 0), 90);
   await Store.saveCompany(co); audit('parametres', `Clôture trimestrielle automatique : ${co.cloture.auto ? 'activée, ' + co.cloture.delai + ' jours après le trimestre' : 'désactivée'}`, { companyId:co.id });
   toast('Réglage de clôture enregistré.'); render();
@@ -4743,7 +4769,7 @@ function stockValueAt(co, date){
   articlesOf(co).forEach(a=>{ const qq = Math.max(0, q[a.id] || 0); if (!qq) return; const v = qq * (c[a.id] || +a.prixAchat || 0); const k = stockCatCpt(co, a.categorie || 'Général'); out[k] = round2((out[k] || 0) + v); });
   return out;
 }
-function stockBookAt(co, date, pfx){ let s = 0; recordsOf(co).forEach(r=>{ if (r.date > date) return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (String(l.compte).startsWith(pfx) && !String(l.compte).startsWith('39')) s += (+l.debit||0) - (+l.credit||0); })); }); return round2(s); }
+function stockBookAt(co, date, pfx){ const base = efBase(co, date); let s = 0; recordsOf(co).forEach(r=>{ if (r.date > date || (base && r.date < base)) return;   /* depuis les derniers à-nouveaux (ils reprennent le solde d’ouverture) */ (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (String(l.compte).startsWith(pfx) && !String(l.compte).startsWith('39')) s += (+l.debit||0) - (+l.credit||0); })); }); return round2(s); }
 function stockProposal(co, date, saisi){
   const calc = stockValueAt(co, date), hasMv = mvsOf(co).some(m=>m.date <= date);
   return STOCK_CPTS.map(([c, lib, contre])=>{
@@ -5086,12 +5112,53 @@ async function rpAction(act, el){
 function lettrage(co){
   const map = {}, cnt = {}, code = n => { let s = ''; n++; while (n > 0){ const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
   invoicesOf(co).filter(i=>TYPES[i.type]?.suivi && !isCancelled(i)).sort((a,b)=>(a.validatedAt||'').localeCompare(b.validatedAt||'')).forEach(i=>{
-    const p = payInfo(i, co); if (p.reste > 0.5 || !(p.paye > 0)) return;
+    const p = payInfo(i, co); if (p.reste > 0.5 || !(p.paye > 0 || p.avoir > 0)) return;
     const acc = (i.groupes[0]?.lines.find(l=>l.tiersId !== undefined) || {}).compte || '';
     const n = cnt[acc] = (cnt[acc] ?? -1) + 1, L = code(n);
-    map[i.id] = L; paymentsOf(i).forEach(r=>{ map[r.id] = L; });
+    map[i.id] = L; paymentsOf(i).forEach(r=>{ map[r.id] = L; }); avoirsOf(i).forEach(r=>{ map[r.id] = L; });
   });
   return map;
+}
+/* TVA exigible par mois (CGI de Côte d’Ivoire, art. 361) : livraisons de biens à la livraison (date de la facture) ;
+   prestations de services à l’encaissement du prix, des avances ou acomptes, sauf option pour les débits (co.tvaDebits).
+   La TVA sur les services achetés devient déductible quand elle est exigible chez le prestataire, donc au paiement.
+   Les écritures ne changent pas : la TVA des prestations reste en 4432 / 4453 / 4454, seule sa période de déclaration suit les règlements. */
+function tvaExigible(co, from, to){
+  const K = co.comptes, svcC = [K.tvaPrestations], bienC = [K.tvaVentes], svcD = [K.tvaServices, K.tvaTransport], bienD = [K.tvaAchats, K.tvaImmo];
+  const m = {}, attente = { c:0, d:0 }, inP = dt => dt && (!from || dt >= from) && (!to || dt <= to);
+  const put = (dt, f, v) => { if (!v || !inP(dt)) return; const k = dt.slice(0,7), x = m[k] || (m[k] = { c:0, d:0 }); x[f] += v; };
+  const svcOf = r => { const o = { c:0, d:0 }; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ const c = String(l.compte); if (svcC.includes(c)) o.c += (+l.credit||0) - (+l.debit||0); if (svcD.includes(c)) o.d += (+l.debit||0) - (+l.credit||0); })); return o; };
+  const byId = new Map(recordsOf(co).map(r=>[r.id, r]));
+  recordsOf(co).forEach(r=>{
+    if (r.kind === 'an') return;
+    const T = r.rtype === 'inv' ? TYPES[r.type] : null;
+    const suiviInv = T && T.suivi, avoirLie = T && AVOIR_POUR[r.type] && r.avoirDe && byId.has(r.avoirDe);
+    const ref = r.kind === 'extourne' ? byId.get(r.refId) : null, extInv = !!ref && ref.rtype === 'inv' && (TYPES[ref.type]?.suivi || (AVOIR_POUR[ref.type] && ref.avoirDe && byId.has(ref.avoirDe)));
+    (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{
+      const c = String(l.compte), vc = (+l.credit||0) - (+l.debit||0), vd = (+l.debit||0) - (+l.credit||0);
+      if (bienC.includes(c)) put(r.date, 'c', vc);
+      else if (bienD.includes(c)) put(r.date, 'd', vd);
+      else if ((svcC.includes(c) || svcD.includes(c)) && !suiviInv && !avoirLie && !extInv) put(r.date, svcC.includes(c) ? 'c' : 'd', svcC.includes(c) ? vc : vd);   // comptant, OD, avoir non rattaché
+    }));
+    if (!suiviInv || isCancelled(r)) return;
+    const s = svcOf(r); avoirsOf(r).forEach(a=>{ const x = svcOf(a); s.c += x.c; s.d += x.d; });     // l’avoir (écriture inversée) réduit la TVA
+    if (Math.abs(s.c) < .005 && Math.abs(s.d) < .005) return;
+    const base = round2(netTiers(r) - avoirsOf(r).reduce((a,x)=>a+(+x.ttc||0), 0));
+    const legacy = (r.groupes||[]).some(g=>TRESO_TYPES.includes(co.journaux[g.jkey]?.type));
+    const regl = legacy ? [{ date:r.date, montant:base }] : paymentsOf(r).map(x=>({ date:x.date, montant:+x.montant||0 }));
+    const debits = co.tvaDebits && TYPES[r.type].sens === 'V';
+    ['c','d'].forEach(f=>{
+      const tot = round2(s[f]); if (!tot) return;
+      if (f === 'c' && debits){ put(r.date, f, tot); return; }
+      let cum = 0, avant = 0;
+      regl.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).forEach(x=>{
+        const part = base > 0 ? round2(Math.min(tot, tot * (cum + x.montant) / base) - Math.min(tot, tot * cum / base)) : 0; cum += x.montant;
+        put(x.date, f, part); if (!to || x.date <= to) avant += part;
+      });
+      if (!to || r.date <= to) attente[f] += round2(tot - avant);
+    });
+  });
+  return { mois:m, attente:{ c:round2(attente.c), d:round2(attente.d) } };
 }
 function tvaParTaux(co, from, to){
   const g = { V:{}, A:{} };
@@ -5127,7 +5194,7 @@ function pgRapports(){
   } else if (sub === 'grandlivre'){
     const comptes = [...new Set(lines.map(e=>e.l.compte))].sort();
     const cpt = f.compte && comptes.includes(f.compte) ? f.compte : comptes[0];
-    let s = 0; const rows = lines.filter(e=>e.l.compte===cpt), tiersCpt = [co.comptes.client, co.comptes.fournisseur].some(x=>x && String(cpt).startsWith(x)), LT = tiersCpt ? lettrage(co) : {};
+    let s = 0; const rows = lines.filter(e=>e.l.compte===cpt), tiersCpt = [co.comptes.client, co.comptes.fournisseur, co.comptes.fournisseurImmo].some(x=>x && String(cpt).startsWith(x)), LT = tiersCpt ? lettrage(co) : {};
     body = period + `<section class="card"><div class="row"><h2 style="margin:0">Grand livre</h2><span class="spacer"></span><select data-flt="rap.compte" style="width:auto">${comptes.map(c=>`<option value="${esc(c)}" ${c===cpt?'selected':''}>${esc(c)} – ${esc(accountName({compte:c, libelle:(lines.find(e=>e.l.compte===c)||{l:{}}).l.libelle||''}, co))}</option>`).join('')}</select></div>
       <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th>${tiersCpt?'<th>Let.</th>':''}<th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
       ${rows.map(({r,g,l})=>{ s += l.debit - l.credit; return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td>${tiersCpt?`<td>${esc(LT[r.id]||'')}</td>`:''}<td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(s)} ${s>=0?'D':'C'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune écriture.</td></tr>'}
@@ -5144,9 +5211,9 @@ function pgRapports(){
     };
     body = block('V') + block('A');
   } else if (sub === 'tva'){
-    const K = co.comptes; const coll = [K.tvaVentes, K.tvaPrestations], ded = [K.tvaAchats, K.tvaServices, K.tvaTransport, K.tvaImmo];
-    const m = {}; lines.forEach(({r,l})=>{ if (r.kind === 'an') return; const k = (r.date||'').slice(0,7); const x = m[k] || (m[k] = {c:0,d:0}); if (coll.includes(l.compte)) x.c += l.credit - l.debit; if (ded.includes(l.compte)) x.d += l.debit - l.credit; });
-    body = period + `<section class="card"><h2>TVA par mois</h2><p class="lead">TVA facturée moins TVA récupérable, d’après les écritures validées. À rapprocher de votre déclaration.</p><div class="tablewrap"><table><thead><tr><th>Mois</th><th class="n">TVA facturée</th><th class="n">TVA récupérable</th><th class="n">TVA due</th><th class="n">Crédit de TVA</th></tr></thead><tbody>
+    const X = tvaExigible(co, f.from, f.to), m = X.mois;
+    body = period + `<section class="card"><h2>TVA exigible par mois</h2><p class="lead">Ventes et achats de biens : TVA retenue à la date de la facture. Prestations de services : TVA retenue à l’encaissement (et déductible au paiement pour les services achetés), selon l’article 361 du CGI${co.tvaDebits ? ' ; option pour les débits activée : la TVA de vos prestations est retenue à la facture' : ''}. À rapprocher de votre déclaration.</p>
+      ${X.attente.c || X.attente.d ? `<div class="alert info">Prestations facturées mais pas encore réglées au ${frDate(f.to || today())} : TVA collectée en attente ${fmt(X.attente.c)}, TVA déductible en attente ${fmt(X.attente.d)}. Elles seront déclarées le mois de leur règlement.</div>` : ''}<div class="tablewrap"><table><thead><tr><th>Mois</th><th class="n">TVA collectée exigible</th><th class="n">TVA déductible</th><th class="n">TVA due</th><th class="n">Crédit de TVA</th></tr></thead><tbody>
       ${Object.keys(m).sort().map(k=>{ const x = m[k], due = x.c - x.d; return `<tr><td>${k.split('-').reverse().join('/')}</td><td class="n">${fmt(x.c)}</td><td class="n">${fmt(x.d)}</td><td class="n">${due>0?fmt(due):''}</td><td class="n">${due<0?fmt(-due):''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucune TVA.</td></tr>'}
       </tbody></table></div></section>` + tvaParTaux(co, f.from, f.to);
   } else {
@@ -5234,12 +5301,13 @@ function psFiscal(){
     ${inp(c+'.exDebut','Début d’exercice',co.exDebut,'type="date"')}${inp(c+'.exFin','Fin d’exercice',co.exFin,'type="date"')}
     ${sel(c+'.activite','Activité principale',co.activite,[['commerce','Commerce (ventes 701)'],['services','Services (ventes 706)'],['production','Production (ventes 702)']])}
     ${inp(c+'.delai','Délai de paiement par défaut (jours)',co.delai,'type="number" min="0"')}</div>
-    ${chk(c+'.assujetti','Assujettie à la TVA',co.assujetti,'Décoché : la TVA des achats est ajoutée au coût au lieu d’être récupérée.')}</section>`;
+    ${chk(c+'.assujetti','Assujettie à la TVA',co.assujetti,'Décoché : la TVA des achats est ajoutée au coût au lieu d’être récupérée.')}
+    ${chk(c+'.tvaDebits','Option pour le paiement de la TVA d’après les débits (prestations de services)',!!co.tvaDebits,'Coché seulement si l’entreprise a obtenu cette option : la TVA de ses prestations est alors déclarée à la facture et non à l’encaissement.')}</section>`;
 }
 function psComptes(){
   const co = company(), c = 'co.comptes', k = co.comptes;
   return `<section class="card">${secHead('Comptes utilisés','Adaptez-les au plan de comptes de cette entreprise. Les écritures déjà validées ne changent pas.')}
-    <h3>Tiers</h3><div class="grid">${inp(c+'.fournisseur','Fournisseurs',k.fournisseur)}${inp(c+'.client','Clients',k.client)}</div>
+    <h3>Tiers</h3><div class="grid">${inp(c+'.fournisseur','Fournisseurs',k.fournisseur)}${inp(c+'.client','Clients',k.client)}${inp(c+'.fournisseurImmo','Fournisseurs d’immobilisations',k.fournisseurImmo||'481')}</div>
     ${chk('co.aux.actif','Créer un compte par tiers',co.aux.actif,'Ex. 401SODECI au lieu de 401 pour tous les fournisseurs.')}
     ${co.aux.actif?`<div class="grid">${inp('co.aux.longueur','Lettres du nom dans le compte',co.aux.longueur,'type="number" min="3" max="12"')}</div>`:''}
     <h3>TVA récupérable</h3><div class="grid">${inp(c+'.tvaAchats','Sur achats',k.tvaAchats)}${inp(c+'.tvaTransport','Sur transports',k.tvaTransport)}${inp(c+'.tvaServices','Sur services extérieurs',k.tvaServices)}${inp(c+'.tvaImmo','Sur immobilisations',k.tvaImmo)}</div>
@@ -6719,7 +6787,9 @@ function recDetail(rec){
     ${rec.cheque ? `<p>Chèque n° <strong>${esc(rec.cheque.numero)}</strong>${rec.cheque.banque?` · ${esc(rec.cheque.banque)}`:''} · du ${frDate(rec.cheque.date)} · tireur ${esc(rec.cheque.tireur)} · ${chequeTag(co, rec)}</p>` : ''}
     ${rec.remiseOf ? `<p>Remise en banque de ${rec.remiseOf.length} chèque(s) : ${rec.remiseOf.map(id=>{ const c = recById(id); return c ? `n° ${esc(c.cheque?.numero||'')} (${fmt(c.montant)})` : ''; }).join(', ')}</p>` : ''}
     ${rec.paieId ? `<p>Pièce liée à la paie <button class="btn ghost sm" data-act="paie-open" data-id="${esc(rec.paieId)}">${esc(paieLabel(S.paies.find(x=>x.id===rec.paieId)||{}))}</button></p>` : ''}
-    ${p?`<p>TTC ${fmt(p.ttc)} · payé ${fmt(p.paye)} · reste <strong>${fmt(p.reste)}</strong> · échéance ${frDate(p.due)}</p>`:''}
+    ${p?`<p>TTC ${fmt(p.ttc)} · payé ${fmt(p.paye)}${p.avoir?` · avoirs ${fmt(p.avoir)}`:''} · reste <strong>${fmt(p.reste)}</strong> · échéance ${frDate(p.due)}</p>`:''}
+    ${rec.rtype==='inv' && avoirsOf(rec).length ? `<p>Avoir(s) : ${avoirsOf(rec).map(a=>`<button class="btn ghost sm" data-act="rec-detail" data-id="${a.id}">${esc(a.numero)} · ${fmt(a.ttc)}</button>`).join(' ')}</p>` : ''}
+    ${rec.avoirDe ? (o => o ? `<p>Avoir sur la facture <button class="btn ghost sm" data-act="rec-detail" data-id="${o.id}">${esc(o.numero)}</button></p>` : '')(S.records.find(r=>r.id===rec.avoirDe)) : ''}
     ${pays.length?`<h3>Règlements</h3><div class="tablewrap"><table><thead><tr><th>Pièce</th><th>Date</th><th>Mode</th><th class="n">Montant</th><th></th></tr></thead><tbody>${pays.map(r=>`<tr><td>${esc(r.piece)}</td><td>${frDate(r.date)}</td><td>${esc(r.mode)}</td><td class="n">${fmt(r.montant)}</td><td><button class="btn ghost sm" data-act="rec-detail" data-id="${r.id}">Détail</button></td></tr>`).join('')}</tbody></table></div>`:''}
     <h3>Écriture</h3>${rec.groupes.map(g=>groupTable(g, co)).join('')}
     ${rec.justificatif?`<p>${justifHtml(rec.justificatif, 'max-width:100%;border-radius:8px;border:1px solid var(--border)', 'Ouvrir le justificatif')}</p>`:''}
@@ -6727,8 +6797,9 @@ function recDetail(rec){
     <p class="muted" style="font-size:.8em;word-break:break-all">N° d’ordre ${rec.seq} · empreinte ${esc(rec.hash)}</p>`,
     [ ...(rec.rtype==='inv' && TYPES[rec.type].suivi ? [{label:'Voir les écritures comptables', run:()=>{ setTimeout(()=>chainModal(rec), 30); }}] : []),
       ...(pdfable ? [{label:'Télécharger le PDF', run:()=>{ (rec.rtype==='inv' ? facturePdf : bonPdf)(rec); return false; }}] : []),
-      ...(canCancel && rec.kind!=='paie' ? [{label:'Annuler (contrepassation)', kind:'warnb', run:()=>{ setTimeout(()=>cancelModal(rec, false), 30); }}] : []),
-      ...(canCancel && ['inv','op'].includes(rec.rtype) && !['paiement','paie','paiesal','paieorg','remise'].includes(rec.kind) ? [{label:'Corriger', kind:'warnb', run:()=>{ setTimeout(()=>cancelModal(rec, true), 30); }}] : []),
+      ...(canCancel && needsAvoir(rec) && !TYPES[rec.type].inv && can('factures') ? [{label:'Établir un avoir', kind:'warnb', run:()=>{ setTimeout(()=>avoirFromInvoice(rec), 30); }}] : []),
+      ...(canCancel && rec.kind!=='paie' && !needsAvoir(rec) ? [{label:'Annuler (contrepassation)', kind:'warnb', run:()=>{ setTimeout(()=>cancelModal(rec, false), 30); }}] : []),
+      ...(canCancel && !needsAvoir(rec) && ['inv','op'].includes(rec.rtype) && !['paiement','paie','paiesal','paieorg','remise'].includes(rec.kind) ? [{label:'Corriger', kind:'warnb', run:()=>{ setTimeout(()=>cancelModal(rec, true), 30); }}] : []),
       {label:'Fermer', kind:''} ], {wide:true});
 }
 function chainModal(inv){
@@ -6848,7 +6919,7 @@ function runControls(co){
   const hp = new Set(); recs.forEach(r=>(r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (validCompte(l.compte) && !planStrict(l.compte)) hp.add(String(l.compte)); })));
   add('Plan de comptes SYSCOHADA', 'warn', [...hp].slice(0,30).map(c=>`Compte ${c} : le compte à 3 chiffres ${c.slice(0,3)} n’existe pas dans le plan SYSCOHADA révisé`), 'Tous les comptes utilisés suivent le plan SYSCOHADA révisé.');
   const fa = [];
-  invoicesOf(co).forEach(i=>{ const p = payInfo(i, co); const paid = paymentsOf(i).reduce((a,r)=>a+r.montant,0); if (!isCancelled(i) && paid - i.ttc > tol) fa.push(`Facture ${i.numero} : payée ${fmt(paid)} pour ${fmt(i.ttc)} TTC (trop-perçu)`); if (p.statut==='payee' && round2(i.ttc - paid) > tol && !(i.groupes||[]).some(g=>TRESO_TYPES.includes(co.journaux[g.jkey]?.type))) fa.push(`Facture ${i.numero} marquée payée avec un solde non nul`); });
+  invoicesOf(co).forEach(i=>{ const p = payInfo(i, co); const paid = paymentsOf(i).reduce((a,r)=>a+r.montant,0); if (!isCancelled(i) && paid - i.ttc > tol) fa.push(`Facture ${i.numero} : payée ${fmt(paid)} pour ${fmt(i.ttc)} TTC (trop-perçu)`); if (p.statut==='payee' && round2(i.ttc - retSourceOf(i).montant - paid - (p.avoir||0)) > tol && !(i.groupes||[]).some(g=>TRESO_TYPES.includes(co.journaux[g.jkey]?.type))) fa.push(`Facture ${i.numero} marquée payée avec un solde non nul`); });
   recs.filter(r=>r.invoiceId && !isCancelled(r) && r.kind!=='extourne').forEach(r=>{ const i = recById(r.invoiceId); if (!i) fa.push(`Règlement ${r.piece} lié à une facture introuvable`); else if (isCancelled(i)) fa.push(`Règlement ${r.piece} actif sur la facture annulée ${i.numero}`); });
   add('Factures et règlements', 'danger', fa, 'Chaque règlement est lié à une facture active et ne dépasse pas le montant dû.');
   const ts = [];
@@ -6924,6 +6995,19 @@ function cancelModal(rec, correct){
       if (correct) createCorrection(rec);
       toast(`Pièce ${rec.piece} annulée par ${ext.piece}.${correct?' Brouillon de correction créé.':''}`); render();
     }}]);
+}
+function avoirFromInvoice(rec){
+  const co = companyById(rec.companyId); if (!co || !can('factures')) return;
+  if (avoirsOf(rec).length) toast(`Un avoir est déjà rattaché à cette facture (${avoirsOf(rec).map(a=>a.numero).join(', ')}).`);
+  const p = payInfo(rec, co), lignes = rec.emise && (rec.lignes||[]).length ? clone(rec.lignes) : [];
+  const d = blankDraft(co, { type:'avoirC', emise:!!rec.emise, sensSure:true, sensConfirmed:true, sensHow:`Avoir sur la facture ${rec.numero}`, date:today(), avoirDe:rec.id,
+    tiers:rec.tiers, tiersId:rec.tiersId, tiersNcc:rec.tiersNcc||'', destinataire:rec.destinataire||null, emetteur:rec.emetteur||null, designation:`Avoir sur facture ${rec.numero}${rec.designation ? ' – ' + rec.designation : ''}`.slice(0,200),
+    lignes, tauxTva:rec.tauxTva, ht:rec.ht, tva:rec.tva, autres:rec.autres||0, ttc:rec.ttc, compte:rec.compte, compteLibelle:rec.compteLibelle, compteSource:'manuel', ventil:rec.ventil ? clone(rec.ventil) : undefined, modele:rec.modele, depot:rec.depot });
+  if (!rec.emise) d.numero = '';
+  S.drafts.unshift(d); Store.saveDraft(d);
+  audit('creation', `Avoir en préparation sur la facture ${rec.numero} (${fmt(rec.ttc)} ${co.devise}, reste dû ${fmt(p.reste)})`, {companyId:co.id, refId:rec.id});
+  UI.route = 'factures'; UI.sub.factures = 'valider'; render();
+  toast('Brouillon d’avoir créé pour le montant total : ajustez-le si l’avoir est partiel, puis validez-le.');
 }
 function createCorrection(rec){
   const co = companyById(rec.companyId);
@@ -13712,7 +13796,7 @@ function onField(e){
     const d = draftOf(el); if (!d) return; const f = el.dataset.f; const c = companyById(d.companyId);
     if (f==='payee'){ d.payee = el.checked; Store.saveDraft(d); return; }
     if (f==='rMontant'){ d.rMontant = el.value==='' ? '' : (parseFloat(el.value)||0); if (live){ updateSide(el.closest('.invcard'), d); return; } Store.saveDraft(d); updateSide(el.closest('.invcard'), d); return; }
-    if (f==='rJournal' || f==='jFact' || f==='depot'){ d[f] = el.value; if (live) return; Store.saveDraft(d); rerenderCard(d); return; }
+    if (f==='rJournal' || f==='jFact' || f==='depot' || f==='avoirDe'){ d[f] = el.value; if (live) return; Store.saveDraft(d); rerenderCard(d); return; }
     if (f==='retCode'){ d.retCode = el.value; d.retTaux = ''; if (live) return; Store.saveDraft(d); rerenderCard(d); return; }
     if (f==='retTaux'){ d.retTaux = el.value==='' ? '' : (parseFloat(el.value)||0); if (!live) Store.saveDraft(d); updateSide(el.closest('.invcard'), d); return; }
     if (f==='tiersLink'){ if (!el.value) return; const t = tiersById(el.value); d.tiersId = t.id; d.tiers = t.nom; d.tiersNcc = t.ncc; if (!d.echeance && d.date) d.echeance = addDays(d.date, t.delai); if (d.compteSource!=='manuel'){ d.compteSource=''; resolveCompte(d, c); } Store.saveDraft(d); rerenderCard(d); return; }
