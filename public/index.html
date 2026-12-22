@@ -848,6 +848,15 @@ const TYPES = {
   avoirC: {l:'Avoir client (émis)',        big:'AVOIR CLIENT',        short:'Avoir', sens:'V', inv:true,  j:'ventes', suivi:false},
   ndE:    {l:'Note de débit client',       big:'NOTE DE DÉBIT CLIENT', short:'ND', sens:'V', inv:false, j:'ventes', suivi:true}
 };
+/* Retenue à la source sur les prestations de services (CGI). Taux par défaut, modifiables sur chaque facture. */
+const RET_SOURCE = [['','Aucune retenue',0],['PPSSI','Prestataire du secteur informel (CGI art. 84 bis)',2],['BNC','Honoraires ou prestataire résident non immatriculé (CGI art. 92 et 93)',7.5],['NONRES','Prestataire sans installation en Côte d’Ivoire (CGI art. 92)',20]];
+const retApplies = d => { const T = TYPES[d?.type]; return !!T && T.sens==='A' && !T.inv && !!T.suivi; };
+function retSourceOf(d){
+  if (!retApplies(d) || !d.retCode) return { code:'', libelle:'', taux:0, montant:0 };
+  const def = RET_SOURCE.find(r=>r[0]===d.retCode); const taux = (d.retTaux === '' || d.retTaux == null) ? (def ? def[2] : 0) : (+d.retTaux || 0);
+  return { code:d.retCode, libelle:def ? def[1] : d.retCode, taux, montant:Math.round((+d.ht || 0) * taux / 100) };
+}
+const netTiers = d => round2((+d.ttc || 0) - retSourceOf(d).montant);
 const FLIP = {achat:'vente',vente:'achat',avoirF:'avoirC',avoirC:'avoirF',ndR:'ndE',ndE:'ndR'};
 const ACCOUNT_LABELS = {'601':'Achats de marchandises','638':'Autres charges externes','701':'Ventes de marchandises','702':'Ventes de produits finis','706':'Services vendus'};
 const DEFAULT_RULES = [
@@ -1103,7 +1112,9 @@ function upgradeJournaux(co){
   if (!Array.isArray(co.jtypesPerso)) co.jtypesPerso = [];
   const P = co.paie, D = defaultPaie();
   ['rubriques','cotisations','impots','organismes','etablissements'].forEach(k=>{ if (!Array.isArray(P[k])) P[k] = D[k]; });
-  ['anc','parts','comptes'].forEach(k=>{ P[k] = {...D[k], ...(P[k]||{})}; });
+  ['anc','parts','comptes','stage'].forEach(k=>{ P[k] = {...D[k], ...(P[k]||{})}; });
+  if (P.heuresJour == null) P.heuresJour = D.heuresJour;
+  if (!P.rubriques.some(r=>r.mode==='journees')){ const jt = D.rubriques.find(r=>r.mode==='journees'); const i = P.rubriques.findIndex(r=>r.mode==='base'); P.rubriques.splice(i >= 0 ? i + 1 : 0, 0, {...jt, id:P.rubriques.some(r=>r.id===jt.id) ? 'r_jt'+uid() : jt.id}); }
   if (!P.majTaux202612){   // correction des anciens réglages par défaut (seulement s'ils n'ont pas été modifiés)
     P.cotisations.forEach(c=>{ if (['c_pf','c_at'].includes(c.id) && +c.plafond === 75000) c.plafond = 70000; });
     P.impots.forEach(t=>{ if (t.id==='i_fpc'){ if (+t.taux === 0.6) t.taux = 1.2; if (t.compteCharge==='6413') t.compteCharge = '6415'; } if (t.id==='i_ta' && t.compteCharge==='6413') t.compteCharge = '6414'; });
@@ -2728,7 +2739,11 @@ function computeEcritures(d, co){
     L.push({compte:d.compte, libelle:(d.compteLibelle||'Charge')+' – '+(d.tiers||''), debit: ded ? ht : ht+tva, credit:0});
     if (ded) L.push({compte:tvaAccount(d.compte, co), libelle:'TVA récupérable – '+lib, debit:tva, credit:0});
     if (autres) L.push({compte:co.comptes.autresAchat, libelle:'Autres taxes – '+lib, debit:autres, credit:0});
-    L.push({compte:tAcc, libelle:lib, debit:0, credit:ttc, tiersId:d.tiersId||''});
+    const rs = retSourceOf(d);
+    L.push({compte:tAcc, libelle:lib, debit:0, credit:ttc - rs.montant, tiersId:d.tiersId||''});
+    if (rs.montant) L.push({compte:co.comptes.retSource || '447', libelle:`Retenue à la source ${rs.taux} % – ${lib}`.slice(0,90), debit:0, credit:rs.montant});
+    if (rs.code && !(ht > 0)) alerts.push({s:'danger', m:'Retenue à la source : indiquez le montant HT, base de la retenue.'});
+    else if (rs.montant) alerts.push({s:'info', m:`Retenue à la source ${rs.taux} % : ${fmt(rs.montant)} retenus et à reverser à la DGI au plus tard le 15 du mois suivant (le 10 pour la DGE). Le prestataire reçoit ${fmt(ttc - rs.montant)}. Remettez-lui l’attestation de retenue.`});
   } else {
     L.push({compte:tAcc, libelle:lib, debit:ttc, credit:0, tiersId:d.tiersId||''});
     if (Array.isArray(d.ventil) && d.ventil.length && Math.abs(d.ventil.reduce((a,v)=>a+(+v.montant||0),0) - ht) <= tol) d.ventil.filter(v=>+v.montant).forEach(v=>L.push({compte:v.compte, libelle:(v.libelle||'Produit')+' – '+(d.tiers||''), debit:0, credit:round2(v.montant)}));
@@ -2767,7 +2782,7 @@ function payInfo(inv, co){
   const T = TYPES[inv.type]; const ttc = round2(inv.ttc);
   const legacy = (inv.groupes||[]).some(g=>TRESO_TYPES.includes(companyById(inv.companyId)?.journaux[g.jkey]?.type)) ? ttc : 0;
   const paye = round2(legacy + paymentsOf(inv).reduce((a,r)=>a+r.montant,0));
-  const reste = round2(Math.max(0, ttc - paye));
+  const reste = round2(Math.max(0, ttc - retSourceOf(inv).montant - paye));
   const t = inv.tiersId ? tiersById(inv.tiersId) : null;
   const due = inv.echeance || addDays(inv.date, (t && t.delai) || co.delai);
   const out = { ttc, paye, reste, due, retard:0, statut:'impayee' };
@@ -2903,7 +2918,7 @@ function plannedPayment(d, co){
   ensureRMode(d, co);
   const mode = modeById(co, d.rMode); if (!mode || mode.terme) return null;
   const dir = T.sens==='V' ? 'E' : 'S';
-  const m = (d.rMontant === '' || d.rMontant == null) ? round2(d.ttc) : round2(d.rMontant);
+  const m = (d.rMontant === '' || d.rMontant == null) ? netTiers(d) : round2(d.rMontant);
   return { modeId:mode.id, mode:mode.libelle, journal:d.rJournal || defaultJournalForMode(co, mode, dir), date:d.rDate || d.date || today(), montant:m,
     reference:d.rRef || '', cheque:{ numero:d.rChqNum||'', banque:d.rChqBanque||'', date:d.rChqDate||d.rDate||d.date }, observation:'Règlement enregistré avec la facture' };
 }
@@ -2923,7 +2938,7 @@ function reglementAlerts(d, co){
   const k = d.rJournal || defaultJournalForMode(co, mode, dir), j = co.journaux[k];
   if (!j) return [{s:'danger', m:`Aucun journal actif pour « ${esc(mode.libelle)} » : créez la banque, la caisse ou le journal dans Paramètres › Journaux.`}];
   if (!journalsForMode(co, mode, dir).some(x=>x.id===k)) out.push({s:'danger', m:`${esc(j.code)} ne peut pas recevoir un règlement « ${esc(mode.libelle)} ».`});
-  const ttc = round2(d.ttc), m = (d.rMontant === '' || d.rMontant == null) ? ttc : round2(d.rMontant);
+  const ttc = netTiers(d), m = (d.rMontant === '' || d.rMontant == null) ? ttc : round2(d.rMontant);
   if (!(m > 0)) out.push({s:'danger', m:'Montant réglé nul : indiquez le montant payé ou choisissez « À terme ».'});
   else if (m - ttc > tol) out.push({s:'danger', m:`Montant réglé (${fmt(m)}) supérieur au TTC (${fmt(ttc)}).`});
   else if (ttc - m > tol) out.push({s:'info', m:`Règlement partiel : ${fmt(m)} payé à la validation, reste ${fmt(ttc-m)} ${esc(co.devise)}. La facture sera « partiellement payée ».`});
@@ -3968,6 +3983,7 @@ function cardHtml(d){
         <label class="f"><span>Désignation</span><textarea data-f="designation" rows="2">${esc(d.designation)}</textarea></label>
         ${lignesEdit}
         <div class="grid g3">${numf('ht','Montant HT', d.emise)}${numf('tva','TVA', d.emise)}${numf('autres','Autres taxes')}${numf('ttc','Montant TTC', d.emise)}</div>
+        ${retApplies(d) ? `<div class="grid g3"><label class="f"><span>Retenue à la source (prestataire)</span><select data-f="retCode">${RET_SOURCE.map(([c,l,t])=>`<option value="${c}" ${(d.retCode||'')===c?'selected':''}>${esc(l)}${t?` — ${String(t).replace('.',',')} %`:''}</option>`).join('')}</select></label>${d.retCode ? `<label class="f"><span>Taux de retenue (%)</span><input class="num" data-f="retTaux" type="number" step="any" min="0" value="${d.retTaux===''||d.retTaux==null?'':esc(d.retTaux)}" placeholder="${esc(String((RET_SOURCE.find(r=>r[0]===d.retCode)||[])[2]??''))}"></label>` : ''}</div>` : ''}
         <div class="row" style="margin:2px 0 10px">
           ${d.emise?'':`<button class="btn ghost sm" data-act="calc-tva">Calculer la TVA à ${esc(co.tva)} %</button>`}
         </div>
@@ -6973,7 +6989,8 @@ function defaultPaie(){
   const imp = (id, code, libelle, org, taux, applique, o={}) => ({ id, code, libelle, org, part:'pat', calc:'taux', base:'imposable', abat:0, deductCot:false, taux, bareme:[], reductions:[], applique, compteCharge:o.compteCharge||'6413', compteDette:o.compteDette||'447', actif:true });
   return {
     modele:'Côte d’Ivoire — valeurs indicatives à faire valider par votre conseil avant la première paie réelle',
-    frequence:'mensuelle', heuresMois:173.33, joursMois:30, arrondi:'unite', smig:75000, retenueMax:50, numEmployeur:'', journal:'paie',
+    frequence:'mensuelle', heuresMois:173.33, joursMois:30, heuresJour:8,
+    stage:{ exoITS:150000, exoMois:12, dureeMax:12, cotisations:['c_at'] }, arrondi:'unite', smig:75000, retenueMax:50, numEmployeur:'', journal:'paie',
     etablissements:['Siège'],
     anc:{ seuil:2, tauxDebut:2, tauxAn:1, max:25 },
     parts:{ celib:1, marie:2, enfant:0.5, parentIsole:0.5, max:5 },
@@ -6981,7 +6998,7 @@ function defaultPaie(){
     organismes:[ {code:'CNPS', nom:'CNPS – Caisse nationale de prévoyance sociale', compte:'431'}, {code:'CMU', nom:'CNAM – Couverture maladie universelle', compte:'438'},
       {code:'DGI', nom:'DGI – Impôts sur salaires', compte:'447'}, {code:'FDFP', nom:'FDFP – Taxes de formation', compte:'447'} ],
     rubriques:[
-      rb('SB','Salaire de base','gain','base'), rb('SURS','Sursalaire','gain','fixe'), rb('ANC','Prime d’ancienneté','gain','anciennete',{compte:'6612'}),
+      rb('SB','Salaire de base','gain','base'), rb('JT','Journées travaillées (journalier)','gain','journees'), rb('SURS','Sursalaire','gain','fixe'), rb('ANC','Prime d’ancienneté','gain','anciennete',{compte:'6612'}),
       rb('PRIME','Prime exceptionnelle','gain','saisie',{compte:'6612'}), rb('REND','Prime de rendement','gain','saisie',{compte:'6612'}),
       rb('HS15','Heures supplémentaires +15 %','gain','heures',{taux:15}), rb('HS50','Heures supplémentaires +50 %','gain','heures',{taux:50}),
       rb('HS75','Heures de nuit / dimanche +75 %','gain','heures',{taux:75}), rb('CONG','Indemnité de congés payés','gain','saisie',{compte:'6613'}),
@@ -7008,7 +7025,7 @@ function defaultPaie(){
     ]
   };
 }
-const RUB_MODES = [['base','Salaire de base de la fiche'],['fixe','Montant fixe'],['saisie','Montant saisi'],['taux','% du salaire de base'],['heures','Heures × taux horaire majoré'],['jours','Jours × salaire journalier'],['anciennete','Ancienneté (automatique)'],['pret','Prêt (automatique)']];
+const RUB_MODES = [['base','Salaire de base de la fiche'],['journees','Journées × salaire journalier (journaliers)'],['fixe','Montant fixe'],['saisie','Montant saisi'],['taux','% du salaire de base'],['heures','Heures × taux horaire majoré'],['jours','Jours × salaire journalier'],['anciennete','Ancienneté (automatique)'],['pret','Prêt (automatique)']];
 const RUB_TYPES = [['gain','Gain'],['deduction','Déduction du brut'],['retenue','Retenue sur le net']];
 const SITUATIONS = [['C','Célibataire'],['M','Marié(e)'],['D','Divorcé(e)'],['V','Veuf / veuve']];
 const salariesOf = co => S.salaries.filter(e=>e.companyId===co.id);
@@ -7060,8 +7077,10 @@ function computeBulletin(co, x, e){
   const P = co.paie, R = P.arrondi==='unite' ? (n=>Math.round(n)) : round2;
   const fin = lastDay(x.annee, x.mois), debut = `${x.annee}-${String(x.mois).padStart(2,'0')}-01`;
   const base = +e.salaireBase || 0, trace = [], anomalies = [];
+  const statut = e.contrat==='Stage' ? 'stage' : e.contrat==='Journalier' ? 'journalier' : e.contrat==='Prestataire' ? 'prestataire' : '';
+  const ST = P.stage || {}, hj = +P.heuresJour || 8;
   const items = [];
-  P.rubriques.filter(r=>r.actif!==false && r.mode==='base').forEach(r=>items.push({r, src:'fiche'}));
+  if (statut !== 'journalier') P.rubriques.filter(r=>r.actif!==false && r.mode==='base').forEach(r=>items.push({r, src:'fiche'}));
   (e.elements||[]).forEach(el=>{ const r = P.rubriques.find(z=>z.id===el.rub); if (!r) anomalies.push({s:'warn', m:'Élément permanent lié à une rubrique supprimée : ignoré.'}); else if (r.actif!==false && !['base','anciennete','pret'].includes(r.mode)) items.push({r, montant:el.montant, qte:el.qte, taux:el.taux, src:'fiche'}); });
   P.rubriques.filter(r=>r.actif!==false && r.mode==='anciennete').forEach(r=>items.push({r, src:'auto'}));
   P.rubriques.filter(r=>r.actif!==false && r.mode==='pret').forEach(r=>(e.prets||[]).forEach(l=>{
@@ -7071,20 +7090,23 @@ function computeBulletin(co, x, e){
   }));
   ((x.vars||{})[e.id]||[]).forEach(v=>{ const r = P.rubriques.find(z=>z.id===v.rub); if (r) items.push({r, montant:v.montant, qte:v.qte, taux:v.taux, src:'variable'}); });
   const has = v => v !== undefined && v !== null && v !== '';
+  const R0 = P.arrondi==='unite' ? (n=>Math.round(n)) : round2;
+  const baseMois = statut === 'journalier' ? items.filter(it=>it.r.mode==='journees').reduce((a,it)=>a + R0((+it.qte||0) * base), 0) : base;
   const lines = items.map(it=>{
     const r = it.r; let m = 0, bs = '', tx = '', q = '', how = '';
     switch (r.mode){
-      case 'base': m = base; bs = base; how = `Salaire de base de la fiche : ${fmt(base)}`; break;
+      case 'base': m = base; bs = base; how = statut==='stage' ? `Allocation de stage de la fiche : ${fmt(base)}` : `Salaire de base de la fiche : ${fmt(base)}`; break;
+      case 'journees': { const n = +it.qte || 0, tj = statut==='journalier' ? base : base / (+P.joursMois || 30); m = n * tj; bs = round2(tj); q = `${n} j`; how = statut==='journalier' ? `${n} j × ${fmt(base)} (salaire journalier de la fiche)` : `${n} j × ${fmt(round2(tj))} (base / ${P.joursMois})`; break; }
       case 'fixe': m = has(it.montant) ? +it.montant : +r.montant || 0; how = `Montant fixe ${fmt(m)}`; break;
       case 'saisie': m = +it.montant || 0; how = `Montant saisi ${fmt(m)}`; break;
-      case 'taux': { const t = has(it.taux) ? +it.taux : +r.taux || 0; m = base * t / 100; bs = base; tx = t + ' %'; how = `${fmt(base)} × ${t} %`; break; }
-      case 'heures': { const n = +it.qte || 0, th = base / (+P.heuresMois || 173.33), t = +r.taux || 0; m = n * th * (1 + t/100); bs = round2(th); tx = `+${t} %`; q = `${n} h`; how = `${n} h × ${fmt(round2(th))} (taux horaire = base / ${P.heuresMois} h) × ${1 + t/100}`; break; }
-      case 'jours': { const n = +it.qte || 0, tj = base / (+P.joursMois || 30); m = n * tj; bs = round2(tj); q = `${n} j`; how = `${n} j × ${fmt(round2(tj))} (salaire journalier = base / ${P.joursMois})`; break; }
-      case 'anciennete': { const pct = ancPct(P, e, fin); m = base * pct / 100; bs = base; tx = pct + ' %'; how = `${yearsBetween(e.embauche||fin, fin)} an(s) d’ancienneté → ${pct} % × ${fmt(base)}`; break; }
+      case 'taux': { const t = has(it.taux) ? +it.taux : +r.taux || 0; m = baseMois * t / 100; bs = baseMois; tx = t + ' %'; how = `${fmt(baseMois)} × ${t} %`; break; }
+      case 'heures': { const n = +it.qte || 0, th = statut==='journalier' ? base / hj : base / (+P.heuresMois || 173.33), t = +r.taux || 0; m = n * th * (1 + t/100); bs = round2(th); tx = `+${t} %`; q = `${n} h`; how = `${n} h × ${fmt(round2(th))} (taux horaire = ${statut==='journalier' ? `salaire journalier / ${hj} h` : `base / ${P.heuresMois} h`}) × ${1 + t/100}`; break; }
+      case 'jours': { const n = +it.qte || 0, tj = statut==='journalier' ? base : base / (+P.joursMois || 30); m = n * tj; bs = round2(tj); q = `${n} j`; how = `${n} j × ${fmt(round2(tj))} (salaire journalier = base / ${P.joursMois})`; break; }
+      case 'anciennete': { const pct = statut==='stage' ? 0 : ancPct(P, e, fin); m = baseMois * pct / 100; bs = baseMois; tx = pct + ' %'; how = `${yearsBetween(e.embauche||fin, fin)} an(s) d’ancienneté → ${pct} % × ${fmt(baseMois)}`; break; }
       case 'pret': m = +it.montant || 0; how = `Mensualité de prêt ${fmt(m)} (${it.info||''})`; break;
     }
     m = R(m);
-    return { rubId:r.id, code:r.code, libelle:it.libelle || r.libelle, type:r.type, base:bs, taux:tx, qte:q, montant:m, brut:r.brut!==false, net:r.net!==false, cot:!!r.cot, imp:!!r.imp, exo:+r.exo||0, compte:r.compte, pretId:it.pretId||'', src:it.src, how };
+    return { rubId:r.id, code:r.code, libelle:it.libelle || (statut==='stage' && r.mode==='base' ? 'Allocation de stage' : r.libelle), type:r.type, base:bs, taux:tx, qte:q, montant:m, brut:r.brut!==false, net:r.net!==false, cot:!!r.cot, imp:!!r.imp, exo:+r.exo||0, compte:r.compte, pretId:it.pretId||'', src:it.src, how };
   }).filter(l=>l.montant || l.type==='gain' && l.src==='fiche' && l.code===P.rubriques.find(r=>r.mode==='base')?.code);
   let brut = 0, cotisable = 0, imposable = 0, avantages = 0, retenues = 0;
   lines.forEach(l=>{
@@ -7098,9 +7120,17 @@ function computeBulletin(co, x, e){
     if (!l.net) avantages += m;
   });
   brut = R(brut); cotisable = R(cotisable); imposable = R(imposable); avantages = R(avantages); retenues = R(retenues);
+  let moisStage = 0;
+  if (statut === 'stage'){
+    moisStage = e.embauche ? (+x.annee - +e.embauche.slice(0,4)) * 12 + (+x.mois - +e.embauche.slice(5,7)) + 1 : 1;
+    if (+ST.exoITS > 0 && moisStage <= (+ST.exoMois || 0) && imposable > 0){ const ex = R(Math.min(imposable, +ST.exoITS)); imposable = R(imposable - ex); trace.push(`Stagiaire, mois ${moisStage} sur ${ST.exoMois} : allocation exonérée d’impôt dans la limite de ${fmt(+ST.exoITS)} par mois → ${fmt(ex)} exonérés`); }
+    else if (+ST.exoITS > 0) trace.push(`Stagiaire, mois ${moisStage} : au-delà des ${ST.exoMois} mois d’exonération, l’allocation est imposable`);
+  }
   trace.push(`Salaire brut = ${fmt(brut)} · base cotisable = ${fmt(cotisable)} · base imposable = ${fmt(imposable)}`);
   const pers = (e.ayantsDroit !== '' && e.ayantsDroit != null) ? +e.ayantsDroit : (+e.enfants||0) + (e.situation==='M' ? 1 : 0);
-  const cots = P.cotisations.filter(c=>c.actif!==false && appliesTo(c, e)).map(c=>{
+  const cotStage = Array.isArray(ST.cotisations) ? ST.cotisations : ['c_at'];
+  if (statut === 'stage') trace.push('Stagiaire (Code du travail art. 13.11 et suivants, décret 2018-33) : pas de cotisations de salarié, déclaré à la CNPS pour les accidents du travail');
+  const cots = P.cotisations.filter(c=>c.actif!==false && appliesTo(c, e) && (statut !== 'stage' || cotStage.includes(c.id) || cotStage.includes(c.code))).map(c=>{
     const b0 = c.base==='brut' ? brut : c.base==='imposable' ? imposable : c.base==='fixe' ? 0 : cotisable;
     const b = c.base==='fixe' ? 0 : (+c.plafond > 0 ? Math.min(b0, +c.plafond) : b0);
     const sal = R(b * (+c.tauxSal||0) / 100 + (+c.fixeSal||0) + (+c.parPersonne||0) * pers);
@@ -7124,12 +7154,22 @@ function computeBulletin(co, x, e){
   trace.push(`Net à payer = brut ${fmt(brut)}${avantages?` − avantages en nature ${fmt(avantages)}`:''} − cotisations salariales ${fmt(cotSal)} − impôts ${fmt(impSal)} − retenues ${fmt(retenues)} = ${fmt(net)}`);
   trace.push(`Coût employeur = brut ${fmt(brut)} + cotisations patronales ${fmt(cotPat)} + taxes patronales ${fmt(impPat)} = ${fmt(cout)}`);
   if (e.statut !== 'actif') anomalies.push({s:'danger', m:'Salarié inactif.'});
-  if (!(base > 0)) anomalies.push({s:'danger', m:'Salaire de base absent.'});
+  if (!(base > 0)) anomalies.push({s:'danger', m: statut==='journalier' ? 'Salaire journalier absent sur la fiche.' : statut==='stage' ? 'Allocation de stage absente sur la fiche.' : 'Salaire de base absent.'});
   if (e.embauche && e.embauche > fin) anomalies.push({s:'danger', m:`Embauché le ${frDate(e.embauche)}, après la période.`});
   if (e.sortie && e.sortie < debut) anomalies.push({s:'danger', m:`Sorti le ${frDate(e.sortie)}, avant la période.`});
   if (net < 0) anomalies.push({s:'danger', m:`Net à payer négatif (${fmt(net)}).`});
   if (retenues > 0 && +P.retenueMax > 0 && retenues > avantRet * P.retenueMax / 100 + .5) anomalies.push({s:'danger', m:`Retenues (${fmt(retenues)}) supérieures à ${P.retenueMax} % du net avant retenues (${fmt(R(avantRet))}).`});
-  if (+P.smig > 0 && base > 0 && base < +P.smig) anomalies.push({s:'warn', m:`Salaire de base inférieur au SMIG paramétré (${fmt(+P.smig)}).`});
+  if (statut === 'prestataire') anomalies.push({s:'danger', m:'Prestataire : il ne passe pas par la paie. Enregistrez sa facture dans les factures fournisseurs, avec la retenue à la source qui s’applique.'});
+  else if (statut === 'journalier'){
+    if (!(baseMois > 0)) anomalies.push({s:'danger', m:'Journalier : saisissez les journées travaillées du mois (éléments variables, rubrique JT).'});
+    const smigJ = +P.smig > 0 ? R(+P.smig / (+P.heuresMois || 173.33) * hj) : 0;
+    if (smigJ && base > 0 && base < smigJ) anomalies.push({s:'warn', m:`Salaire journalier inférieur au SMIG pour ${hj} h (${fmt(smigJ)}).`});
+  }
+  else if (statut === 'stage'){
+    if (+P.smig > 0 && base > 0 && base < +P.smig / 2) anomalies.push({s:'warn', m:`Allocation de stage inférieure à la moitié du SMIG (${fmt(R(+P.smig/2))}) : le minimum légal est la moitié du salaire minimum catégoriel de l’emploi.`});
+    if (+ST.dureeMax > 0 && moisStage > +ST.dureeMax) anomalies.push({s:'warn', m:`Stage commencé il y a ${moisStage} mois : le stage de qualification est limité à ${ST.dureeMax} mois, renouvellement compris.`});
+  }
+  else if (+P.smig > 0 && base > 0 && base < +P.smig) anomalies.push({s:'warn', m:`Salaire de base inférieur au SMIG paramétré (${fmt(+P.smig)}).`});
   const mode = modeById(co, e.modePaiement);
   if (mode && (mode.types||[]).includes('banque') && !e.rib) anomalies.push({s:'warn', m:'Paiement par virement sans RIB sur la fiche.'});
   const D = brut + cotPat + impPat, C = avantages + retenues + cotSal + impSal + net + cotPat + impPat;
@@ -7304,7 +7344,7 @@ function paieOrgModal(co, x, key){
 }
 function paieNewModal(){
   const co = company(), P = co.paie, d = new Date();
-  const actifs = salariesOf(co).filter(e=>e.statut==='actif').sort((a,b)=>a.matricule.localeCompare(b.matricule));
+  const actifs = salariesOf(co).filter(e=>e.statut==='actif' && e.contrat!=='Prestataire').sort((a,b)=>a.matricule.localeCompare(b.matricule));
   if (!actifs.length){ toast('Créez d’abord les fiches salariés (menu Salariés).', true); return; }
   modal('Nouvelle paie', `
     <div class="grid"><label class="f"><span>Année</span><input id="npA" type="number" value="${d.getFullYear()}"></label>
@@ -7340,7 +7380,7 @@ function paieEmpsModal(co, x){
 }
 function paieVarsModal(co, x, empId){
   const P = co.paie, e = salarieById(empId); let rows = clone((x.vars||{})[empId] || []);
-  const rubs = P.rubriques.filter(r=>r.actif!==false && ['saisie','heures','jours','fixe','taux'].includes(r.mode));
+  const rubs = P.rubriques.filter(r=>r.actif!==false && ['saisie','heures','jours','journees','fixe','taux'].includes(r.mode));
   const w = modal(`Éléments variables — ${esc(empName(e))} — ${esc(paieLabel(x))}`, '<div id="pvB"></div>', [
     {label:'Annuler'},
     {label:'Enregistrer et recalculer', kind:'', run: w=>{ read(); (x.vars = x.vars || {})[empId] = rows.filter(r=>r.rub && (+r.montant || +r.qte || +r.taux)); x.statut = 'brouillon'; paieCalc(co, x); render(); }}], {wide:true});
@@ -7351,7 +7391,7 @@ function paieVarsModal(co, x, empId){
     body.innerHTML = `<p class="muted">Données permanentes reprises de la fiche : salaire de base ${fmt(e.salaireBase)}${perm.length?', '+esc(perm.join(', ')):''}. Ajoutez ici les primes, heures, absences, congés, avances et retenues du mois.</p>
       <div class="tablewrap"><table><thead><tr><th>Rubrique</th><th class="n">Quantité (h / j)</th><th class="n">Montant</th><th class="n">Taux %</th><th></th></tr></thead><tbody>
       ${rows.map((r,i)=>{ const rb = rubs.find(z=>z.id===r.rub) || rubs[0]; return `<tr data-i="${i}"><td><select data-k="rub" style="min-width:230px">${rubs.map(z=>`<option value="${z.id}" ${z.id===rb?.id?'selected':''}>${esc(z.code)} — ${esc(z.libelle)}</option>`).join('')}</select></td>
-        <td><input data-k="qte" class="num" type="number" step="any" value="${esc(r.qte??'')}" ${['heures','jours'].includes(rb?.mode)?'':'disabled'} style="width:90px"></td>
+        <td><input data-k="qte" class="num" type="number" step="any" value="${esc(r.qte??'')}" ${['heures','jours','journees'].includes(rb?.mode)?'':'disabled'} style="width:90px"></td>
         <td><input data-k="montant" class="num" type="number" step="any" value="${esc(r.montant??'')}" ${['saisie','fixe'].includes(rb?.mode)?'':'disabled'} style="width:120px"></td>
         <td><input data-k="taux" class="num" type="number" step="any" value="${esc(r.taux??'')}" ${rb?.mode==='taux'?'':'disabled'} style="width:80px"></td>
         <td><button class="btn ghost sm" type="button" data-del="${i}" style="color:var(--danger)">Retirer</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Aucun élément variable ce mois-ci.</td></tr>'}
@@ -7367,7 +7407,7 @@ function bulletinHtml(co, x, b){
   const n = v => (v || v===0) && v!=='' ? (typeof v === 'number' ? fmt(v) : esc(v)) : '';
   return `<div class="grid" style="font-size:.92em;margin-bottom:8px">
       <div><span class="muted">Salarié</span><br><strong>${esc(b.nom)}</strong><br>Matricule ${esc(b.matricule)}</div>
-      <div><span class="muted">Emploi</span><br>${esc(b.fonction)}${b.categorie?`<br>Catégorie ${esc(b.categorie)}${b.echelon?' · échelon '+esc(b.echelon):''}`:''}</div>
+      <div><span class="muted">Emploi</span><br>${esc(b.fonction)}${b.contrat==='Stage'?' · stagiaire':b.contrat==='Journalier'?' · journalier':''}${b.categorie?`<br>Catégorie ${esc(b.categorie)}${b.echelon?' · échelon '+esc(b.echelon):''}`:''}</div>
       <div><span class="muted">Entrée · CNPS</span><br>${frDate(b.embauche)}<br>${esc(b.cnps||'—')}</div>
       <div><span class="muted">Période · parts</span><br>${esc(MOIS[x.mois-1])} ${x.annee} · ${b.jours} j<br>${b.parts} part(s) fiscale(s)</div></div>
     <div class="tablewrap"><table class="bul"><thead><tr><th>Code</th><th>Libellé</th><th class="n">Base</th><th class="n">Taux / qté</th><th class="n">Gains</th><th class="n">Retenues</th><th class="n">Taux pat.</th><th class="n">Part patronale</th></tr></thead><tbody>
@@ -7498,7 +7538,7 @@ function salarieModal(existing){
     if (tab==='id') body.innerHTML = `<div class="grid">${F('matricule','Matricule (vide = automatique)')}${F('nom','Nom')}${F('prenoms','Prénoms')}${F('naissance','Date de naissance','date')}${SL('sexe','Sexe',[['M','Masculin'],['F','Féminin']])}
       ${SL('situation','Situation familiale',SITUATIONS)}${F('enfants','Enfants à charge','number','min="0"')}${F('ayantsDroit','Ayants droit CMU (vide = conjoint + enfants)','number','min="0"')}${F('tel','Téléphone')}${F('email','E-mail','email')}</div>${F('adresse','Adresse')}`;
     else if (tab==='pro') body.innerHTML = `<div class="grid">${F('fonction','Fonction')}${F('service','Service','text','list="dl-serv"')}${F('departement','Département')}${SL('etablissement','Établissement',P.etablissements.map(x=>[x,x]))}
-      ${F('embauche','Date d’embauche','date')}${F('sortie','Date de sortie','date')}${SL('contrat','Type de contrat',[['CDI','CDI'],['CDD','CDD'],['Stage','Stage'],['Apprentissage','Apprentissage'],['Journalier','Journalier'],['Autre','Autre']])}
+      ${F('embauche','Date d’embauche','date')}${F('sortie','Date de sortie','date')}${SL('contrat','Type de contrat',[['CDI','CDI'],['CDD','CDD'],['Stage','Stage'],['Apprentissage','Apprentissage'],['Journalier','Journalier (payé à la journée, salarié déclaré)'],['Prestataire','Prestataire indépendant (payé par facture, hors paie)'],['Autre','Autre']])}
       ${F('categorie','Catégorie')}${F('echelon','Échelon')}${SL('statut','Statut',[['actif','Actif'],['inactif','Inactif']])}${SL('nationalite','Régime',[['national','Personnel national'],['expatrie','Personnel expatrié']])}${F('salaireBase','Salaire de base mensuel','number','min="0" step="any"')}</div>
       <datalist id="dl-serv">${[...new Set(salariesOf(co).map(x=>x.service).filter(Boolean))].map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
       <p class="muted">Parts fiscales calculées : ${partsOf(P, e)} · ancienneté au ${frDate(today())} : ${e.embauche?yearsBetween(e.embauche, today()):0} an(s).</p>`;
@@ -7635,6 +7675,7 @@ function pgPaieParams(){
       <label class="f"><span>Devise</span><input value="${esc(co.devise)}" disabled></label>
       <label class="f"><span>Heures mensuelles (taux horaire)</span>${ppNum('heuresMois', P.heuresMois, 120)}</label>
       <label class="f"><span>Jours mensuels (taux journalier)</span>${ppNum('joursMois', P.joursMois, 120)}</label>
+      <label class="f"><span>Heures par journée (journaliers)</span>${ppNum('heuresJour', P.heuresJour, 120)}</label>
       <label class="f"><span>Arrondi</span>${ppSel('arrondi', P.arrondi, [['unite','À l’unité'],['aucun','Au centime']])}</label>
       <label class="f"><span>SMIG mensuel (contrôle)</span>${ppNum('smig', P.smig, 120)}</label>
       <label class="f"><span>Retenues max. (% du net avant retenues)</span>${ppNum('retenueMax', P.retenueMax, 120)}</label>
@@ -7643,6 +7684,9 @@ function pgPaieParams(){
       <section class="card">${secHead('Ancienneté et parts fiscales')}
       <div class="grid"><label class="f"><span>Ancienneté : années minimum</span>${ppNum('anc.seuil', P.anc.seuil)}</label><label class="f"><span>Taux à ce seuil (%)</span>${ppNum('anc.tauxDebut', P.anc.tauxDebut)}</label><label class="f"><span>+ par année (%)</span>${ppNum('anc.tauxAn', P.anc.tauxAn)}</label><label class="f"><span>Plafond (%)</span>${ppNum('anc.max', P.anc.max)}</label></div>
       <div class="grid" style="margin-top:8px"><label class="f"><span>Parts : célibataire</span>${ppNum('parts.celib', P.parts.celib)}</label><label class="f"><span>Parts : marié(e)</span>${ppNum('parts.marie', P.parts.marie)}</label><label class="f"><span>Par enfant à charge</span>${ppNum('parts.enfant', P.parts.enfant)}</label><label class="f"><span>Bonus parent isolé</span>${ppNum('parts.parentIsole', P.parts.parentIsole)}</label><label class="f"><span>Maximum</span>${ppNum('parts.max', P.parts.max)}</label></div></section>
+      <section class="card">${secHead('Stagiaires','Allocation de stage : pas de cotisations de salarié. Seules les cotisations cochées ici s’appliquent (accidents du travail par défaut).')}
+      <div class="grid"><label class="f"><span>Allocation exonérée d’impôt par mois</span>${ppNum('stage.exoITS', P.stage?.exoITS, 120)}</label><label class="f"><span>Pendant (mois)</span>${ppNum('stage.exoMois', P.stage?.exoMois, 90)}</label><label class="f"><span>Durée maximale du stage (mois)</span>${ppNum('stage.dureeMax', P.stage?.dureeMax, 90)}</label></div>
+      <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:12px">${P.cotisations.map(c=>`<label class="row" style="gap:6px"><input type="checkbox" data-act="pp-stagecot" data-id="${esc(c.id)}" ${(P.stage?.cotisations||[]).includes(c.id)?'checked':''}> ${esc(c.code)}</label>`).join('')}</div></section>
       <section class="card">${secHead('Comptabilisation','Les comptes de charge des rubriques, cotisations et impôts se règlent dans leurs onglets.')}
       <div class="grid"><label class="f"><span>Journal de paie</span>${ppSel('journal', P.journal, tj.map(j=>[j.id, `${j.code} — ${j.nom}`]))}</label>
       <label class="f"><span>Personnel, rémunérations dues</span>${ppIn('comptes.net', P.comptes.net, 'list="dl-comptes"')}</label>
@@ -7693,7 +7737,7 @@ function drawBulletin(doc, co, x, b){
   doc.setDrawColor(200); doc.rect(12, y, W-24, 25);
   const kv = (l, v, xx, yy) => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.text(pdfTxt(l), xx, yy); doc.setFont('helvetica','normal'); doc.text(pdfTxt(v||'-'), xx+30, yy); };
   const sit = (SITUATIONS.find(s=>s[0]===b.situation)||['',''])[1];
-  kv('Salarié', b.nom, 15, y+5); kv('Matricule', b.matricule, 15, y+10); kv('Emploi', b.fonction, 15, y+15); kv('Catégorie', [b.categorie, b.echelon].filter(Boolean).join(' / '), 15, y+20);
+  kv('Salarié', b.nom, 15, y+5); kv('Matricule', b.matricule, 15, y+10); kv('Emploi', [b.fonction, b.contrat==='Stage' ? 'stagiaire' : b.contrat==='Journalier' ? 'journalier' : ''].filter(Boolean).join(' - '), 15, y+15); kv('Catégorie', [b.categorie, b.echelon].filter(Boolean).join(' / '), 15, y+20);
   kv('Date d’entrée', frDate(b.embauche), 110, y+5); kv('N° CNPS', b.cnps, 110, y+10); kv('Situation', `${sit}, ${b.enfants} enf. - ${b.parts} part(s)`, 110, y+15); kv('Paiement', [b.mode, b.banque].filter(Boolean).join(' - '), 110, y+20);
   y += 30;
   const cols = [{x:12,w:14,k:'code'},{x:26,w:62,k:'lib'},{x:88,w:22,k:'base',r:1},{x:110,w:18,k:'taux',r:1},{x:128,w:22,k:'gain',r:1},{x:150,w:22,k:'ret',r:1},{x:172,w:12,k:'tauxPat',r:1},{x:184,w:14,k:'pat',r:1}];
@@ -7718,6 +7762,7 @@ function drawBulletin(doc, co, x, b){
   doc.setFont('helvetica','normal'); doc.setFontSize(7.5);
   doc.text(pdfTxt(`Cumuls ${x.annee} : brut ${fmt(cum.brut)} - imposable ${fmt(cum.imposable)} - cotisations et impôts ${fmt(cum.cotSal + cum.impSal)} - net ${fmt(cum.net)}  |  Coût employeur du mois : ${fmt(b.cout)} ${co.devise}`), 12, y); y += 5;
   doc.setFontSize(6.5); doc.setTextColor(110);
+  if (b.contrat==='Stage'){ doc.setFontSize(7); doc.setTextColor(60); doc.text(doc.splitTextToSize(pdfTxt('Stagiaire : allocation de stage (Code du travail art. 13.11 et suivants, décret 2018-33). Le stagiaire n’a pas la qualité de salarié ; il est déclaré à la CNPS pour les accidents du travail.'), W-24), 12, y+2); doc.setFontSize(6.5); doc.setTextColor(110); }
   doc.text(pdfTxt('Pour faire valoir vos droits, conservez ce bulletin sans limitation de durée.'), W/2, H-10, {align:'center'});
   doc.text(pdfTxt(`${co.nom}${co.ncc?' - NCC '+co.ncc:''}${x.hash?' - paie scellée '+String(x.hash).slice(0,12):''}`), W/2, H-6, {align:'center'});
   doc.setTextColor(20);
@@ -10963,6 +11008,7 @@ document.addEventListener('click', async e=>{
   case 'sal-open': { const e = salarieById(b.dataset.id); if (e) salarieModal(e); break; }
   case 'petat-csv': exportPaieEtat(); break;
   case 'pp-tab': UI.pp = b.dataset.v; render(); break;
+  case 'pp-stagecot': { if (!can('parametres')){ render(); break; } const st = co.paie.stage = co.paie.stage || {}; const l = st.cotisations = Array.isArray(st.cotisations) ? st.cotisations : []; const id = b.dataset.id; const i = l.indexOf(id); if (b.checked && i < 0) l.push(id); else if (!b.checked && i >= 0) l.splice(i, 1); Store.saveMeta(); audit('parametres', `Paie : cotisations des stagiaires ${l.join(', ') || 'aucune'}`); break; }
   case 'pp-add': { if (!can('parametres')) break; const l = getDeep(co.paie, b.dataset.list); if (Array.isArray(l)){ l.push(ppTemplate(b.dataset.list)); Store.saveMeta(); audit('parametres', `Paie : ajout dans ${b.dataset.list}`); render(); } break; }
   case 'pp-del': { if (!can('parametres')) break; const l = getDeep(co.paie, b.dataset.list), i = +b.dataset.i, it = l[i];
     if (b.dataset.list==='rubriques' && (salariesOf(co).some(e=>(e.elements||[]).some(x=>x.rub===it.id)) || paiesOf(co).some(x=>paieEditable(x) && Object.values(x.vars||{}).some(v=>v.some(z=>z.rub===it.id))))) { toast('Rubrique utilisée par des salariés ou une paie en cours : décochez « Actif » plutôt.', true); break; }
@@ -13634,6 +13680,8 @@ function onField(e){
     if (f==='payee'){ d.payee = el.checked; Store.saveDraft(d); return; }
     if (f==='rMontant'){ d.rMontant = el.value==='' ? '' : (parseFloat(el.value)||0); if (live){ updateSide(el.closest('.invcard'), d); return; } Store.saveDraft(d); updateSide(el.closest('.invcard'), d); return; }
     if (f==='rJournal' || f==='jFact' || f==='depot'){ d[f] = el.value; if (live) return; Store.saveDraft(d); rerenderCard(d); return; }
+    if (f==='retCode'){ d.retCode = el.value; d.retTaux = ''; if (live) return; Store.saveDraft(d); rerenderCard(d); return; }
+    if (f==='retTaux'){ d.retTaux = el.value==='' ? '' : (parseFloat(el.value)||0); if (!live) Store.saveDraft(d); updateSide(el.closest('.invcard'), d); return; }
     if (f==='tiersLink'){ if (!el.value) return; const t = tiersById(el.value); d.tiersId = t.id; d.tiers = t.nom; d.tiersNcc = t.ncc; if (!d.echeance && d.date) d.echeance = addDays(d.date, t.delai); if (d.compteSource!=='manuel'){ d.compteSource=''; resolveCompte(d, c); } Store.saveDraft(d); rerenderCard(d); return; }
     if (f==='type'){
       const old = TYPES[d.type].sens; const nt = el.value;
