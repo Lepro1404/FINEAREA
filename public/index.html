@@ -5134,9 +5134,15 @@ function lettrage(co){
    La TVA sur les services achetés devient déductible quand elle est exigible chez le prestataire, donc au paiement.
    Les écritures ne changent pas : la TVA des prestations reste en 4432 / 4453 / 4454, seule sa période de déclaration suit les règlements. */
 function tvaExigible(co, from, to){
-  const K = co.comptes, svcC = [K.tvaPrestations], bienC = [K.tvaVentes], svcD = [K.tvaServices, K.tvaTransport], bienD = [K.tvaAchats, K.tvaImmo];
+  const K = co.comptes, svcC = [K.tvaPrestations], bienC = [K.tvaVentes], svcD = [K.tvaServices, K.tvaTransport], bienD = [K.tvaAchats], immoD = [K.tvaImmo];
   const m = {}, attente = { c:0, d:0 }, inP = dt => dt && (!from || dt >= from) && (!to || dt <= to);
-  const put = (dt, f, v) => { if (!v || !inP(dt)) return; const k = dt.slice(0,7), x = m[k] || (m[k] = { c:0, d:0 }); x[f] += v; };
+  const cell = k => m[k] || (m[k] = { c:0, d:0, ct:{}, dImmo:0, dBiens:0, dServ:0, exo:0 });
+  /* rates : répartition par taux de la TVA d’une pièce (FNE à plusieurs taux), sinon taux de l’entreprise */
+  const rates = r => { const det = r && r.rtype === 'inv' ? (tvaDetailOf(r) || []).filter(x=>+x.taux > 0 && +x.tva) : []; const t = det.reduce((a,x)=>a + +x.tva, 0);
+    if (det.length && t) return det.map(x=>({ taux:+x.taux, w:+x.tva / t })); const tx = r && r.rtype === 'inv' && +r.tauxTva > 0 ? +r.tauxTva : (+co.tva || 18); return [{ taux:tx, w:1 }]; };
+  const put = (dt, f, v, cat, r) => { if (!v || !inP(dt)) return; const x = cell(dt.slice(0,7)); x[f] += v;
+    if (f === 'c') rates(r).forEach(({taux, w})=>{ const y = x.ct[taux] || (x.ct[taux] = { base:0, tva:0 }); y.tva += v * w; y.base += v * w * 100 / taux; });
+    else if (cat) x[cat] += v; };
   const svcOf = r => { const o = { c:0, d:0 }; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ const c = String(l.compte); if (svcC.includes(c)) o.c += (+l.credit||0) - (+l.debit||0); if (svcD.includes(c)) o.d += (+l.debit||0) - (+l.credit||0); })); return o; };
   const byId = new Map(recordsOf(co).map(r=>[r.id, r]));
   recordsOf(co).forEach(r=>{
@@ -5144,12 +5150,19 @@ function tvaExigible(co, from, to){
     const T = r.rtype === 'inv' ? TYPES[r.type] : null;
     const suiviInv = T && T.suivi, avoirLie = T && AVOIR_POUR[r.type] && r.avoirDe && byId.has(r.avoirDe);
     const ref = r.kind === 'extourne' ? byId.get(r.refId) : null, extInv = !!ref && ref.rtype === 'inv' && (TYPES[ref.type]?.suivi || (AVOIR_POUR[ref.type] && ref.avoirDe && byId.has(ref.avoirDe)));
+    const src = ref || r;
     (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{
       const c = String(l.compte), vc = (+l.credit||0) - (+l.debit||0), vd = (+l.debit||0) - (+l.credit||0);
-      if (bienC.includes(c)) put(r.date, 'c', vc);
-      else if (bienD.includes(c)) put(r.date, 'd', vd);
-      else if ((svcC.includes(c) || svcD.includes(c)) && !suiviInv && !avoirLie && !extInv) put(r.date, svcC.includes(c) ? 'c' : 'd', svcC.includes(c) ? vc : vd);   // comptant, OD, avoir non rattaché
+      if (bienC.includes(c)) put(r.date, 'c', vc, '', src);
+      else if (bienD.includes(c)) put(r.date, 'd', vd, 'dBiens');
+      else if (immoD.includes(c)) put(r.date, 'd', vd, 'dImmo');
+      else if ((svcC.includes(c) || svcD.includes(c)) && !suiviInv && !avoirLie && !extInv) svcC.includes(c) ? put(r.date, 'c', vc, '', src) : put(r.date, 'd', vd, 'dServ');   // comptant, OD, avoir non rattaché
     }));
+    /* ventes exonérées ou à 0 % : base hors taxes, à la date de la facture */
+    if (T && T.sens === 'V' && !isCancelled(r) && inP(r.date) && co.assujetti){
+      const det = tvaDetailOf(r), s = T.inv ? -1 : 1, ex = det ? det.filter(x=>!(+x.taux > 0)).reduce((a,x)=>a + +x.base, 0) : (+r.tva ? 0 : +r.ht || 0);
+      if (ex) cell(r.date.slice(0,7)).exo += s * ex;
+    }
     if (!suiviInv || isCancelled(r)) return;
     const s = svcOf(r); avoirsOf(r).forEach(a=>{ const x = svcOf(a); s.c += x.c; s.d += x.d; });     // l’avoir (écriture inversée) réduit la TVA
     if (Math.abs(s.c) < .005 && Math.abs(s.d) < .005) return;
@@ -5159,16 +5172,94 @@ function tvaExigible(co, from, to){
     const debits = co.tvaDebits && TYPES[r.type].sens === 'V';
     ['c','d'].forEach(f=>{
       const tot = round2(s[f]); if (!tot) return;
-      if (f === 'c' && debits){ put(r.date, f, tot); return; }
+      if (f === 'c' && debits){ put(r.date, f, tot, '', r); return; }
       let cum = 0, avant = 0;
       regl.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).forEach(x=>{
         const part = base > 0 ? round2(Math.min(tot, tot * (cum + x.montant) / base) - Math.min(tot, tot * cum / base)) : 0; cum += x.montant;
-        put(x.date, f, part); if (!to || x.date <= to) avant += part;
+        put(x.date, f, part, 'dServ', r); if (!to || x.date <= to) avant += part;
       });
       if (!to || r.date <= to) attente[f] += round2(tot - avant);
     });
   });
   return { mois:m, attente:{ c:round2(attente.c), d:round2(attente.d) } };
+}
+/* Déclaration mensuelle de TVA (état préparatoire) : TVA collectée exigible par taux, opérations exonérées, TVA déductible
+   par nature, crédit du mois précédent (calculé depuis les écritures, à corriger avec la dernière déclaration déposée). */
+function tvaDeclaration(co, mois, creditSaisi){
+  const X = tvaExigible(co, '', lastDay(mois.slice(0,4), mois.slice(5,7)));
+  const keys = Object.keys(X.mois).sort(); let credit = 0;
+  keys.filter(k=>k < mois).forEach(k=>{ const x = X.mois[k]; credit = Math.max(0, round2(credit + x.d - x.c)); });
+  const creditCalc = credit; if (creditSaisi !== '' && creditSaisi != null && isFinite(+creditSaisi)) credit = round2(+creditSaisi);
+  const x = X.mois[mois] || { c:0, d:0, ct:{}, dImmo:0, dBiens:0, dServ:0, exo:0 };
+  const taux = Object.keys(x.ct).map(Number).sort((a,b)=>b-a).map(t=>({ taux:t, base:round2(x.ct[t].base), tva:round2(x.ct[t].tva) }));
+  const c = round2(x.c), d = round2(x.dImmo + x.dBiens + x.dServ), net = round2(c - d - credit);
+  return { mois, taux, exo:round2(x.exo), collectee:c, dImmo:round2(x.dImmo), dBiens:round2(x.dBiens), dServ:round2(x.dServ), deductible:d, credit, creditCalc,
+    aPayer: net > 0 ? net : 0, creditReporter: net < 0 ? -net : 0, attente:X.attente };
+}
+/* Rapports › Déclarations : TVA du mois, impôts et cotisations sur salaires, préparation de la DSF */
+function declMois(){ const d = UI.filters.decl || (UI.filters.decl = { mois:'', credit:'' }); if (!d.mois){ const t = today(); const x = new Date(t.slice(0,7) + '-01T12:00:00'); x.setMonth(x.getMonth() - 1); d.mois = x.toISOString().slice(0,7); } return d; }
+function paieMoisTotaux(co, mois){
+  const y = +mois.slice(0,4), mo = +mois.slice(5,7), f = { annee:y, mois:mo };
+  const its = paieEtat(co, { ...f, etat:'decl_its' }), cn = paieEtat(co, { ...f, etat:'decl_cnps' });
+  const tot = (r, i) => r.total ? +r.total[i] || 0 : 0;
+  return { n:its.rows.length, its:tot(its,5), contrib:tot(its,6), ta:tot(its,7), fpc:tot(its,8), dgi:tot(its,9), cnps:round2(tot(cn,5)+tot(cn,6)+tot(cn,8)+tot(cn,9)), cmu:tot(cn,10) };
+}
+function dsfChecks(co){
+  const out = [], add = (ok, m) => out.push({ ok, m });
+  add(!!co.ncc, 'N° de compte contribuable (NCC) renseigné'); add(!!co.rccm, 'RCCM renseigné'); add(!!co.centre, 'Centre des impôts renseigné'); add(!!co.forme, 'Forme juridique renseignée');
+  add(/^R[ée]el/.test(co.regime||''), `Régime : ${co.regime || 'non renseigné'} (la DSF du système normal concerne le réel normal et le réel simplifié)`);
+  const ex = (co.exercices||[]).slice(-1)[0]; add(!!ex, ex ? `Dernier exercice clôturé : ${frDate(ex.debut)} au ${frDate(ex.fin)}` : 'Aucun exercice clôturé dans Finarea : la DSF se prépare sur l’exercice clos');
+  const bad = runControls(co).filter(x=>x.niveau==='danger'); add(!bad.length, bad.length ? 'Anomalies à corriger : ' + bad.map(x=>x.titre).join(', ') : 'Aucune anomalie dans les contrôles comptables');
+  return out;
+}
+function declarationsHtml(co){
+  const d = declMois(), D = tvaDeclaration(co, d.mois, d.credit), P = paieMoisTotaux(co, d.mois), lib = `${MOIS[+d.mois.slice(5,7)-1]} ${d.mois.slice(0,4)}`;
+  const row = (l, v, b) => `<tr${b?' style="font-weight:700"':''}><td>${l}</td><td class="n">${fmt(v)}</td></tr>`;
+  const ex = (co.exercices||[]).slice(-1)[0], chk = dsfChecks(co);
+  return `<section class="card"><div class="row"><h2 style="margin:0">Déclarations du mois</h2><span class="spacer"></span><label class="f" style="width:auto"><span>Mois déclaré</span><input type="month" data-flt="decl.mois" value="${esc(d.mois)}"></label></div>
+    <p class="lead">États préparatoires tirés des écritures et des paies validées de ${esc(lib)}. Les déclarations se déposent sur les plateformes de la DGI (e-impôts) et de la CNPS (e-CNPS) : Finarea prépare les montants, le dépôt reste à faire par vous.</p></section>
+  <section class="card"><div class="row"><h2 style="margin:0">TVA – ${esc(lib)}</h2><span class="spacer"></span><button class="btn secondary sm" data-act="csv-decl-tva">Exporter (CSV)</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Opérations imposables</th><th class="n">Base hors taxes</th><th class="n">TVA collectée</th></tr></thead><tbody>
+      ${D.taux.map(t=>`<tr><td>Taux de ${String(t.taux).replace('.',',')} %</td><td class="n">${fmt(t.base)}</td><td class="n">${fmt(t.tva)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Aucune TVA collectée exigible ce mois.</td></tr>'}
+      ${D.exo ? `<tr><td>Ventes exonérées ou à 0 %</td><td class="n">${fmt(D.exo)}</td><td></td></tr>` : ''}
+      <tr style="font-weight:700"><td>Total TVA collectée exigible</td><td></td><td class="n">${fmt(D.collectee)}</td></tr></tbody></table></div>
+    <div class="tablewrap" style="margin-top:10px"><table><tbody>
+      ${row('TVA déductible sur immobilisations', D.dImmo)}${row('TVA déductible sur biens et marchandises', D.dBiens)}${row('TVA déductible sur services (payés ce mois)', D.dServ)}${row('Total TVA déductible', D.deductible, 1)}
+      <tr><td>Crédit de TVA du mois précédent <small class="muted">(calculé : ${fmt(D.creditCalc)} ; corrigez avec votre dernière déclaration)</small></td><td class="n"><input type="number" step="any" data-flt="decl.credit" value="${esc(d.credit === '' ? '' : d.credit)}" placeholder="${esc(String(D.creditCalc))}" style="width:130px"></td></tr>
+      ${row('TVA nette à payer', D.aPayer, 1)}${row('Crédit de TVA à reporter', D.creditReporter, 1)}</tbody></table></div>
+    ${D.attente.c || D.attente.d ? `<p class="muted">Prestations facturées et non encore réglées : TVA collectée en attente ${fmt(D.attente.c)}, TVA déductible en attente ${fmt(D.attente.d)} (déclarées au mois de leur règlement${co.tvaDebits ? ', sauf vos ventes, à la facture (option pour les débits)' : ''}).</p>` : ''}
+    ${fneOn(co) ? `<p class="muted">La TVA d’un achat sans facture normalisée (FNE) n’est pas déductible : voyez Factures normalisées (FNE) avant de déposer.</p>` : ''}</section>
+  <section class="card"><h2>Salaires – ${esc(lib)}</h2>
+    ${P.n ? `<div class="tablewrap"><table><tbody>${row('ITS retenu sur les salaires', P.its)}${row('Contribution employeur', P.contrib)}${row('Taxe d’apprentissage', P.ta)}${row('Formation professionnelle continue', P.fpc)}${row('Total impôts sur salaires (DGI et FDFP)', P.dgi, 1)}${row('Cotisations CNPS (retraite, prestations familiales, accidents du travail)', P.cnps, 1)}${row('CMU', P.cmu)}</tbody></table></div>` : `<p class="muted">Aucune paie validée pour ${esc(lib)}.</p>`}
+    <div class="row" style="margin-top:10px"><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_its" data-mois="${esc(d.mois)}">Détail ITS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_cnps" data-mois="${esc(d.mois)}">Détail CNPS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="disa" data-mois="${esc(d.mois.slice(0,4))}">DISA ${esc(d.mois.slice(0,4))}</button></div></section>
+  <section class="card"><h2>DSF – déclaration statistique et fiscale</h2>
+    <p class="lead">La DSF reprend les états financiers de l’exercice clos (bilan, compte de résultat, tableau des flux, notes) dans le modèle de la DGI. Exportez-les depuis Finarea, puis reportez-les dans le fichier DSF de la plateforme e-impôts${ex ? ` (exercice ${frDate(ex.debut)} – ${frDate(ex.fin)})` : ''}. Dépôt dans les 4 mois qui suivent la clôture.</p>
+    <ul>${chk.map(c=>`<li>${c.ok ? '✓' : '⚠'} ${esc(c.m)}</li>`).join('')}</ul>
+    <div class="row"><button class="btn secondary sm" data-act="csv-dsf">Exporter les états de l’exercice clos (CSV)</button><button class="btn secondary sm" data-act="csv-balance">Exporter la balance (CSV)</button></div></section>`;
+}
+function exportDeclTva(){
+  const co = company(), d = declMois(), D = tvaDeclaration(co, d.mois, d.credit), rows = [];
+  D.taux.forEach(t=>rows.push([csvQ(`Opérations imposables à ${t.taux} %`), csvN(t.base), csvN(t.tva)]));
+  if (D.exo) rows.push([csvQ('Ventes exonérées ou à 0 %'), csvN(D.exo), '']);
+  [['Total TVA collectée exigible', D.collectee], ['TVA déductible sur immobilisations', D.dImmo], ['TVA déductible sur biens et marchandises', D.dBiens], ['TVA déductible sur services', D.dServ],
+   ['Total TVA déductible', D.deductible], ['Crédit de TVA du mois précédent', D.credit], ['TVA nette à payer', D.aPayer], ['Crédit de TVA à reporter', D.creditReporter]].forEach(([l, v])=>rows.push([csvQ(l), '', csvN(v) || '0']));
+  csv(`declaration_tva_${d.mois}_${slug(co.nom)}.csv`, ['Rubrique','Base HT','Montant'], rows);
+}
+function exportDsf(){
+  const co = company(), ex = (co.exercices||[]).slice(-1)[0], from = ex ? ex.debut : co.exDebut, to = ex ? ex.fin : co.exFin, E = efAll(co, from, to), rows = [];
+  rows.push([csvQ(`${co.nom} – NCC ${co.ncc||''} – exercice du ${frDate(from)} au ${frDate(to)}`),'','','','']);
+  rows.push([csvQ('BILAN – ACTIF'),'','','','']); E.b.actif.forEach(r=>rows.push([r.ref, csvQ(r.lib), csvN(r.brut), csvN(r.amort), csvN(r.net)]));
+  rows.push([csvQ('BILAN – PASSIF'),'','','','']); E.b.passif.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  rows.push([csvQ('COMPTE DE RÉSULTAT'),'','','','']); E.r.rows.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  rows.push([csvQ('TABLEAU DES FLUX DE TRÉSORERIE'),'','','','']); E.f.rows.forEach(r=>rows.push([r.ref, csvQ(r.lib), '', '', csvN(r.net)]));
+  csv(`dsf_etats_${to.slice(0,4)}_${slug(co.nom)}.csv`, ['Réf.','Libellé','Brut','Amort./Dépréc.','Net'], rows);
+}
+function exportBalance(){
+  const co = company(), ex = (co.exercices||[]).slice(-1)[0], f = UI.filters.rap || {}, from = f.from || (ex ? ex.debut : co.exDebut), to = f.to || (ex ? ex.fin : co.exFin);
+  const base = efBase(co, to), acc = {};
+  allLines(co).forEach(({r, l})=>{ if (r.date > to || (base && r.date < base)) return; const a = acc[l.compte] || (acc[l.compte] = { o:0, d:0, c:0, lib:accountName(l, co) }); if (r.date < from && !(base && r.date === base && isAN(r))) a.o += (+l.debit||0) - (+l.credit||0); else { a.d += +l.debit||0; a.c += +l.credit||0; } });
+  const rows = Object.keys(acc).sort().map(k=>{ const a = acc[k], s = round2(a.o + a.d - a.c); return [csvQ(k), csvQ(a.lib), csvN(a.o > 0 ? a.o : 0), csvN(a.o < 0 ? -a.o : 0), csvN(a.d), csvN(a.c), csvN(s > 0 ? s : 0), csvN(s < 0 ? -s : 0)]; });
+  csv(`balance_${from}_${to}_${slug(co.nom)}.csv`, ['Compte','Intitulé','Ouverture débit','Ouverture crédit','Mouvements débit','Mouvements crédit','Solde débiteur','Solde créditeur'], rows);
 }
 function tvaParTaux(co, from, to){
   const g = { V:{}, A:{} };
@@ -5185,7 +5276,7 @@ function tvaParTaux(co, from, to){
 }
 function pgRapports(){
   const co = company(), sub = UI.sub.rapports || 'etats';
-  const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="seg" style="margin-bottom:var(--gap)">${[['etats','États financiers'],['balance','Balance'],['grandlivre','Grand livre'],['agee','Balance âgée'],['tva','TVA'],['declarations','Déclarations'],['exports','Exports']].map(([v,l])=>`<button data-act="sub" data-k="rapports" data-v="${v}" class="${sub===v?'on':''}">${l}</button>`).join('')}</div>`;
   const f = UI.filters.rap || (UI.filters.rap = {from:co.exDebut, to:co.exFin, compte:''});
   const period = `<section class="card"><div class="row"><label class="f" style="width:auto"><span>Du</span><input type="date" data-flt="rap.from" value="${esc(f.from)}"></label><label class="f" style="width:auto"><span>Au</span><input type="date" data-flt="rap.to" value="${esc(f.to)}"></label></div></section>`;
   /* période des mouvements : jamais avant les derniers à-nouveaux (ils résument les exercices clos) ; ce qui précède dans l’exercice devient le solde d’ouverture */
@@ -5217,6 +5308,8 @@ function pgRapports(){
       ${s0 ? `<tr class="muted"><td>${frDate(pFrom)}</td><td></td><td>Solde reporté</td>${tiersCpt?'<td></td>':''}<td class="n">${s0>0?fmt(s0):''}</td><td class="n">${s0<0?fmt(-s0):''}</td><td class="n">${fmt(Math.abs(s0))} ${s0>=0?'D':'C'}</td></tr>` : ''}
       ${rows.map(({r,g,l})=>{ s = round2(s + l.debit - l.credit); return `<tr><td>${frDate(r.date)}</td><td>${esc(g.piece)}</td><td>${esc(l.libelle)}</td>${tiersCpt?`<td>${esc(LT[r.id]||'')}</td>`:''}<td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(Math.abs(s))} ${s>=0?'D':'C'}</td></tr>`; }).join('') || (s0 ? '' : `<tr><td colspan="${tiersCpt?7:6}" class="muted">Aucune écriture.</td></tr>`)}
       </tbody></table></div></section>`;
+  } else if (sub === 'declarations'){
+    body = declarationsHtml(co);
   } else if (sub === 'agee'){
     const block = sens => {
       const tr = [['Non échu',-1e9,0],['1–30 j',1,30],['31–60 j',31,60],['61–90 j',61,90],['+ de 90 j',91,1e9]];
@@ -7690,10 +7783,11 @@ function salarieModal(existing){
 
 /* --- États de paie --- */
 const PETATS = [['livre','Livre de paie'],['recap','État récapitulatif des salaires'],['cotisations','État des cotisations'],['retenues','État des retenues'],['charges','État des charges patronales'],
-  ['nets','État des nets à payer'],['virements','État des virements'],['avances','État des avances'],['prets','État des prêts'],['hist_sal','Historique par salarié'],['hist_mois','Historique mensuel'],['annuel','Récapitulatif annuel']];
+  ['nets','État des nets à payer'],['virements','État des virements'],['avances','État des avances'],['prets','État des prêts'],['hist_sal','Historique par salarié'],['hist_mois','Historique mensuel'],['annuel','Récapitulatif annuel'],
+  ['decl_its','Déclaration des impôts sur salaires (ITS et taxes employeur)'],['decl_cnps','Déclaration CNPS et CMU (cotisations sociales)'],['disa','DISA – déclaration individuelle des salaires annuels']];
 function paieEtat(co, f){
   const P = co.paie, per = x => `${MOIS[x.mois-1].slice(0,4)}. ${x.annee}`;
-  const runs = paiesOf(co).filter(x=>paieValidated(x) && (!f.annee || String(x.annee)===String(f.annee)) && (!f.mois || String(x.mois)===String(f.mois))).sort((a,b)=>(a.annee*100+ +a.mois)-(b.annee*100+ +b.mois));
+  const runs = paiesOf(co).filter(x=>paieValidated(x) && (!f.annee || String(x.annee)===String(f.annee)) && (!f.mois || String(x.mois)===String(f.mois)) && (!f.trim || Math.ceil(+x.mois/3)===+f.trim)).sort((a,b)=>(a.annee*100+ +a.mois)-(b.annee*100+ +b.mois));
   const okB = b => (!f.emp || b.empId===f.emp) && (!f.service || b.service===f.service) && (!f.dept || b.departement===f.dept) && (!f.cat || b.categorie===f.cat);
   const items = runs.flatMap(x=>x.bulletins.filter(okB).map(b=>({x,b})));
   const sumCols = (rows, from) => rows.length ? rows[0].map((_,i)=>i>=from && rows.every(r=>typeof r[i]==='number') ? round2(rows.reduce((a,r)=>a+r[i],0)) : (i===0?'Total':'')) : null;
@@ -7728,6 +7822,25 @@ function paieEtat(co, f){
     case 'hist_mois': head = ['Période','Salariés','Brut','Cot. sal.','Impôts','Net','Charges patronales','Coût employeur'];
       { const m = new Map(); items.forEach(({x,b})=>{ const k = x.annee*100+ +x.mois; const o = m.get(k) || [per(x), 0, 0, 0, 0, 0, 0, 0]; o[1]++; o[2]+=b.brut; o[3]+=b.cotSal; o[4]+=b.impSal; o[5]+=b.net; o[6]+=b.cotPat+b.impPat; o[7]+=b.cout; m.set(k, o); }); rows = [...m.entries()].sort((a,b)=>a[0]-b[0]).map(([,o])=>o.map((v,i)=>i>1?round2(v):v)); }
       from = 1; break;
+    /* états déclaratifs : montants repris des bulletins validés (codes des paramètres de paie par défaut, ou organismes) */
+    case 'decl_its': { const m = new Map(), isIts = t => t.id==='i_its' || t.code==='ITS', isTa = t => t.id==='i_ta' || t.code==='TA', isFpc = t => t.id==='i_fpc' || /FPC/.test(t.code);
+      items.forEach(({b})=>{ const e = salariesOf(co).find(z=>z.id===b.empId) || {}; const o = m.get(b.empId) || [b.matricule, e.fiscal||'', b.nom, b.nationalite==='expatrie'?'Expatrié':'National', 0, 0, 0, 0, 0, 0];
+        o[4] += b.imposable; b.imps.forEach(t=>{ const v = (+t.sal||0) + (+t.pat||0); if (isIts(t)) o[5] += v; else if (isTa(t)) o[7] += v; else if (isFpc(t)) o[8] += v; else if (t.org==='DGI' || t.org==='FDFP') o[6] += v; }); o[9] = o[5] + o[6] + o[7] + o[8]; m.set(b.empId, o); });
+      head = ['Matricule','Identifiant fiscal','Salarié','Régime','Salaire brut imposable','ITS retenu','Contribution employeur','Taxe d’apprentissage','Formation continue (FPC)','Total à reverser'];
+      rows = [...m.values()].map(o=>o.map((v,i)=>i>3?round2(v):v)); from = 4; break; }
+    case 'decl_cnps': { const m = new Map(), is = (c, id, code) => c.id===id || c.code===code;
+      items.forEach(({b})=>{ const o = m.get(b.empId) || [b.matricule, b.cnps||'', b.nom, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        o[3] += b.brut; b.cots.forEach(c=>{ if (is(c,'c_ret','CNPS-RET')){ o[4] += c.base; o[5] += c.sal; o[6] += c.pat; } else if (is(c,'c_pf','CNPS-PF')){ o[7] += c.base; o[8] += c.sal + c.pat; } else if (is(c,'c_at','CNPS-AT')){ if (!o[7]) o[7] += c.base; o[9] += c.sal + c.pat; } else if (is(c,'c_cmu','CMU')) o[10] += c.sal + c.pat; else if (c.org==='CNPS') o[9] += c.sal + c.pat; });
+        o[11] = o[5] + o[6] + o[8] + o[9] + o[10]; m.set(b.empId, o); });
+      head = ['Matricule','N° CNPS','Salarié','Salaire brut','Base retraite','Retraite salarié','Retraite employeur','Base PF et AT','Prestations familiales','Accidents du travail','CMU (salarié + employeur)','Total à verser'];
+      rows = [...m.values()].map(o=>o.map((v,i)=>i>2?round2(v):v)); from = 3; break; }
+    case 'disa': { const m = new Map(), mois = new Map(), is = (c, id, code) => c.id===id || c.code===code;
+      items.forEach(({x,b})=>{ const e = salariesOf(co).find(z=>z.id===b.empId) || {}; const o = m.get(b.empId) || [b.cnps||'', b.matricule, b.nom, e.embauche||b.embauche||'', e.sortie||'', 0, 0, 0, 0, 0, 0, 0];
+        const ms = mois.get(b.empId) || new Set(); ms.add(x.annee*100 + +x.mois); mois.set(b.empId, ms); o[5] = ms.size;
+        o[6] += b.brut; b.cots.forEach(c=>{ if (is(c,'c_ret','CNPS-RET')){ o[7] += c.base; o[8] += c.sal + c.pat; } else if (is(c,'c_pf','CNPS-PF') || is(c,'c_at','CNPS-AT')) o[9] += c.sal + c.pat; });
+        o[10] += b.imposable; b.imps.filter(t=>t.id==='i_its' || t.code==='ITS').forEach(t=>{ o[11] += +t.sal||0; }); m.set(b.empId, o); });
+      head = ['N° CNPS','Matricule','Salarié','Date d’embauche','Date de sortie','Mois payés','Salaire brut annuel','Base retraite annuelle','Cotisations retraite','Prestations familiales et AT','Brut imposable annuel','ITS annuel'];
+      rows = [...m.values()].map(o=>o.map((v,i)=>i>5?round2(v):v)); from = 6; break; }
     case 'annuel': default: head = ['Matricule','Salarié','Mois','Brut','Imposable','Cot. sal.','Impôts','Net','Cot. et taxes pat.','Coût employeur'];
       { const m = new Map(); items.forEach(({b})=>{ const o = m.get(b.empId) || [b.matricule, b.nom, 0, 0, 0, 0, 0, 0, 0, 0]; o[2]++; o[3]+=b.brut; o[4]+=b.imposable; o[5]+=b.cotSal; o[6]+=b.impSal; o[7]+=b.net; o[8]+=b.cotPat+b.impPat; o[9]+=b.cout; m.set(b.empId, o); }); rows = [...m.values()].map(o=>o.map((v,i)=>i>2?round2(v):v)); }
       from = 2;
@@ -7745,16 +7858,17 @@ function pgPaieEtats(){
     <label class="f"><span>État</span><select data-flt="petat.etat">${PETATS.map(([v,l])=>`<option value="${v}" ${f.etat===v?'selected':''}>${l}</option>`).join('')}</select></label>
     <label class="f"><span>Année</span><input data-flt="petat.annee" type="number" value="${esc(f.annee)}"></label>
     <label class="f"><span>Mois</span><select data-flt="petat.mois"><option value="">Tous</option>${MOIS.map((m,i)=>`<option value="${i+1}" ${String(f.mois)===String(i+1)?'selected':''}>${m}</option>`).join('')}</select></label>
+    <label class="f"><span>Trimestre</span><select data-flt="petat.trim"><option value="">—</option>${[1,2,3,4].map(t=>`<option value="${t}" ${String(f.trim||'')===String(t)?'selected':''}>${t}${t===1?'er':'e'} trimestre</option>`).join('')}</select></label>
     <label class="f"><span>Salarié</span><select data-flt="petat.emp"><option value="">Tous</option>${all.sort((a,b)=>a.matricule.localeCompare(b.matricule)).map(e=>`<option value="${e.id}" ${f.emp===e.id?'selected':''}>${esc(e.matricule)} ${esc(empName(e))}</option>`).join('')}</select></label>
     <label class="f"><span>Service</span><select data-flt="petat.service"><option value="">Tous</option>${uniq('service').map(s=>`<option ${f.service===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
     <label class="f"><span>Département</span><select data-flt="petat.dept"><option value="">Tous</option>${uniq('departement').map(s=>`<option ${f.dept===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
     <label class="f"><span>Catégorie</span><select data-flt="petat.cat"><option value="">Toutes</option>${uniq('categorie').map(s=>`<option ${f.cat===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
   </div></section>
-  <section class="card"><h2>${esc(r.title)}</h2><div class="tablewrap"><table><thead><tr>${r.head.map((h,i)=>`<th class="${r.rows[0] && typeof r.rows[0][i]==='number'?'n':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
+  <section class="card"><h2>${esc(r.title)}</h2>${/^(decl_|disa)/.test(f.etat) ? `<p class="lead">${f.etat==='disa' ? 'Choisissez l’année et laissez le mois vide. ' : 'Choisissez le mois ou le trimestre déclaré. '}Montants repris des paies validées, à reporter sur ${f.etat==='decl_its' ? 'la déclaration des impôts sur salaires (e-impôts)' : 'la déclaration de la CNPS (e-CNPS)'}. Vérifiez le n° CNPS et l’identifiant fiscal de chaque salarié dans sa fiche.</p>` : ''}<div class="tablewrap"><table><thead><tr>${r.head.map((h,i)=>`<th class="${r.rows[0] && typeof r.rows[0][i]==='number'?'n':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
   ${r.rows.length ? r.rows.map(row=>`<tr>${row.map(cell).join('')}</tr>`).join('') : `<tr><td colspan="${r.head.length}" class="muted">Aucune donnée pour ces critères.</td></tr>`}
   </tbody>${r.total?`<tfoot><tr>${r.total.map(cell).join('')}</tr></tfoot>`:''}</table></div></section>`;
 }
-function exportPaieEtat(){ const co = company(), f = UI.filters.petat, r = paieEtat(co, f); csv(`${f.etat}_${f.annee||'tout'}${f.mois?'_'+f.mois:''}_${slug(co.nom)}.csv`, r.head.map(csvQ), r.rows.concat(r.total?[r.total]:[]).map(row=>row.map(v=>typeof v==='number'?csvN(v)||'0':csvQ(v)))); }
+function exportPaieEtat(){ const co = company(), f = UI.filters.petat, r = paieEtat(co, f); csv(`${f.etat}_${f.annee||'tout'}${f.mois?'_'+f.mois:''}${f.trim?'_T'+f.trim:''}_${slug(co.nom)}.csv`, r.head.map(csvQ), r.rows.concat(r.total?[r.total]:[]).map(row=>row.map(v=>typeof v==='number'?csvN(v)||'0':csvQ(v)))); }
 
 /* --- Paramètres de paie --- */
 const ppIn = (path, v, attrs='') => `<input data-pp="${path}" value="${esc(v ?? '')}" ${attrs}>`;
@@ -11180,6 +11294,10 @@ document.addEventListener('click', async e=>{
   /* exports */
   case 'csv-journal': exportJournal(); break;
   case 'csv-etats': exportEtats(); break;
+  case 'csv-decl-tva': exportDeclTva(); break;
+  case 'csv-dsf': exportDsf(); break;
+  case 'csv-balance': exportBalance(); break;
+  case 'decl-petat': { const v = b.dataset.mois || ''; UI.filters.petat = { etat:b.dataset.etat, annee:v.slice(0,4), mois:v.length > 4 ? String(+v.slice(5,7)) : '', trim:'', emp:'', service:'', dept:'', cat:'' }; UI.route = 'paie_etats'; render(); break; }
   case 'lock-period': lockModal(); break;
   case 'immo-add': immoAddModal(); break;
   case 'stk-post': { const co = company(), date = UI.filters.stkInv?.date || (today() < co.exFin ? today() : co.exFin), rows = stockProposal(co, date, UI.filters.stkInv?.v || {}).filter(x=>Math.abs(x.variation) >= 1);
