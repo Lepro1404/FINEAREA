@@ -9251,15 +9251,18 @@ function etat301Xml(co, o){
   const lines = rows.map(r=>`<ligne>${r.champs.map(([c, v])=>`<champ><code>${c}</code><valeur>${ediEsc(v)}</valeur></champ>`).join('')}</ligne>`).join('');
   return { xml:head + lines + '</donnees></tableau></tableaux></EDI>', rows };
 }
+const etat301Depot = (annee, mois) => +mois === 12 ? { mois:1, annee:+annee + 1 } : { mois:+mois + 1, annee:+annee };
 function etat301Modal(mois){
   const co = company(), y = +mois.slice(0,4), mo = +mois.slice(5,7), rows = etat301Rows(co, y, mo), cfg = co.paie.edi301 || {};
   if (!rows.length) return toast(`Aucune paie validée pour ${MOIS[mo-1]} ${y}.`);
   const manque = rows.filter(r=>r.manque.length), ecarts = rows.filter(r=>Math.abs(r.ajust) > 1);
+  const dep = etat301Depot(y, mo);   // mois du dépôt : celui qui suit le mois des salaires (septembre → 10)
   const html = `<p>Annexe détaillée de l’ITS de ${esc(MOIS[mo-1])} ${y} : ${rows.length} salarié(s), ITS retenu ${fmt(rows.reduce((a,r)=>a+r.retenu,0))}. Le fichier XML s’importe sur e-impôts, à l’étape 3 de la déclaration (« Transmission des annexes détaillées par EDI »).</p>
     <div class="grid"><label class="f"><span>NCC de l’entreprise</span><input id="e3ncc" value="${esc(co.ncc||'')}" placeholder="1234567A"></label>
     <label class="f"><span>Code impôt (le même que sur e-impôts)</span><select id="e3tax">${EDI_TAXES.map(([k,l])=>`<option value="${k}" ${(cfg.codeTaxe||'ITS')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></label>
-    <label class="f"><span>Mois d’imposition</span><select id="e3mois">${MOIS.map((l,i)=>`<option value="${i+1}" ${i+1===mo?'selected':''}>${l}</option>`).join('')}</select></label>
-    <label class="f"><span>Exercice</span><input id="e3ex" type="number" value="${y}"></label></div>
+    <label class="f"><span>Mois d’imposition (mois du dépôt)</span><select id="e3mois">${MOIS.map((l,i)=>`<option value="${i+1}" ${i+1===dep.mois?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Exercice</span><input id="e3ex" type="number" value="${dep.annee}"></label></div>
+    <p class="muted">Salaires de ${esc(MOIS[mo-1].toLowerCase())} ${y} déclarés au titre de ${esc(MOIS[dep.mois-1].toLowerCase())} ${dep.annee}, le mois du dépôt sur e-impôts. Vous pouvez le changer avant de générer le fichier.</p>
     ${manque.length ? `<div class="alert warn">Fiches salarié incomplètes (complétez-les dans Paie › Salariés, onglet Informations professionnelles) : ${manque.map(r=>`${esc(r.nom)} (${esc(r.manque.join(', '))})`).join(' ; ')}. En attendant, le code emploi est mis à « A – Autre » et la nationalité à « A – Autre ».</div>` : ''}
     ${ecarts.length ? `<div class="alert info">ITS retenu différent du barème pour ${ecarts.map(r=>esc(r.nom)).join(', ')} : l’écart figure dans la colonne Ajustement.</div>` : ''}
     <p class="muted">Les caractères spéciaux (/, *, parenthèses, &, apostrophes) sont retirés des noms, comme le demande la DGI.</p>`;
