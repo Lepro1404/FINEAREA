@@ -12,7 +12,22 @@
 <link rel="manifest" href="/manifest.webmanifest?v=20261229">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+<style id="boot-css">
+/* écran d’ouverture : affiché dès les premiers octets de la page, retiré au premier affichage de l’outil */
+#boot{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;
+  background:linear-gradient(150deg,#0b2a5b 0%,#12408a 100%);color:#fff;font-family:"Instrument Sans",-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;transition:opacity .25s ease}
+#boot.out{opacity:0;pointer-events:none}
+#boot .bt-ico{width:88px;height:88px;border-radius:22px;background:#fff url(data:image/png;base64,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) center/84px no-repeat;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#boot .bt-nom{font-weight:700;font-size:22px;letter-spacing:3px}
+#boot .bt-bar{width:140px;height:3px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+#boot .bt-bar i{display:block;width:40%;height:100%;border-radius:3px;background:#f28c28;animation:btb 1.1s ease-in-out infinite}
+@keyframes btb{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+#boot .bt-msg{min-height:1.4em;font-size:14px;color:#d6e1f5;max-width:320px;line-height:1.45}
+#boot .bt-msg button{margin-top:12px;font:600 14px inherit;font-family:inherit;color:#fff;background:#f28c28;border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){#boot .bt-bar i{animation:none;width:100%}#boot{transition:none}}
+</style>
 <style>
 :root{
   --bg:#f2f3f1; --card:#ffffff; --card2:#f7f8f6; --text:#1b1f1d; --muted:#626c67; --border:#dce1dd;
@@ -642,6 +657,15 @@ label.busy{ opacity:.6; pointer-events:none; }
 </style>
 </head>
 <body>
+<div id="boot" role="status" aria-live="polite"><div class="bt-ico" aria-hidden="true"></div><div class="bt-nom">FINAREA</div><div class="bt-bar" aria-hidden="true"><i></i></div><div class="bt-msg" id="bootMsg">Ouverture…</div></div>
+<script>
+/* connexion lente : l’écran d’ouverture le dit, puis propose de recharger */
+(function(){
+  var m = function(h){ var b = document.getElementById('boot'), e = document.getElementById('bootMsg'); if (b && !b.classList.contains('out') && e) e.innerHTML = h; };
+  window.FN_BOOT_T = [setTimeout(function(){ m('Connexion lente : FINAREA continue de charger vos données…'); }, 8000),
+    setTimeout(function(){ m('La connexion au serveur prend plus de temps que prévu.<br><button type="button" onclick="location.reload()">Réessayer</button>'); }, 30000)];
+})();
+</script>
 <div class="app" id="app">
   <aside id="side" aria-label="Menu principal">
     <div class="side-co" id="sideCo"></div>
@@ -651,7 +675,7 @@ label.busy{ opacity:.6; pointer-events:none; }
   <div class="navback" data-act="nav-close"></div>
   <div class="content">
     <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell tb-msg" id="msgBtn" type="button" data-act="go" data-r="messagerie" aria-label="Messagerie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="tb-badge" id="msgBadge" hidden></span></button><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><button class="tb-user" id="topUser" type="button" data-act="user-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Mon compte et déconnexion" hidden></button></div>
-    <main id="main"><div class="empty">Chargement de vos données…</div></main>
+    <main id="main"></main>
     <footer>Écritures établies selon le SYSCOHADA révisé. Toute écriture validée est scellée : elle ne se corrige que par une écriture d’annulation (extourne).</footer>
   </div>
 </div>
@@ -681,7 +705,7 @@ label.busy{ opacity:.6; pointer-events:none; }
   const S = { seq:0, base:null, listeners:new Set(), timer:null, polling:false };
   const enc = encodeURIComponent;
   const encSeg = id => String(id).replace(/%/g, '%25').replace(/\//g, '%2F');
-  async function api(method, url, body, raw){
+  async function api(method, url, body, raw, quiet){
     let r;
     try{
       r = await fetch(url, { method, cache:'no-store', credentials:'same-origin',
@@ -689,7 +713,7 @@ label.busy{ opacity:.6; pointer-events:none; }
         body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
     }catch(e){ throw ERR('unavailable', 'Serveur FINAREA injoignable : vérifiez la connexion.'); }
     let j = null; try{ j = await r.json(); }catch(e){}
-    if (r.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new CustomEvent('fn-auth-lost'));
+    if (r.status === 401 && !url.startsWith('/api/auth/')){ remFlag(false); if (!quiet) window.dispatchEvent(new CustomEvent('fn-auth-lost')); }
     if (!r.ok){ const c = j && j.error && j.error.code; const er = ERR(r.status === 413 ? 'quota_exceeded' : (c || (r.status >= 500 || r.status === 429 ? 'unavailable' : 'invalid_argument')), (j && j.error && j.error.message) || ('Erreur serveur ' + r.status)); er.field = j && j.error && j.error.field; throw er; }
     if (j && typeof j.seq === 'number'){ if (S.base === null) S.base = j.seq; S.seq = Math.max(S.seq, j.seq); }
     return j;
@@ -721,12 +745,14 @@ label.busy{ opacity:.6; pointer-events:none; }
       orderBy: (f, dir) => query(collPath, { ...opts, orderBy:f, dir:dir || 'asc' }),
       doc: id => docRef(collPath + '/' + encSeg(id)),
       get: async () => {
-        const base = `/api/coll?path=${enc(collPath)}`;
-        if (opts.orderBy) return snapColl(await api('GET', `${base}${opts.limit ? '&limit=' + opts.limit : ''}&orderBy=${enc(opts.orderBy)}&dir=${opts.dir}`));
+        const pre = !opts.quiet && preTake(`coll:${collPath}|${opts.limit || ''}|${opts.orderBy || ''}|${opts.dir || ''}`);
+        if (pre){ try{ return await pre; }catch(e){} }
+        const base = `/api/coll?path=${enc(collPath)}`, q = !!opts.quiet;
+        if (opts.orderBy) return snapColl(await api('GET', `${base}${opts.limit ? '&limit=' + opts.limit : ''}&orderBy=${enc(opts.orderBy)}&dir=${opts.dir}`, undefined, false, q));
         /* sans tri : toute la collection est chargée, page par page (la limite demandée ne sert que de taille de page) */
         const size = Math.min(Math.max(+opts.limit || 1000, 1), 1000); let docs = [], after = '';
         for (let i = 0; i < 1000; i++){
-          const j = await api('GET', `${base}&limit=${size}${after ? '&after=' + enc(after) : ''}`);
+          const j = await api('GET', `${base}&limit=${size}${after ? '&after=' + enc(after) : ''}`, undefined, false, q);
           docs = docs.concat(j.docs || []);
           if (!j.next || j.next === after) break;
           after = j.next;
@@ -741,13 +767,32 @@ label.busy{ opacity:.6; pointer-events:none; }
     return {
       id, path:p,
       collection: name => query(p + '/' + name, {}),
-      get: async () => snapDoc(id, await api('GET', `/api/doc?path=${enc(p)}`)),
+      get: async () => { const pre = preTake('doc:' + p); if (pre){ try{ return await pre; }catch(e){} } return snapDoc(id, await api('GET', `/api/doc?path=${enc(p)}`)); },
       set: async data => { await api('PUT', `/api/doc?path=${enc(p)}`, { data }); },
       update: async data => { await api('PATCH', `/api/doc?path=${enc(p)}`, { data }); },
       delete: async () => { await api('DELETE', `/api/doc?path=${enc(p)}`); },
       acquire: async o => api('POST', '/api/lock', { path:p, holder:o && o.holder, ttlMs:o && o.ttlMs }),
       onSnapshot(cb, onErr){ return listen({ kind:'doc', path:p, run: async () => cb(await this.get()), onErr }); }
     };
+  }
+  /* ouverture rapide : l’état de connexion part en même temps que la détection du serveur ; sur un appareil
+     resté connecté, le document des comptes et les collections aussi, au lieu d’attendre chaque réponse l’une après l’autre.
+     Même liste que COLLS et BUCKETS du logiciel : une collection absente d’ici est simplement lue ensuite, comme avant.
+     Chaque réponse ne sert qu’une fois, dans les 20 s ; le serveur contrôle la session comme pour toute lecture. */
+  const PRE = new Map();
+  function preStart(key, run){ const pr = run(); pr.catch(()=>{}); PRE.set(key, { pr, at:Date.now() }); }
+  function preTake(key){ const e = PRE.get(key); if (!e) return null; PRE.delete(key); return Date.now() - e.at < 20000 ? e.pr : null; }
+  function remFlag(on){ try{ if (on) localStorage.setItem('fn_rem', '1'); else localStorage.removeItem('fn_rem'); }catch(e){} }
+  if (/^https?:$/.test(location.protocol)){
+    preStart('state', () => api('GET', '/api/auth/state', undefined, false, true));
+    let rem = false; try{ rem = localStorage.getItem('fn_rem') === '1'; }catch(e){}
+    if (rem){
+      const ROOT = 'compta/principal';
+      preStart('doc:' + ROOT, async () => snapDoc('principal', await api('GET', `/api/doc?path=${enc(ROOT)}`, undefined, false, true)));
+      ['entreprises','compteurs','logos','tiers','drafts','salaries','paies','articles','inventaires','vehicules','conducteurs','releves','interventions','equipements','contrats','commandes','livraisons','pieces','stockmv','flotteops']
+        .forEach(c => preStart(`coll:${ROOT}/${c}|1000||`, () => query(`${ROOT}/${c}`, { limit:1000, quiet:true }).get()));
+      preStart(`coll:${ROOT}/audit|60|day|desc`, () => query(`${ROOT}/audit`, { orderBy:'day', dir:'desc', limit:60, quiet:true }).get());
+    }
   }
   /* synchronisation entre appareils : « quoi de neuf depuis N » toutes les 3 s (15 s onglet masqué) */
   function listen(l){ S.listeners.add(l); schedule(400); return () => S.listeners.delete(l); }
@@ -772,8 +817,13 @@ label.busy{ opacity:.6; pointer-events:none; }
   }
   document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && S.listeners.size) schedule(100); });
   const post = (route, body) => api('POST', '/api/auth/' + route, body || {});
-  window.FNAUTH = { state: () => api('GET', '/api/auth/state'), login: (login, password, remember) => post('login', { login, password, remember:!!remember }),
-    logout: () => post('logout'), check: b => post('check', b), signup: b => post('signup', b), forgot: email => post('forgot', { email }),
+  window.FNAUTH = { state: async () => {
+      const pre = preTake('state'); let j = null;
+      if (pre){ try{ j = await pre; }catch(e){} }
+      if (!j) j = await api('GET', '/api/auth/state');
+      remFlag(!!(j && j.authenticated)); return j;
+    }, login: async (login, password, remember) => { const r = await post('login', { login, password, remember:!!remember }); remFlag(true); return r; },
+    logout: () => { remFlag(false); return post('logout'); }, check: b => post('check', b), signup: b => post('signup', b), forgot: email => post('forgot', { email }),
     resetStart: token => post('reset-start', { token }), resetComplete: b => post('reset-complete', b) };
   const DB = { __finarea:true, doc: p => docRef(p), collection: p => query(p, {}),
     batchImport: async (writes, onlyIfEmpty) => { for (let i = 0; i < writes.length; i += 400) await api('POST', '/api/batch', { writes:writes.slice(i, i + 400), onlyIfEmpty: onlyIfEmpty && i === 0 }); } };
@@ -1993,10 +2043,13 @@ async function loadRaw(){
             if (await srvSeedFromDevice(db)){ UI.srvState = await FNAUTH.state(); return 'preauth'; }   // premier transfert des comptes de cet appareil
           }
         }
+        /* document des comptes et collections demandés ensemble : une seule attente au lieu de deux */
+        const allP = Promise.all(COLLS.concat(BUCKETS.filter(b=>b!=='audit')).map(c=>Store.root.collection(c).limit(1000).get()).concat([Store.root.collection('audit').orderBy('day','desc').limit(60).get()]));
+        allP.catch(()=>{});
         let snap = await Store.root.get();
         if (!snap.exists) return 'db-new';
         RAW.meta = clone(snap.data());
-        const all = await Promise.all(COLLS.concat(BUCKETS.filter(b=>b!=='audit')).map(c=>Store.root.collection(c).limit(1000).get()).concat([Store.root.collection('audit').orderBy('day','desc').limit(60).get()]));
+        const all = await allP;
         COLLS.concat(BUCKETS.filter(b=>b!=='audit'), ['audit']).forEach((c, i)=>{ RAW.docs[c] = Object.fromEntries(all[i].docs.map(d=>[d.id, clone(d.data())])); });
         syncAdopt(); syncOverlay();
         return 'db';
@@ -15065,11 +15118,16 @@ document.addEventListener('click', e=>{
 /* =====================================================================
    31. DÉMARRAGE
    ===================================================================== */
+/* fin de l’écran d’ouverture : l’outil (ou la page d’accueil) est affiché dessous, l’écran s’efface */
+function bootDone(){
+  (window.FN_BOOT_T || []).forEach(clearTimeout);
+  const b = document.getElementById('boot'); if (!b || b.classList.contains('out')) return;
+  requestAnimationFrame(()=>{ b.classList.add('out'); setTimeout(()=>b.remove(), 320); });
+}
 (async function start(){
   loadSession(); applyTheme();
-  $('#main').innerHTML = '<div class="card empty"><span class="spin" aria-hidden="true"></span> Chargement des données…</div>';
   try{ await initStorage(); }
-  catch(e){ console.error(e);
+  catch(e){ console.error(e); bootDone();
     const down = e && (e.code === 'server_down' || e.code === 'unavailable' || e.code === 'timeout');
     $('#main').innerHTML = `<div class="card" style="max-width:520px;margin:12vh auto 0;text-align:center"><h1 style="margin:0 0 8px;font-size:1.3em">${down ? 'Serveur FINAREA injoignable' : 'Chargement impossible'}</h1>
       <p class="muted">${down ? 'La connexion au serveur a échoué. Vos comptes et vos données sont conservés sur le serveur : aucune action n’est nécessaire de votre part, réessayez dans un instant.' : esc(e.message || e)}</p>
@@ -15077,7 +15135,9 @@ document.addEventListener('click', e=>{
     return; }
   if (UI.srvSeeded) setTimeout(()=>toast(`Transfert réussi : ${UI.srvSeeded} compte(s) et toutes les données de cet appareil sont désormais sur le serveur FINAREA, accessibles depuis tous vos appareils.`), 1200);
   await sessRestore();
-  UI.ready = true; render(); syncStart();
+  UI.ready = true;
+  try{ render(); } finally { bootDone(); }
+  syncStart();
 })();
 </script>
 <!-- ===== FINAREA : PAGE D’ACCUEIL (ajout isolé, n’altère pas l’authentification existante) ===== -->
