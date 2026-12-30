@@ -2724,11 +2724,12 @@ function computeEcritures(d, co){
   if (d.compteSource==='defaut') alerts.push({s:'warn', m:'Aucune règle ne correspond : compte par défaut, à vérifier.'});
   if (d.compteSource==='ia') alerts.push({s:'info', m:'Compte proposé par la lecture automatique. Enregistrez-le sur la fiche du tiers pour le fixer.'});
   if (String(d.compte)[0]==='2') alerts.push({s:'warn', m:'Immobilisation : précisez le sous-compte exact (classe 2).'});
-  if (T.sens==='A' && tva && !co.assujetti) alerts.push({s:'info', m:'Entreprise non assujettie : la TVA est intégrée au coût.'});
+  if (T.sens==='A' && tva && !assujEff(co)) alerts.push({s:'info', m: co.assujetti ? 'Microentreprise ou entreprenant : la TVA n’est pas déductible à ce régime, elle est intégrée au coût.' : 'Entreprise non assujettie : la TVA est intégrée au coût.'});
+  if (T.sens==='V' && tva && ['MICRO','TEE'].includes(calRegime(co))) alerts.push({s:'warn', m:'Microentreprise ou entreprenant : la facturation de la TVA est interdite à ce régime. Établissez la facture sans TVA.'});
   if (d.lecture?.remarques) alerts.push({s:'info', m:esc(d.lecture.remarques)});
   if (fneOn(co) && !d.nonComptable && (!d.date || d.date >= FNE_DEBUT)){
     const f = fneCheck(d.fne, fneNccOf(d, co));
-    if (T.sens==='A' && f.vide) alerts.push({s:'info', m: tva && co.assujetti ? `Aucun n° FNE : sans facture normalisée électronique, la TVA de ${fmt(tva)} n’est pas déductible et la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).` : 'Aucun n° FNE : sans facture normalisée électronique, la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).'});
+    if (T.sens==='A' && f.vide) alerts.push({s:'info', m: tva && assujEff(co) ? `Aucun n° FNE : sans facture normalisée électronique, la TVA de ${fmt(tva)} n’est pas déductible et la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).` : 'Aucun n° FNE : sans facture normalisée électronique, la charge peut être rejetée par l’administration fiscale. Saisissez le n° FNE ou demandez-la au fournisseur (sauf fournisseur établi hors de Côte d’Ivoire).'});
     else if (!f.vide && !f.ok) alerts.push({s:'info', m:f.msg});
   }
   { const det = tvaDetailOf(d);
@@ -2740,7 +2741,7 @@ function computeEcritures(d, co){
   const numero = d.numero || (d.emise ? '(n° à la validation)' : '');
   const lib = `${T.short} ${numero} ${d.tiers||''}`.replace(/\s+/g,' ').trim().slice(0,70);
   let L = [];
-  if (T.sens === 'A' && tva && co.assujetti && !d.nonComptable){
+  if (T.sens === 'A' && tva && assujEff(co) && !d.nonComptable){
     const txt = norm([d.designation, d.compteLibelle, ...(d.lignes||[]).map(l=>l.d)].join(' '));
     const nd = /\b(restaurant|restauration|repas|dejeuner|diner|hotel|hebergement|nuitee|reception|cocktail|traiteur|spectacle|vehicule de tourisme)/.test(txt) || /^6383/.test(String(d.compte));
     const pay = plannedPayment(d, co), cash = pay && co.journaux[pay.journal]?.type === 'caisse' && (+ttc > ESPECES_MAX || +pay.montant > ESPECES_MAX);
@@ -2748,10 +2749,10 @@ function computeEcritures(d, co){
     else if (!d.tvaNonDed && nd) alerts.push({s:'warn', m:'Hébergement, restauration, réception ou spectacle : la TVA de ces dépenses est en principe exclue du droit à déduction (CGI art. 372). Cochez « TVA non déductible » si c’est le cas.'});
   }
   if (T.sens === 'A'){
-    const ded = co.assujetti && tva && !d.tvaNonDed;
+    const ded = assujEff(co) && tva && !d.tvaNonDed;
     L.push({compte:d.compte, libelle:(d.compteLibelle||'Charge')+' – '+(d.tiers||''), debit: ded ? ht : ht+tva, credit:0});
     if (ded) L.push({compte:tvaAccount(d.compte, co), libelle:'TVA récupérable – '+lib, debit:tva, credit:0});
-    else if (co.assujetti && tva) alerts.push({s:'info', m:`TVA non déductible : ${fmt(tva)} ajoutés à la charge.`});
+    else if (assujEff(co) && tva) alerts.push({s:'info', m:`TVA non déductible : ${fmt(tva)} ajoutés à la charge.`});
     if (autres) L.push({compte:co.comptes.autresAchat, libelle:'Autres taxes – '+lib, debit:autres, credit:0});
     const rs = retSourceOf(d);
     L.push({compte:tAcc, libelle:lib, debit:0, credit:ttc - rs.montant, tiersId:d.tiersId||''});
@@ -2926,7 +2927,7 @@ async function payInvoice(inv, f){
   const tAcc = (inv.groupes[0].lines.find(l=>l.tiersId!==undefined) || inv.groupes[0].lines.find(l=>l.compte.startsWith(T.sens==='V'?co.comptes.client:co.comptes.fournisseur)) || {}).compte || tiersAccountFor(tiersById(inv.tiersId), T.sens==='V'?'client':'fournisseur', co);
   const lib = `${T.sens==='V'?'Encaissement':'Règlement'} fact. ${inv.numero} ${inv.tiers}`.slice(0,70);
   const cheque = chq ? { numero:String(f.cheque.numero).trim(), banque:f.cheque.banque||'', date:f.cheque.date||f.date, montant:round2(f.montant), tireur: dir==='E' ? inv.tiers : co.nom, beneficiaire: dir==='E' ? co.nom : inv.tiers } : null;
-  if (dir === 'S' && j.type === 'caisse' && co.assujetti && +inv.tva > 0 && !inv.tvaNonDed && (+f.montant > ESPECES_MAX || +inv.ttc > ESPECES_MAX))
+  if (dir === 'S' && j.type === 'caisse' && assujEff(co) && +inv.tva > 0 && !inv.tvaNonDed && (+f.montant > ESPECES_MAX || +inv.ttc > ESPECES_MAX))
     Promise.resolve().then(()=>toast(`Achat de plus de ${fmt(ESPECES_MAX)} FCFA réglé en espèces : sa TVA n’est pas déductible (CGI art. 373). Elle est signalée dans Rapports › Déclarations pour correction.`, true));
   return commitOp(co, { kind:'paiement', date:f.date, treso:k, dir, montant:f.montant, contra:[{compte:tAcc, libelle:lib, montant:round2(f.montant), tiersId:inv.tiersId}],
     tiers:inv.tiers, tiersId:inv.tiersId, motif:lib, libelle:lib, mode:mode?.libelle || f.mode || '', modeId:mode?.id || '', cheque, reference:f.reference || (cheque ? `Chèque n° ${cheque.numero}` : ''),
@@ -4001,7 +4002,7 @@ function cardHtml(d){
         <label class="f"><span>Désignation</span><textarea data-f="designation" rows="2">${esc(d.designation)}</textarea></label>
         ${lignesEdit}
         <div class="grid g3">${numf('ht','Montant HT', d.emise)}${numf('tva','TVA', d.emise)}${numf('autres','Autres taxes')}${numf('ttc','Montant TTC', d.emise)}</div>
-        ${TYPES[d.type]?.sens==='A' && +d.tva && co.assujetti ? `<label class="check"><input type="checkbox" data-f="tvaNonDed" ${d.tvaNonDed?'checked':''}><span>TVA non déductible (CGI art. 372 et 373) : l’ajouter à la charge</span></label>` : ''}
+        ${TYPES[d.type]?.sens==='A' && +d.tva && assujEff(co) ? `<label class="check"><input type="checkbox" data-f="tvaNonDed" ${d.tvaNonDed?'checked':''}><span>TVA non déductible (CGI art. 372 et 373) : l’ajouter à la charge</span></label>` : ''}
         ${retApplies(d) ? `<div class="grid g3"><label class="f"><span>Retenue à la source (prestataire)</span><select data-f="retCode">${RET_SOURCE.map(([c,l,t])=>`<option value="${c}" ${(d.retCode||'')===c?'selected':''}>${esc(l)}${t?` — ${String(t).replace('.',',')} %`:''}</option>`).join('')}</select></label>${d.retCode ? `<label class="f"><span>Taux de retenue (%)</span><input class="num" data-f="retTaux" type="number" step="any" min="0" value="${d.retTaux===''||d.retTaux==null?'':esc(d.retTaux)}" placeholder="${esc(String((RET_SOURCE.find(r=>r[0]===d.retCode)||[])[2]??''))}"></label>` : ''}</div>` : ''}
         <div class="row" style="margin:2px 0 10px">
           ${d.emise?'':`<button class="btn ghost sm" data-act="calc-tva">Calculer la TVA à ${esc(co.tva)} %</button>`}
@@ -5151,7 +5152,7 @@ function tvaExigible(co, from, to){
       else if ((svcC.includes(c) || svcD.includes(c)) && !suiviInv && !avoirLie && !extInv) svcC.includes(c) ? put(r.date, 'c', vc, '', src, c) : put(r.date, 'd', vd, 'dServ', null, c);   // comptant, OD, avoir non rattaché
     }));
     /* ventes exonérées ou à 0 % : base hors taxes, à la date de la facture */
-    if (T && T.sens === 'V' && !isCancelled(r) && inP(r.date) && co.assujetti){
+    if (T && T.sens === 'V' && !isCancelled(r) && inP(r.date) && assujEff(co)){
       const det = tvaDetailOf(r), s = T.inv ? -1 : 1, ex = det ? det.filter(x=>!(+x.taux > 0)).reduce((a,x)=>a + +x.base, 0) : (+r.tva ? 0 : +r.ht || 0);
       if (ex) cell(r.date.slice(0,7)).exo += s * ex;
     }
@@ -5201,7 +5202,7 @@ function tvaEspeces(co, mois){
   recordsOf(co).forEach(r=>{
     if (r.kind !== 'paiement' && r.kind !== 'bon') return; if (r.dir !== 'S' || isCancelled(r) || !String(r.date||'').startsWith(mois)) return;
     if (!(r.groupes||[]).some(g=>g.lines.some(l=>co.journaux[tresoOfLine(l, co)]?.type === 'caisse' && +l.credit > 0))) return;
-    const inv = r.invoiceId ? recById(r.invoiceId) : null; if (!inv || inv.tvaNonDed || !(+inv.tva > 0) || !co.assujetti) return;
+    const inv = r.invoiceId ? recById(r.invoiceId) : null; if (!inv || inv.tvaNonDed || !(+inv.tva > 0) || !assujEff(co)) return;
     if (!(+inv.ttc > ESPECES_MAX || +r.montant > ESPECES_MAX)) return;
     out.push({ piece:r.piece, numero:inv.numero, tiers:inv.tiers, montant:r.montant, tva:round2(+inv.tva * Math.min(1, +r.montant / Math.max(1, netTiers(inv)))) });
   });
@@ -5264,6 +5265,7 @@ function declarationsHtml(co){
   <section class="card"><h2>Salaires – ${esc(lib)}</h2>
     ${P.n ? `<div class="tablewrap"><table><tbody>${row('ITS retenu sur les salaires', P.its)}${row('Contribution employeur', P.contrib)}${row('Taxe d’apprentissage', P.ta)}${row('Formation professionnelle continue', P.fpc)}${row('Total impôts sur salaires (DGI et FDFP)', P.dgi, 1)}${row('Cotisations CNPS (retraite, prestations familiales, accidents du travail)', P.cnps, 1)}${row('CMU', P.cmu)}</tbody></table></div>` : `<p class="muted">Aucune paie validée pour ${esc(lib)}.</p>`}
     <div class="row" style="margin-top:10px"><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_its" data-mois="${esc(d.mois)}">Détail ITS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_cnps" data-mois="${esc(d.mois)}">Détail CNPS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="disa" data-mois="${esc(d.mois.slice(0,4))}">DISA ${esc(d.mois.slice(0,4))}</button></div></section>
+  ${impHtml(co)}
   <section class="card"><h2>DSF – déclaration statistique et fiscale</h2>
     <p class="lead">La DSF reprend les états financiers de l’exercice clos (bilan, compte de résultat, tableau des flux, notes) dans le modèle de la DGI. Exportez-les depuis Finarea, puis reportez-les dans le fichier DSF de la plateforme e-impôts${ex ? ` (exercice ${frDate(ex.debut)} – ${frDate(ex.fin)})` : ''}. Dépôt dans les 4 mois qui suivent la clôture.</p>
     <ul>${chk.map(c=>`<li>${c.ok ? '✓' : '⚠'} ${esc(c.m)}</li>`).join('')}</ul>
@@ -5444,7 +5446,7 @@ function psFiscal(){
     ${inp(c+'.exDebut','Début d’exercice',co.exDebut,'type="date"')}${inp(c+'.exFin','Fin d’exercice',co.exFin,'type="date"')}
     ${sel(c+'.activite','Activité principale',co.activite,[['commerce','Commerce (ventes 701)'],['services','Services (ventes 706)'],['production','Production (ventes 702)']])}
     ${inp(c+'.delai','Délai de paiement par défaut (jours)',co.delai,'type="number" min="0"')}</div>
-    ${chk(c+'.assujetti','Assujettie à la TVA',co.assujetti,'Décoché : la TVA des achats est ajoutée au coût au lieu d’être récupérée.')}
+    ${chk(c+'.assujetti','Assujettie à la TVA',co.assujetti,'Décoché : la TVA des achats est ajoutée au coût au lieu d’être récupérée.')}${co.assujetti && ['MICRO','TEE'].includes(calRegime(co)) ? '<div class="alert warn">Au régime de la microentreprise ou de l’entreprenant, la TVA n’est ni facturée ni déduite : Finarea applique cette règle quelle que soit la case.</div>' : ''}
     ${chk(c+'.tvaDebits','Option pour le paiement de la TVA d’après les débits (prestations de services)',!!co.tvaDebits,'Coché seulement si l’entreprise a obtenu cette option : la TVA de ses prestations est alors déclarée à la facture et non à l’encaissement.')}</section>`;
 }
 function psComptes(){
@@ -7082,7 +7084,7 @@ function runControls(co){
 }
 function fneRows(co){
   return invoicesOf(co).filter(r=>!isCancelled(r) && r.kind!=='extourne' && TYPES[r.type] && (r.date||'') >= FNE_DEBUT && r.nature!=='proforma')
-    .map(r=>{ const f = fneCheck(r.fne, fneNccOf(r, co)), sens = TYPES[r.type].sens; return { r, f, sens, risque: sens==='A' && !TYPES[r.type].inv && !f.ok && co.assujetti ? round2(r.tva) : 0 }; });
+    .map(r=>{ const f = fneCheck(r.fne, fneNccOf(r, co)), sens = TYPES[r.type].sens; return { r, f, sens, risque: sens==='A' && !TYPES[r.type].inv && !f.ok && assujEff(co) ? round2(r.tva) : 0 }; });
 }
 function pgFne(){
   const co = company(), sub = UI.sub.fne || 'achats', canSet = can('gestion') || can('compta');
@@ -7093,7 +7095,7 @@ function pgFne(){
   const st = x => x.f.ok ? `<span class="tag good">${esc(fneNorm(x.r.fne))}</span>` : x.f.vide ? '<span class="tag danger">Aucun n° FNE</span>' : `<span class="tag warn" title="${esc(x.f.msg.replace(/<[^>]+>/g,''))}">${esc(x.r.fne)} · à vérifier</span>`;
   const seg = `<div class="seg" role="tablist" style="margin-bottom:var(--gap)">${[['achats',`Achats sans FNE valable (${aSans.length})`],['ventes',`Ventes sans n° FNE (${vSans.length})`],['toutes','Toutes les factures']].map(([k,l])=>`<button role="tab" data-act="sub" data-k="fne" data-v="${k}" class="${sub===k?'on':''}">${l}</button>`).join('')}</div>`;
   return pageHead('Factures normalisées électroniques (FNE)', `${esc(co.nom)} · factures datées depuis le ${frDate(FNE_DEBUT)}`) + `
-  <div class="kpis">${kpi('Achats sans FNE valable', String(aSans.length), `sur ${A.length} facture(s) fournisseur`, '', aSans.length?'hot':'main')}${kpi('TVA déductible à risque', fmt(risque, co.devise), co.assujetti ? 'non déductible sans FNE' : 'entreprise non assujettie', '')}${kpi('Ventes sans n° FNE', String(vSans.length), `sur ${V.length} facture(s) client`, '')}</div>
+  <div class="kpis">${kpi('Achats sans FNE valable', String(aSans.length), `sur ${A.length} facture(s) fournisseur`, '', aSans.length?'hot':'main')}${kpi('TVA déductible à risque', fmt(risque, co.devise), assujEff(co) ? 'non déductible sans FNE' : 'entreprise non assujettie', '')}${kpi('Ventes sans n° FNE', String(vSans.length), `sur ${V.length} facture(s) client`, '')}</div>
   <section class="card"><div class="alert">Depuis décembre 2025, seule une <strong>facture normalisée électronique</strong> (FNE) certifiée par la DGI permet de déduire une charge et la TVA. Le n° FNE se compose du NCC du fournisseur, de l’année et d’un numéro d’ordre ; la facture porte aussi un QR code. FINAREA contrôle la forme du numéro ; pour être certain qu’une facture est authentique, scannez son QR code.</div>
   <p class="muted" style="margin:8px 0 0">Ventes : émettez la FNE sur la plateforme de la DGI (site ou application FNE), puis reportez ici son numéro. La connexion directe de FINAREA à la plateforme demande un agrément préalable de la DGI.</p></section>
   ${seg}
@@ -8575,7 +8577,7 @@ async function ndPreview(w, co, id){
   catch(e){ if (el.isConnected) el.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
 }
 function createSaleDraft(type, modele){
-  const co = company(), d = blankDraft(co, { type, emise:true, sensSure:true, sensHow:'Facture établie avec le logiciel', date:today(), lignes:[{d:'',q:1,pu:0,m:0}], tauxTva: co.assujetti ? co.tva : 0, modele });
+  const co = company(), d = blankDraft(co, { type, emise:true, sensSure:true, sensHow:'Facture établie avec le logiciel', date:today(), lignes:[{d:'',q:1,pu:0,m:0}], tauxTva: assujEff(co) ? co.tva : 0, modele });
   d.echeance = addDays(d.date, co.delai); resolveCompte(d, co);
   S.drafts.unshift(d); Store.saveDraft(d); audit('creation', `Nouvelle ${type==='ndE' ? 'note de débit' : 'facture'} client en préparation (modèle ${modelSpec(co, d).nom})`, {refId:d.id}); UI.sub.factures = 'valider'; render();
 }
@@ -8905,7 +8907,7 @@ function calCfg(co){
   const c = co.calFiscal || {}, reg = calRegime(co), ratt = CAL_RATT[c.ratt] ? c.ratt : (reg === 'RNI' || reg === 'RSI' ? 'DME' : 'CDI');
   const first = firstUseDate(co);
   return { actif:c.actif !== false, reg, ratt, jour:(+c.jour >= 1 && +c.jour <= 28) ? +c.jour : CAL_RATT[ratt][1], cnps:['mensuel','trimestriel'].includes(c.cnps) ? c.cnps : 'auto',
-    dsf:['grand','petit','cac'].includes(c.dsf) ? c.dsf : 'petit', debut:/^\d{4}-\d{2}$/.test(c.debut||'') ? c.debut : (first ? first.slice(0,7) : today().slice(0,7)) };
+    dsf:['grand','petit','cac'].includes(c.dsf) ? c.dsf : 'petit', tvaRsi:c.tvaRsi === 'trimestriel' ? 'trimestriel' : 'mensuel', debut:/^\d{4}-\d{2}$/.test(c.debut||'') ? c.debut : (first ? first.slice(0,7) : today().slice(0,7)) };
 }
 function calOuvre(d){ const x = new Date(d + 'T12:00:00'); while (x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() + 1); return x.toISOString().slice(0,10); }
 const calAddM = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = (m - 1) + n; return `${y + Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2,'0')}`; };
@@ -8921,26 +8923,29 @@ function calObligations(co){
   for (let p = calAddM(t.slice(0,7), -13); p <= t.slice(0,7); p = calAddM(p, 1)){
     if (p < C.debut) continue;
     const nx = calAddM(p, 1), du = calOuvre(`${nx}-${String(C.jour).padStart(2,'0')}`), q = Math.ceil(+p.slice(5,7) / 3), finT = +p.slice(5,7) % 3 === 0;
-    if (co.assujetti && C.reg === 'RNI') add(`TVA|${p}`, 'TVA', 'Déclaration et paiement de la TVA', calMoisLib(p), du, 'fiscal');
-    if (co.assujetti && C.reg === 'RSI' && finT) add(`TVA|${p.slice(0,4)}-T${q}`, 'TVA', 'Déclaration et paiement de la TVA (trimestrielle)', `${q}${q===1?'er':'e'} trimestre ${p.slice(0,4)}`, du, 'fiscal');
-    if (sal) add(`ITS|${p}`, 'ITS', 'ITS, contribution employeur et FDFP', calMoisLib(p), du, 'fiscal');
+    const duIts = ['MICRO','TEE'].includes(C.reg) && !(co.calFiscal||{}).jour ? calOuvre(`${nx}-10`) : du;
+    if (assujEff(co) && (C.reg === 'RNI' || (C.reg === 'RSI' && C.tvaRsi === 'mensuel'))) add(`TVA|${p}`, 'TVA', 'Déclaration et paiement de la TVA', calMoisLib(p), du, 'fiscal');
+    if (assujEff(co) && C.reg === 'RSI' && C.tvaRsi === 'trimestriel' && finT) add(`TVA|${p.slice(0,4)}-T${q}`, 'TVA', 'Déclaration et paiement de la TVA (trimestrielle)', `${q}${q===1?'er':'e'} trimestre ${p.slice(0,4)}`, du, 'fiscal');
+    if (sal) add(`ITS|${p}`, 'ITS', 'ITS, contribution employeur et FDFP', calMoisLib(p), duIts, 'fiscal');
     if (reel && invoicesOf(co).some(i=>!isCancelled(i) && String(i.date||'').startsWith(p) && (i.groupes||[]).some(g=>(g.lines||[]).some(l=>/^Retenue à la source/.test(l.libelle||'') && +l.credit > 0)))) add(`RAS|${p}`, 'RAS', 'Retenues à la source sur prestataires', calMoisLib(p), du, 'fiscal');
-    if (C.reg === 'MICRO') add(`IME|${p}`, 'IME', 'Impôt des microentreprises', calMoisLib(p), du, 'fiscal', 'Date et périodicité à confirmer avec votre centre des impôts.');
-    if (C.reg === 'TEE') add(`TEE|${p}`, 'TEE', 'Taxe d’État de l’entreprenant', calMoisLib(p), du, 'fiscal', 'Date et périodicité à confirmer avec votre centre des impôts.');
     if (sal && (cnpsMens || finT)) add(cnpsMens ? `CNPS|${p}` : `CNPS|${p.slice(0,4)}-T${q}`, 'CNPS', 'Cotisations CNPS et CMU', cnpsMens ? calMoisLib(p) : `${q}${q===1?'er':'e'} trimestre ${p.slice(0,4)}`, calOuvre(`${nx}-15`), 'cnps');
   }
   for (let y = +t.slice(0,4) - 1; y <= +t.slice(0,4) + 1; y++){
-    const an = (k, code, lib, md, type, cond, note) => { if (!cond) return; const du = calOuvre(`${y}-${md}`); if (du.slice(0,7) <= C.debut) return; add(`${k}|${y}`, code, lib, `Année ${y - (/DISA|REGITS|DSF|E301|RECAP/.test(k) ? 1 : 0)}`, du, type, note); };
-    an('REGITS', 'ITS', 'Régularisation annuelle de l’ITS', '02-15', 'fiscal', sal);
-    an('PAT1', 'PAT', 'Patente : déclaration et premier paiement', '03-15', 'fiscal', reel);
+    const an = (k, code, lib, md, type, cond, note) => { if (!cond) return; const du = calOuvre(`${y}-${md}`); if (du.slice(0,7) <= C.debut) return; add(`${k}|${y}`, code, lib, `Année ${y - (/DISA|REGITS|DSF|E301|RECAP|BIC/.test(k) ? 1 : 0)}`, du, type, note); };
+    const sd = String(C.ratt === 'CDI' ? 15 : ({ production:10, commerce:15, services:20 }[co.activite] || 15)).padStart(2,'0'), micro = C.reg === 'MICRO' || C.reg === 'TEE';
+    const nomF = C.reg === 'MICRO' ? 'Impôt des microentreprises' : 'Taxe d’État de l’entreprenant';
+    an('REGITS', 'ITS', 'Régularisation annuelle de l’ITS', `02-${sd}`, 'fiscal', sal);
+    an('IMEDECL', C.reg, `${nomF} : déclaration annuelle`, '01-15', 'fiscal', micro, 'Date du calendrier des obligations fiscales de la DGI.');
+    ['03-31','06-30','09-30','11-30'].forEach((md, i)=>an('IMEF' + (i+1), C.reg, `${nomF} : ${i ? (i+1) + 'e' : '1re'} fraction`, md, 'fiscal', micro, 'Paiement en quatre fractions (loi de finances 2026).'));
+    an('PAT1', 'PAT', 'Patente : déclaration et premier paiement', `03-${sd}`, 'fiscal', reel);
     an('DISA', 'DISA', 'DISA – déclaration annuelle des salaires', '03-31', 'cnps', sal);
-    an('BIC1', 'BIC', 'Premier acompte d’impôt sur les bénéfices', '04-20', 'fiscal', reel);
+    an('BIC1', 'BIC', 'Premier acompte d’impôt sur les bénéfices (ou impôt minimum)', `04-${sd}`, 'fiscal', reel);
     an('RECAP', 'RECAP', 'Récapitulatifs annuels : contribution employeur, états 302 et 303', '04-30', 'fiscal', reel);
     an('DSF', 'DSF', 'DSF – déclaration statistique et fiscale', C.dsf === 'grand' ? '04-30' : C.dsf === 'cac' ? '06-30' : '05-30', 'fiscal', reel);
     an('E301', 'E301', 'État 301 – récapitulatif annuel des salaires', C.dsf === 'cac' ? '06-30' : '05-30', 'fiscal', reel && sal);
-    an('BIC2', 'BIC', 'Deuxième acompte d’impôt sur les bénéfices', '06-20', 'fiscal', reel);
-    an('PAT2', 'PAT', 'Patente : deuxième paiement', '07-15', 'fiscal', reel);
-    an('BIC3', 'BIC', 'Troisième acompte d’impôt sur les bénéfices', '09-20', 'fiscal', reel);
+    an('BIC2', 'BIC', 'Deuxième acompte d’impôt sur les bénéfices (ou impôt minimum)', `06-${sd}`, 'fiscal', reel);
+    an('PAT2', 'PAT', 'Patente : deuxième paiement', `07-${sd}`, 'fiscal', reel);
+    an('BIC3', 'BIC', 'Troisième acompte d’impôt sur les bénéfices (ou impôt minimum)', `09-${sd}`, 'fiscal', reel);
   }
   return out.sort((a,b)=>a.du.localeCompare(b.du)).map(o=>({ ...o, etat:calEtat(co, o) }));
 }
@@ -8977,6 +8982,7 @@ function calHtml(co){
     <div class="row" style="flex-wrap:wrap;gap:10px">
       <label class="f" style="width:auto"><span>Rattachement</span>${sel('ratt', C.ratt, Object.entries(CAL_RATT).map(([k,[l]])=>[k,l]))}</label>
       <label class="f" style="width:auto"><span>Jour limite des déclarations mensuelles</span><input type="number" min="1" max="28" data-calcfg="jour" value="${C.jour}" ${adm?'':'disabled'} style="width:80px"></label>
+      ${C.reg === 'RSI' ? `<label class="f" style="width:auto"><span>TVA au réel simplifié</span>${sel('tvaRsi', C.tvaRsi, [['mensuel','Mensuelle (calendrier de la DGI)'],['trimestriel','Trimestrielle, si votre centre l’accepte']])}</label>` : ''}
       <label class="f" style="width:auto"><span>CNPS</span>${sel('cnps', C.cnps, [['auto',`Selon l’effectif (${calEffectif(co)} salarié(s))`],['mensuel','Mensuelle'],['trimestriel','Trimestrielle']])}</label>
       <label class="f" style="width:auto"><span>DSF</span>${sel('dsf', C.dsf, [['petit','Chiffre d’affaires sous 1 milliard (30 mai)'],['grand','Chiffre d’affaires d’1 milliard ou plus (30 avril)'],['cac','Comptes certifiés par un commissaire aux comptes (30 juin)']])}</label>
       <label class="f" style="width:auto"><span>Suivi depuis</span><input type="month" data-calcfg="debut" value="${esc(C.debut)}" ${adm?'':'disabled'}></label></div>
@@ -9007,6 +9013,114 @@ document.addEventListener('change', async e=>{
   const f = el.dataset.calcfg, c = co.calFiscal = co.calFiscal || {};
   if (f === 'actif') c.actif = el.checked; else if (f === 'jour') c.jour = Math.min(28, Math.max(1, Math.round(+el.value || 15))); else c[f] = el.value;
   await Store.saveCompany(co); audit('parametres', `Calendrier des déclarations : ${f} modifié`, { companyId:co.id }); alertScan(co, true); render();
+});
+/* =====================================================================
+   RÈGLES PAR RÉGIME (CÔTE D’IVOIRE)
+   Sources : DGI, « Le système fiscal ivoirien » (seuils des régimes, impôt sur les bénéfices 25 %, impôt minimum
+   forfaitaire 0,5 % du chiffre d’affaires TTC entre 3 000 000 et 35 000 000, paiement en trois fractions, impôt des
+   microentreprises 6 % ou 4 %, taxe d’État de l’entreprenant 5 % ou 4 %, patente) ; calendrier des obligations
+   fiscales de la DGI ; loi de finances n° 2025-987 du 19 décembre 2025 (annexe fiscale 2026, art. 36 : impôt des
+   microentreprises et taxe de l’entreprenant payés en quatre fractions, 31 mars, 30 juin, 30 septembre, 30 novembre).
+   Microentreprise et entreprenant : ni TVA facturée, ni TVA déduite, pas de patente.
+   ===================================================================== */
+const assujEff = co => !!co.assujetti && !['MICRO','TEE'].includes(calRegime(co));
+const REG_LIB = { RNI:'Réel normal (RNI)', RSI:'Réel simplifié (RSI)', MICRO:'Microentreprise', TEE:'Entreprenant (taxe d’État)' };
+const regimeDuCA = ttc => ttc <= 50e6 ? 'TEE' : ttc <= 200e6 ? 'MICRO' : ttc <= 500e6 ? 'RSI' : 'RNI';
+function impCfg(co){ const c = co.impots || {};
+  return { cga:!!c.cga, isTaux:+c.isTaux === 30 ? 30 : 25, imf:['normal','petrole','banque','station'].includes(c.imf) ? c.imf : 'normal', premier:!!c.premier,
+    negoce:c.negoce == null ? co.activite === 'commerce' : !!c.negoce, patTaux:+c.patTaux === .7 ? .7 : .5, patVL:Math.max(0, +c.patVL || 0), patHors:!!c.patHors, reint:c.reint || {}, deduc:c.deduc || {} }; }
+function impPeriodes(co){
+  const L = (co.exercices||[]).filter(e=>e.debut && e.fin).map(e=>({ debut:e.debut, fin:e.fin, clos:true }));
+  if (co.exDebut && co.exFin && !L.some(e=>e.fin === co.exFin)) L.push({ debut:co.exDebut, fin:co.exFin, clos:false });
+  return L.sort((a,b)=>b.fin.localeCompare(a.fin));
+}
+function impChiffres(co, P){
+  const v = efAll(co, P.debut, P.fin).r.v; let tva = 0;
+  allLines(co).forEach(({r, l})=>{ if (r.date < P.debut || r.date > P.fin || (r.meta && r.meta.tvaLiq) || isAN(r)) return; if (/^443/.test(String(l.compte))) tva += (+l.credit||0) - (+l.debit||0); });
+  const ht = round2(v.XB);
+  return { ht, tva:round2(tva), ttc:round2(ht + tva), avant:round2(v.XI + v.RS), impCompta:round2(v.RS), net:round2(v.XI) };
+}
+const impEcriture = (co, fin) => recordsOf(co).find(r=>!isCancelled(r) && r.meta && r.meta.isEx === fin) || null;
+function impCalcul(co, P){
+  const C = impCfg(co), reg = calRegime(co), X = impChiffres(co, P), I = { reg, X, C, regCA:regimeDuCA(X.ttc) };
+  if (reg === 'RNI' || reg === 'RSI'){
+    const reint = +C.reint[P.fin] || 0, deduc = +C.deduc[P.fin] || 0, fiscal = round2(X.avant + reint - deduc), bic = Math.max(0, Math.round(fiscal * C.isTaux / 100));
+    const tx = { normal:.5, petrole:.1, banque:.15, station:.5 }[C.imf], mini = C.imf === 'station' ? 500000 : 3000000, imfBrut = Math.round(X.ttc * tx / 100);
+    const imf = C.premier ? 0 : Math.min(35000000, Math.max(mini, imfBrut)), du = Math.max(bic, imf);
+    Object.assign(I, { reint, deduc, fiscal, bic, tx, mini, imfBrut, imf, du, quoi:bic >= imf ? 'BIC' : 'IMF', acompte:Math.round(du / 3) });
+    const plaf = X.ht < 200e6 ? 350000 : X.ht <= 500e6 ? 700000 : X.ht <= 1e9 ? 1300000 : 3000000, pCA = Math.min(plaf, Math.max(300000, Math.round(X.ht * C.patTaux / 100)));
+    const pVL = C.patVL ? Math.max(Math.round(C.patVL * (C.patHors ? 16 : 18.5) / 100), Math.round(pCA / 3)) : 0;
+    I.patente = { ca:pCA, plaf, vl:pVL, total:pCA + pVL };
+  } else if (reg === 'MICRO'){ I.tx = C.cga ? 4 : 6; I.du = Math.round(X.ttc * I.tx / 100); I.fraction = Math.round(I.du / 4); }
+  else if (reg === 'TEE'){ if (X.ttc <= 5e6) I.communale = true; else { I.tx = (C.negoce ? 4 : 5) / (C.cga ? 2 : 1); I.du = Math.round(X.ttc * I.tx / 100); I.fraction = Math.round(I.du / 4); } }
+  return I;
+}
+async function postImpotResultat(co, fin){
+  if (!can('valider')) throw new Error('Vous n’avez pas le droit de valider des écritures.');
+  const P = impPeriodes(co).find(p=>p.fin === fin); if (!P) throw new Error('Exercice introuvable.');
+  if (!['RNI','RSI'].includes(calRegime(co))) throw new Error('L’impôt sur le résultat concerne le réel normal et le réel simplifié.');
+  if (fin >= today()) throw new Error('L’exercice n’est pas terminé : l’impôt se comptabilise une fois l’exercice clos.');
+  const lk = lockDate(co); if (lk && fin <= lk) throw new Error(`Les écritures sont verrouillées jusqu’au ${frDate(lk)} : l’impôt se comptabilise avant la clôture de l’exercice.`);
+  const deja = impEcriture(co, fin); if (deja) throw new Error(`L’impôt de cet exercice est déjà comptabilisé (pièce ${deja.piece || ''}).`);
+  const I = impCalcul(co, P); if (!(I.du > 0)) throw new Error('Aucun impôt à comptabiliser pour cet exercice.');
+  if (I.X.impCompta) throw new Error(`Un impôt sur le résultat de ${fmt(I.X.impCompta)} est déjà passé en classe 89 sur cet exercice : vérifiez-le avant d’en ajouter un.`);
+  const lib = `${I.quoi === 'BIC' ? 'Impôt sur les bénéfices' : 'Impôt minimum forfaitaire'} – exercice clos le ${frDate(fin)}`;
+  return commitOp(co, { kind:'od', nature:'impot', date:fin, montant:I.du, libelle:lib, meta:{ isEx:fin },
+    groupes:[{ jkey:'od', journal:co.journaux.od.nom, code:co.journaux.od.code, lines:[{ compte:I.quoi === 'BIC' ? '891' : '895', libelle:lib, debit:I.du, credit:0 }, { compte:'441', libelle:'État, impôt sur les bénéfices', debit:0, credit:I.du }] }] });
+}
+function impHtml(co){
+  const per = impPeriodes(co), f = UI.filters.imp || (UI.filters.imp = { fin:'' }), P = per.find(p=>p.fin === f.fin) || per.find(p=>p.clos) || per[0];
+  if (!P) return '';
+  const I = impCalcul(co, P), C = I.C, adm = canAdminCompany(co.id), dis = adm ? '' : 'disabled', y = +P.fin.slice(0,4) + 1, cal = calCfg(co);
+  const row = (l, v, b, n) => `<tr${b?' style="font-weight:700"':''}><td>${l}${n ? `<br><small class="muted">${n}</small>` : ''}</td><td class="n">${typeof v === 'number' ? fmt(v) : v}</td></tr>`;
+  const ck = (k, v, l) => `<label class="check" style="width:auto"><input type="checkbox" data-imp="${k}" ${v?'checked':''} ${dis}><span>${l}</span></label>`;
+  const num = (k, v, w, extra='') => `<input type="number" step="any" data-imp="${k}" ${extra} value="${v || ''}" ${dis} style="width:${w||130}px">`;
+  const secDay = cal.ratt === 'CDI' ? 15 : ({ production:10, commerce:15, services:20 }[co.activite] || 15);
+  const dates = I.reg === 'RNI' || I.reg === 'RSI' ? ['04','06','09'].map(m=>frDate(calOuvre(`${y}-${m}-${String(secDay).padStart(2,'0')}`))) : ['03-31','06-30','09-30','11-30'].map(md=>frDate(calOuvre(`${y}-${md}`)));
+  const ecr = impEcriture(co, P.fin), lk = lockDate(co);
+  let body = '';
+  if (I.reg === 'RNI' || I.reg === 'RSI'){
+    body = `<div class="tablewrap"><table><tbody>
+      ${row('Chiffre d’affaires hors taxes', I.X.ht)}${row('Chiffre d’affaires TTC (base de l’impôt minimum)', I.X.ttc)}
+      ${row('Résultat comptable avant impôt', I.X.avant)}
+      ${row('Réintégrations (charges non déductibles)', num('reint', I.reint, 130, `data-fin="${P.fin}"`), 0, 'Par exemple charges payées en espèces au-delà de 250 000 FCFA (CGI art. 18), amendes, impôt sur le résultat.')}
+      ${row('Déductions (produits non imposables)', num('deduc', I.deduc, 130, `data-fin="${P.fin}"`))}
+      ${row('Résultat fiscal', I.fiscal, 1)}
+      ${row(`Impôt sur les bénéfices (${I.C.isTaux} %)`, I.bic)}
+      ${row(`Impôt minimum forfaitaire (${String(I.tx).replace('.',',')} % du chiffre d’affaires TTC)`, C.premier ? 'Exonéré' : I.imf, 0, C.premier ? 'Premier exercice d’une entreprise nouvelle.' : `Calcul ${fmt(I.imfBrut)}, minimum ${fmt(I.mini)}, maximum ${fmt(35000000)}.`)}
+      ${row(`Impôt dû : ${I.quoi === 'BIC' ? 'impôt sur les bénéfices' : 'impôt minimum forfaitaire'}`, I.du, 1, 'Le plus élevé des deux.')}
+      ${row(`Trois acomptes de ${fmt(I.acompte)}`, dates.join(', '))}
+      ${row('Patente de ' + y + ' : droit sur le chiffre d’affaires', I.patente.ca, 0, `${String(C.patTaux).replace('.',',')} % du chiffre d’affaires HT, minimum ${fmt(300000)}, plafond ${fmt(I.patente.plaf)} pour cette tranche.`)}
+      ${I.patente.vl ? row('Patente : droit sur la valeur locative', I.patente.vl, 0, `${C.patHors ? '16' : '18,5'} % de la valeur locative, au moins le tiers du droit sur le chiffre d’affaires.`) : ''}
+      ${row('Patente de ' + y + ' estimée', I.patente.total, 1, 'Payable par moitiés, en mars et en juillet.')}</tbody></table></div>
+    ${I.X.impCompta ? `<p class="muted">Impôt sur le résultat déjà comptabilisé sur cet exercice : ${fmt(I.X.impCompta)}${ecr ? ` (pièce ${esc(ecr.piece || '')})` : ''}.</p>`
+      : P.clos || P.fin < today() ? (lk && P.fin <= lk ? `<p class="muted">L’exercice est verrouillé : l’impôt se comptabilise avant la clôture (891 ou 895 au débit, 441 au crédit).</p>` : can('valider') && I.du > 0 ? `<div class="row"><button class="btn" data-act="imp-post" data-fin="${P.fin}">Comptabiliser l’impôt (${I.quoi === 'BIC' ? '891' : '895'} / 441)</button></div>` : '')
+      : `<p class="muted">Exercice en cours : estimation à partir des écritures déjà passées.</p>`}
+    <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:10px">
+      <label class="f" style="width:auto"><span>Taux de l’impôt sur les bénéfices</span><select data-imp="isTaux" ${dis} style="width:auto"><option value="25" ${C.isTaux===25?'selected':''}>25 %</option><option value="30" ${C.isTaux===30?'selected':''}>30 % (télécommunications, TIC)</option></select></label>
+      <label class="f" style="width:auto"><span>Impôt minimum</span><select data-imp="imf" ${dis} style="width:auto">${[['normal','0,5 %, minimum 3 000 000'],['petrole','0,10 % (produits pétroliers, eau, électricité)'],['banque','0,15 % (banques, établissements financiers, assurances)'],['station','0,5 %, minimum 500 000 (stations-service, gaz butane)']].map(([k,l])=>`<option value="${k}" ${C.imf===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f" style="width:auto"><span>Patente : taux du droit sur le CA</span><select data-imp="patTaux" ${dis} style="width:auto"><option value="0.5" ${C.patTaux===.5?'selected':''}>0,5 %</option><option value="0.7" ${C.patTaux===.7?'selected':''}>0,7 % (télécoms, ports, eau…)</option></select></label>
+      <label class="f" style="width:auto"><span>Valeur locative des locaux (annuelle)</span>${num('patVL', C.patVL, 140)}</label>
+      ${ck('patHors', C.patHors, 'Locaux hors périmètre communal')}${ck('premier', C.premier, 'Premier exercice (impôt minimum exonéré)')}</div>`;
+  } else if (I.reg === 'MICRO' || I.reg === 'TEE'){
+    body = `<div class="tablewrap"><table><tbody>${row('Chiffre d’affaires TTC de l’exercice', I.X.ttc)}
+      ${I.communale ? row('Taxe communale de l’entreprenant', 'Fixée par la commune', 0, 'Chiffre d’affaires jusqu’à 5 000 000 FCFA : Finarea ne la calcule pas.')
+        : row(`${I.reg === 'MICRO' ? 'Impôt des microentreprises' : 'Taxe d’État de l’entreprenant'} (${String(I.tx).replace('.',',')} % du chiffre d’affaires TTC)`, I.du, 1, 'Il remplace l’impôt sur les bénéfices, la patente et la TVA.') + row(`Quatre fractions de ${fmt(I.fraction)}`, dates.join(', '))}</tbody></table></div>
+      <p class="muted">À ce régime, la TVA n’est ni facturée ni déduite : Finarea l’ajoute au coût des achats et la signale sur les ventes, même si la case « Assujettie à la TVA » est cochée.</p>
+      <div class="row" style="flex-wrap:wrap;gap:10px">${ck('cga', C.cga, `Adhérent à un centre de gestion agréé${I.reg === 'MICRO' ? ' (taux de 4 %)' : ' (taux divisé par deux)'}`)}${I.reg === 'TEE' ? ck('negoce', C.negoce, 'Commerce ou négoce (taux de 4 %)') : ''}</div>`;
+  } else body = '<p class="muted">Choisissez votre régime dans Paramètres › Fiscalité.</p>';
+  const regDiff = I.X.ttc > 0 && I.regCA !== I.reg ? `<div class="alert warn">Avec ${fmt(I.X.ttc)} FCFA de chiffre d’affaires TTC sur cet exercice, l’entreprise relève en principe du régime ${esc(REG_LIB[I.regCA])}, alors que le régime enregistré est ${esc(REG_LIB[I.reg] || co.regime || '—')}. Un changement de régime prend effet au 1er janvier suivant ; une microentreprise peut aussi opter pour le réel simplifié. Vérifiez avec votre centre des impôts.</div>` : '';
+  return `<section class="card"><div class="row"><h2 style="margin:0">Impôts selon votre régime – ${esc(REG_LIB[I.reg] || co.regime || '—')}</h2><span class="spacer"></span>
+    <label class="f" style="width:auto"><span>Exercice</span><select data-flt="imp.fin" style="width:auto">${per.map(p=>`<option value="${p.fin}" ${p.fin===P.fin?'selected':''}>${frDate(p.debut)} – ${frDate(p.fin)}${p.clos?'':' (en cours)'}</option>`).join('')}</select></label></div>
+    ${regDiff}${body}
+    <p class="muted" style="margin-bottom:0">Taux et seuils : Code général des impôts et documents de la DGI ; paiement en quatre fractions de l’impôt des microentreprises et de la taxe de l’entreprenant : loi de finances 2026. Montants indicatifs, à reporter sur e-impôts.</p></section>`;
+}
+document.addEventListener('change', async e=>{
+  const el = e.target.closest('[data-imp]'); if (!el) return; const co = company(); if (!co || !canAdminCompany(co.id)) return;
+  const k = el.dataset.imp, c = co.impots = co.impots || {};
+  if (k === 'reint' || k === 'deduc'){ c[k] = c[k] || {}; const v = +el.value; if (v) c[k][el.dataset.fin] = v; else delete c[k][el.dataset.fin]; }
+  else if (el.type === 'checkbox') c[k] = el.checked; else if (k === 'patVL') c[k] = Math.max(0, +el.value || 0); else c[k] = el.value;
+  await Store.saveCompany(co); audit('parametres', `Impôts selon le régime : ${k} modifié`, { companyId:co.id }); render();
 });
 function nfItemById(co, id){ return nfAll(co, currentUser()).find(x=>x.id===id); }
 document.addEventListener('click', e=>{
@@ -10252,7 +10366,7 @@ function recalcLines(d, co){
   const r = n => nd ? Math.round(n) : round2(n);
   d.lignes.forEach(l=>{ l.m = r((+l.q||0) * (+l.pu||0)); });
   d.ht = r(d.lignes.reduce((a,l)=>a+l.m,0));
-  d.tva = co.assujetti ? r(d.ht * (+d.tauxTva||0) / 100) : 0;
+  d.tva = assujEff(co) ? r(d.ht * (+d.tauxTva||0) / 100) : 0;
   d.ttc = r(d.ht + d.tva + (+d.autres||0));
   d.designation = d.designation || d.lignes.map(l=>l.d).filter(Boolean).slice(0,3).join(', ');
 }
@@ -10458,6 +10572,7 @@ document.addEventListener('click', async e=>{
   case 'csv-journal': exportJournal(); break;
   case 'csv-etats': exportEtats(); break;
   case 'csv-decl-tva': exportDeclTva(); break;
+  case 'imp-post': { const r = await postImpotResultat(co, b.dataset.fin); toast(`Impôt comptabilisé : pièce ${r.piece}.`); render(); break; }
   case 'tva-liq': { const r = await postTvaLiquidation(co, b.dataset.mois); toast(`TVA liquidée : pièce ${r.piece}.`); render(); break; }
   case 'csv-dsf': exportDsf(); break;
   case 'csv-balance': exportBalance(); break;
@@ -11595,7 +11710,7 @@ function itvInvoiceDraft(co, o){
   if (!lignes.some(l=>l.m > 0)) throw new Error(h > 0 && !taux && !cov('couvreMo') ? 'Le taux horaire n’est pas renseigné : Paramètres › Interventions, ou ajoutez le prix dans la facture.' : 'Rien à facturer : tout est inclus au contrat.');
   const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
   const main = parts[cfg.compteMo] ? cfg.compteMo : cfg.comptePieces;
-  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis le module Interventions', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: co.assujetti ? co.tva : 0,
+  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis le module Interventions', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: assujEff(co) ? co.tva : 0,
     compte:main, compteLibelle: main===cfg.compteMo ? 'Travaux et prestations de services' : 'Ventes de marchandises', compteSource:'manuel', rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai),
     designation:`Intervention ${o.numero}${o.site ? ' — ' + o.site : ''}`, itv:{ type:'intervention', id:o.id, numero:o.numero }, stockFait:true });
   recalcLines(d, co);
@@ -11904,7 +12019,7 @@ function itvBlInvoiceDraft(co, b){
   const lignes = (b.lignes||[]).filter(l=>+l.qteLivree > 0).map(l=>({ d:l.nom, q:+l.qteLivree, pu:+l.pu||0, m:round2(l.qteLivree*(+l.pu||0)) }));
   if (!lignes.some(l=>l.m > 0)) throw new Error('Rien à facturer : prix absents sur la commande.');
   const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
-  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis un bon de livraison', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: co.assujetti ? co.tva : 0, compte:cfg.comptePieces, compteLibelle:'Ventes de marchandises', compteSource:'manuel',
+  const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture établie depuis un bon de livraison', date:today(), tiers:t.nom, tiersId:t.id, lignes, tauxTva: assujEff(co) ? co.tva : 0, compte:cfg.comptePieces, compteLibelle:'Ventes de marchandises', compteSource:'manuel',
     rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai), designation:`Livraison ${b.numero} (commande ${b.commandeNum||''})`, itv:{ type:'livraison', id:b.id, numero:b.numero }, stockFait:true });
   recalcLines(d, co); return d;
 }
@@ -12003,7 +12118,7 @@ function itvCtrInvoiceDraft(co, c){
   const p = itvCtrNextPeriod(c); if (c.fin && p.debut > c.fin) throw new Error('Toutes les périodes du contrat sont déjà facturées.');
   const term = (co.modes||[]).find(m=>m.terme && m.actif!==false);
   const d = blankDraft(co, { type:'vente', emise:true, sensSure:true, sensHow:'Facture de contrat de maintenance', date:today(), tiers:t.nom, tiersId:t.id, lignes:[{ d:`Contrat de maintenance ${c.numero}${c.objet ? ' — ' + c.objet : ''} — période du ${frDate(p.debut)} au ${frDate(p.fin)}`, q:1, pu:+c.redevance, m:+c.redevance }],
-    tauxTva: co.assujetti ? co.tva : 0, compte:cfg.compteMo, compteLibelle:'Travaux et prestations de services', compteSource:'manuel', rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai),
+    tauxTva: assujEff(co) ? co.tva : 0, compte:cfg.compteMo, compteLibelle:'Travaux et prestations de services', compteSource:'manuel', rMode: term ? term.id : '', echeance:addDays(today(), t.delai || co.delai),
     designation:`Contrat de maintenance ${c.numero}`, itv:{ type:'contrat', id:c.id, numero:c.numero }, itvPeriode:p });
   recalcLines(d, co); return d;
 }
@@ -12098,7 +12213,7 @@ function prevHtml(src, blob){
 }
 function modelSampleRec(co, sp){
   const lignes = [{ d:'Prestation ou article (exemple)', q:2, pu:50000, m:100000 }, { d:'Deuxième ligne d’exemple', q:1, pu:25000, m:25000 }];
-  const ht = 125000, tx = co.assujetti ? (+co.tva || 18) : 0, tva = round2(ht*tx/100);
+  const ht = 125000, tx = assujEff(co) ? (+co.tva || 18) : 0, tva = round2(ht*tx/100);
   return { id:'apercu', companyId:co.id, type:'vente', emise:true, tiers:'CLIENT EXEMPLE SARL', tiersId:null, lignes, ht, tva, tauxTva:tx, ttc:round2(ht+tva), date:today(), echeance:addDays(today(), +co.delai || 30), numero:'', modele:sp.id, _preview:true };
 }
 function bonSample(kind){
