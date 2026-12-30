@@ -5317,7 +5317,7 @@ function declarationsHtml(co){
     ${fneOn(co) ? `<p class="muted">La TVA d’un achat sans facture normalisée (FNE) n’est pas déductible : voyez Factures normalisées (FNE) avant de déposer.</p>` : ''}</section>
   <section class="card"><h2>Salaires – ${esc(lib)}</h2>
     ${P.n ? `<div class="tablewrap"><table><tbody>${row('ITS retenu sur les salaires', P.its)}${row('Contribution employeur', P.contrib)}${row('Taxe d’apprentissage', P.ta)}${row('Formation professionnelle continue', P.fpc)}${row('Total impôts sur salaires (DGI et FDFP)', P.dgi, 1)}${row('Cotisations CNPS (retraite, prestations familiales, accidents du travail)', P.cnps, 1)}${row('CMU', P.cmu)}</tbody></table></div>` : `<p class="muted">Aucune paie validée pour ${esc(lib)}.</p>`}
-    <div class="row" style="margin-top:10px"><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_its" data-mois="${esc(d.mois)}">Détail ITS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_cnps" data-mois="${esc(d.mois)}">Détail CNPS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="disa" data-mois="${esc(d.mois.slice(0,4))}">DISA ${esc(d.mois.slice(0,4))}</button></div></section>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="edi-301" data-mois="${esc(d.mois)}">État 301 mensuel (XML e-impôts)</button><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_its" data-mois="${esc(d.mois)}">Détail ITS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="decl_cnps" data-mois="${esc(d.mois)}">Détail CNPS par salarié</button><button class="btn secondary sm" data-act="decl-petat" data-etat="disa" data-mois="${esc(d.mois.slice(0,4))}">DISA ${esc(d.mois.slice(0,4))}</button></div></section>
   ${impHtml(co)}
   <section class="card"><h2>DSF – déclaration statistique et fiscale</h2>
     <p class="lead">La DSF reprend les états financiers de l’exercice clos (bilan, compte de résultat, tableau des flux, notes) dans le modèle de la DGI. Exportez-les depuis Finarea, puis reportez-les dans le fichier DSF de la plateforme e-impôts${ex ? ` (exercice ${frDate(ex.debut)} – ${frDate(ex.fin)})` : ''}. Dépôt dans les 4 mois qui suivent la clôture.</p>
@@ -7850,7 +7850,7 @@ function salarieModal(existing){
       ${SL('situation','Situation familiale',SITUATIONS)}${F('enfants','Enfants à charge','number','min="0"')}${F('ayantsDroit','Ayants droit CMU (vide = conjoint + enfants)','number','min="0"')}${F('tel','Téléphone')}${F('email','E-mail','email')}</div>${F('adresse','Adresse')}`;
     else if (tab==='pro') body.innerHTML = `<div class="grid">${F('fonction','Fonction')}${F('service','Service','text','list="dl-serv"')}${F('departement','Département')}${SL('etablissement','Établissement',P.etablissements.map(x=>[x,x]))}
       ${F('embauche','Date d’embauche','date')}${F('sortie','Date de sortie','date')}${SL('contrat','Type de contrat',[['CDI','CDI'],['CDD','CDD'],['Stage','Stage'],['Apprentissage','Apprentissage'],['Journalier','Journalier (payé à la journée, salarié déclaré)'],['Prestataire','Prestataire indépendant (payé par facture, hors paie)'],['Autre','Autre']])}
-      ${F('categorie','Catégorie')}${F('echelon','Échelon')}${SL('statut','Statut',[['actif','Actif'],['inactif','Inactif']])}${SL('nationalite','Régime',[['national','Personnel national'],['expatrie','Personnel expatrié']])}${F('salaireBase','Salaire de base mensuel','number','min="0" step="any"')}</div>
+      ${F('categorie','Catégorie')}${F('echelon','Échelon')}${SL('statut','Statut',[['actif','Actif'],['inactif','Inactif']])}${SL('nationalite','Régime',[['national','Personnel national'],['expatrie','Personnel expatrié']])}${SL('codeEmploi','Code emploi (État 301)',[['','À choisir'],...EDI_CODES_EMPLOI.map(([k,l])=>[k,k+' – '+l])])}${SL('natEdi','Nationalité (État 301)',[['','Ivoirien si personnel national'],...EDI_NAT.map(([k,l])=>[k,k+' – '+l])])}${SL('regimeEdi','Régime CNPS (État 301)',[['G','Général'],['A','Agricole']])}${F('salaireBase','Salaire de base mensuel','number','min="0" step="any"')}</div>
       <datalist id="dl-serv">${[...new Set(salariesOf(co).map(x=>x.service).filter(Boolean))].map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
       <p class="muted">Parts fiscales calculées : ${partsOf(P, e)} · ancienneté au ${frDate(today())} : ${e.embauche?yearsBetween(e.embauche, today()):0} an(s).</p>`;
     else if (tab==='pay') body.innerHTML = `<div class="grid">${SL('modePaiement','Mode de paiement',(co.modes||[]).filter(m=>!m.terme && m.actif!==false).map(m=>[m.id,m.libelle]))}${F('banque','Banque du salarié')}${F('rib','N° de compte / RIB du salarié')}
@@ -9205,6 +9205,74 @@ document.addEventListener('change', async e=>{
   else if (el.type === 'checkbox') c[k] = el.checked; else if (k === 'patVL') c[k] = Math.max(0, +el.value || 0); else c[k] = el.value;
   await Store.saveCompany(co); audit('parametres', `Impôts selon le régime : ${k} modifié`, { companyId:co.id }); render();
 });
+/* =====================================================================
+   ÉTAT 301 MENSUEL – annexe détaillée de l’ITS au format EDI XML d’e-impôts
+   Même structure que le classeur de la DGI (type etat_301_mensuel, version 1.2) : en-tête (type, NCC, code taxe, mois,
+   exercice), puis une ligne par salarié avec ses 25 champs. Montants repris des bulletins validés ; ITS brut et réduction
+   pour charges de famille (RICF) recalculés avec le barème des paramètres de paie, l’écart avec l’ITS retenu en ajustement.
+   Le fichier s’importe sur e-impôts, à l’étape 3 de la déclaration, « Transmission des annexes détaillées par EDI ».
+   ===================================================================== */
+const EDI_CODES_EMPLOI = [['DR','Directeur'],['CS','Cadre supérieur'],['AM','Agent de maîtrise'],['CM','Cadre moyen'],['EQ','Employé qualifié'],['EN','Employé non qualifié'],['OQ','Ouvrier qualifié'],['ON','Ouvrier non qualifié'],['A','Autre']];
+const EDI_NAT = [['I','Ivoirien'],['AA','Autre Africain'],['F','Français'],['SL','Syrien ou Libanais'],['A','Autre']];
+const EDI_TAXES = [['ITS','Secteur privé (ITS)'],['ITSPUB','Secteur public (ITSPUB)'],['ITSPARA','Secteur parapublic (ITSPARA)']];
+const ediTxt = s => String(s ?? '').normalize('NFC').replace(/[\/*()&'’"<>%;\\#]/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
+const ediNum = v => { const n = Math.round((+v || 0) * 100) / 100; return Number.isInteger(n) ? String(n) : String(n).replace('.', ','); };
+const ediEsc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const nccOk = s => /^\d{7}[A-Z]$/.test(String(s||'').trim().toUpperCase());
+function etat301Rows(co, annee, mois){
+  const P = co.paie, def = (P.impots||[]).find(t=>t.id==='i_its' || t.code==='ITS') || { bareme:[], reductions:[] }, m = new Map();
+  paiesOf(co).filter(x=>paieValidated(x) && +x.annee === +annee && +x.mois === +mois).forEach(x=>(x.bulletins||[]).forEach(b=>{
+    const o = m.get(b.empId) || { b, brut:0, avn:0, imposable:0, its:0, jours:0, exo:new Set() };
+    o.b = b; o.brut += +b.brut || 0; o.avn += +b.avantages || 0; o.imposable += +b.imposable || 0; o.jours += +b.jours || 0;
+    (b.imps||[]).forEach(t=>{ if (t.id==='i_its' || t.code==='ITS') o.its += (+t.sal||0) + (+t.pat||0); });
+    (b.lines||[]).forEach(l=>{ if (l.type !== 'retenue' && l.type !== 'deduction' && l.brut && !l.imp && l.montant) o.exo.add(l.libelle); });
+    m.set(b.empId, o);
+  }));
+  return [...m.values()].map(o=>{
+    const b = o.b, e = salariesOf(co).find(z=>z.id===b.empId) || {}, R0 = v => Math.round(v);
+    const brut = R0(o.brut), avn = R0(o.avn), imposable = R0(o.imposable), nonImp = Math.max(0, brut - imposable);
+    const itsBrut = R0(progressive(imposable, def.bareme)), ricf = R0(reductionFor(+b.parts || 1, def.reductions)), itsNet = Math.max(0, itsBrut - ricf), retenu = R0(o.its), ajust = retenu - itsNet;
+    const expat = (b.nationalite || e.nationalite) === 'expatrie', nat = e.natEdi || (expat ? '' : 'I');
+    const manque = [!e.cnps && !b.cnps ? 'n° CNPS' : '', !e.codeEmploi ? 'code emploi' : '', !nat ? 'nationalité' : '', !(e.sexe) ? 'sexe' : ''].filter(Boolean);
+    const champs = [
+      ['numero_cnps', ediTxt(b.cnps || e.cnps)], ['identite', ediTxt(b.nom || empName(e))], ['emploi_qualite', ediTxt(b.fonction || e.fonction)], ['code_emploi', e.codeEmploi || 'A'],
+      ['regime_general', e.regimeEdi === 'A' ? 'A' : 'G'], ['sexe', e.sexe === 'F' ? 'F' : 'M'], ['nationalite', nat || 'A'], ['loc_exp', expat ? 'E' : 'L'],
+      ['situation_famille', ['C','M','D','V'].includes(b.situation) ? b.situation : 'C'], ['nbre_enfants_charge_nat_cas', ediNum(b.enfants)], ['nbre_parts_igr', ediNum(b.parts || 1)],
+      ['nbre_jours_app_paiements', ediNum(Math.min(30, o.jours || 30))], ['mnt_sala_remune_acs', ediNum(brut - avn)], ['mnt_avtgs_nat_reglm', ediNum(avn)], ['mnt_avtgs_nat_reele', '0'],
+      ['sal_ttl_brut', ediNum(brut)], ['rev_non_imposable', ediNum(nonImp)], ['rev_brut_imposable', ediNum(imposable)], ['ricf', ediNum(ricf)], ['its_sal_brut', ediNum(itsBrut)],
+      ['its_sal_net', ediNum(itsNet)], ['ajustement', ajust ? ediNum(ajust) : ''], ['its_net_a_payer', ediNum(Math.max(0, itsNet + ajust))], ['mnt_indemnites', ediNum(nonImp)],
+      ['designation_indemnites', nonImp ? ediTxt([...o.exo].join(' ')).slice(0, 100) : '']];
+    return { empId:b.empId, nom:b.nom || empName(e), champs, manque, retenu, ajust, itsNet };
+  });
+}
+function etat301Xml(co, o){
+  const rows = etat301Rows(co, o.annee, o.mois);
+  const head = `<?xml version="1.0" encoding="UTF-8"?><EDI><informations><type>etat_301_mensuel</type><ncc>${ediEsc(String(o.ncc).trim().toUpperCase())}</ncc><codeTaxe>${ediEsc(o.codeTaxe)}</codeTaxe><mois>${+o.moisImpo}</mois><exercice>${+o.exercice}</exercice></informations><tableaux><tableau><donnees>`;
+  const lines = rows.map(r=>`<ligne>${r.champs.map(([c, v])=>`<champ><code>${c}</code><valeur>${ediEsc(v)}</valeur></champ>`).join('')}</ligne>`).join('');
+  return { xml:head + lines + '</donnees></tableau></tableaux></EDI>', rows };
+}
+function etat301Modal(mois){
+  const co = company(), y = +mois.slice(0,4), mo = +mois.slice(5,7), rows = etat301Rows(co, y, mo), cfg = co.paie.edi301 || {};
+  if (!rows.length) return toast(`Aucune paie validée pour ${MOIS[mo-1]} ${y}.`);
+  const manque = rows.filter(r=>r.manque.length), ecarts = rows.filter(r=>Math.abs(r.ajust) > 1);
+  const html = `<p>Annexe détaillée de l’ITS de ${esc(MOIS[mo-1])} ${y} : ${rows.length} salarié(s), ITS retenu ${fmt(rows.reduce((a,r)=>a+r.retenu,0))}. Le fichier XML s’importe sur e-impôts, à l’étape 3 de la déclaration (« Transmission des annexes détaillées par EDI »).</p>
+    <div class="grid"><label class="f"><span>NCC de l’entreprise</span><input id="e3ncc" value="${esc(co.ncc||'')}" placeholder="1234567A"></label>
+    <label class="f"><span>Code impôt (le même que sur e-impôts)</span><select id="e3tax">${EDI_TAXES.map(([k,l])=>`<option value="${k}" ${(cfg.codeTaxe||'ITS')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></label>
+    <label class="f"><span>Mois d’imposition</span><select id="e3mois">${MOIS.map((l,i)=>`<option value="${i+1}" ${i+1===mo?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Exercice</span><input id="e3ex" type="number" value="${y}"></label></div>
+    ${manque.length ? `<div class="alert warn">Fiches salarié incomplètes (complétez-les dans Paie › Salariés, onglet Informations professionnelles) : ${manque.map(r=>`${esc(r.nom)} (${esc(r.manque.join(', '))})`).join(' ; ')}. En attendant, le code emploi est mis à « A – Autre » et la nationalité à « A – Autre ».</div>` : ''}
+    ${ecarts.length ? `<div class="alert info">ITS retenu différent du barème pour ${ecarts.map(r=>esc(r.nom)).join(', ')} : l’écart figure dans la colonne Ajustement.</div>` : ''}
+    <p class="muted">Les caractères spéciaux (/, *, parenthèses, &, apostrophes) sont retirés des noms, comme le demande la DGI.</p>`;
+  modal('État 301 mensuel – fichier XML pour e-impôts', html, [{label:'Annuler'},{label:'Générer le fichier XML', kind:'primary', run: async w=>{
+    const ncc = w.querySelector('#e3ncc').value.trim().toUpperCase();
+    if (!nccOk(ncc)) throw new Error('Le NCC doit avoir le format 1234567A (7 chiffres et une lettre, sans espace ; ajoutez des 0 devant si besoin).');
+    const codeTaxe = w.querySelector('#e3tax').value, moisImpo = +w.querySelector('#e3mois').value, exercice = +w.querySelector('#e3ex').value;
+    const X = etat301Xml(co, { annee:y, mois:mo, ncc, codeTaxe, moisImpo, exercice });
+    co.paie.edi301 = { codeTaxe }; if (!co.ncc) co.ncc = ncc; await Store.saveCompany(co);
+    saveFile(`etat301_${ncc}_${exercice}_${String(moisImpo).padStart(2,'0')}.xml`, X.xml, 'application/xml');
+    audit('paie', `État 301 mensuel généré : ${MOIS[mo-1]} ${y}, ${X.rows.length} salarié(s)`, { module:'paie' });
+  }}], { wide:true });
+}
 function nfItemById(co, id){ return nfAll(co, currentUser()).find(x=>x.id===id); }
 document.addEventListener('click', e=>{
   const b = e.target.closest('[data-nf]'); if (!b) return; const co = company(), u = currentUser(); if (!co) return; const act = b.dataset.nf, id = b.dataset.id;
@@ -10659,6 +10727,7 @@ document.addEventListener('click', async e=>{
   case 'tva-liq': { const r = await postTvaLiquidation(co, b.dataset.mois); toast(`TVA liquidée : pièce ${r.piece}.`); render(); break; }
   case 'csv-dsf': exportDsf(); break;
   case 'csv-balance': exportBalance(); break;
+  case 'edi-301': etat301Modal(b.dataset.mois); break;
   case 'decl-petat': { const v = b.dataset.mois || ''; UI.filters.petat = { etat:b.dataset.etat, annee:v.slice(0,4), mois:v.length > 4 ? String(+v.slice(5,7)) : '', trim:'', emp:'', service:'', dept:'', cat:'' }; UI.route = 'paie_etats'; render(); break; }
   case 'lock-period': lockModal(); break;
   case 'immo-add': immoAddModal(); break;
