@@ -1813,6 +1813,18 @@ function syncArchive(x){
   try{ const a = JSON.parse(localStorage.getItem(SYNC_ARCH) || '[]'); a.unshift({ ts:nowIso(), by:userLabel(), ...x }); localStorage.setItem(SYNC_ARCH, JSON.stringify(a.slice(0, 50))); }
   catch(e){ toast('Archivage local impossible (espace plein) : la version écartée reste tracée dans le journal d’audit.', true); }
 }
+/* fiche entreprise supprimée sur ce poste mais modifiée sur le serveur : l’entreprise n’est plus dans la liste de ce poste,
+   les droits sont donc lus sur la version du serveur. Garder celle-ci (rétablir) : tout compte qui y a accès ;
+   garder la suppression : administrateur général ou administrateur de cette entreprise (le serveur vérifie aussi). */
+function syncLostCo(e, d){
+  const no = { may:false, mine:false };
+  if (!e || e.kind === 'meta' || e.coll !== 'entreprises' || !e.cid || companyById(e.cid) || !d || d.mine || !d.theirs || !d.srvOk) return no;
+  const u = currentUser(); if (!u || u.mustSetup) return no;
+  if (u.implicit) return { may:true, mine:true };
+  const co = trustAcces(clone(d.theirs)), a = co && co.acces && typeof co.acces === 'object' ? co.acces[u.id] : null;
+  if (!a) return no;
+  return { may:true, mine: isAdminG(u) || ['admin','admin_ent'].includes(a.role) };
+}
 async function syncPanel(){
   const list = [...Sync.pend.values()].filter(e=>e.coll !== 'audit').sort((a, b)=>String(a.since).localeCompare(String(b.since)));
   const confl = list.filter(e=>e.state === 'conflit'), errs = list.filter(e=>e.state === 'erreur'), waits = list.filter(e=>e.state === 'attente' || e.state === 'encours');
@@ -1823,14 +1835,14 @@ async function syncPanel(){
     html += `<h3>Conflits à résoudre</h3><p class="muted" style="font-size:.9em">Un même élément a été modifié ici et sur un autre poste. Rien n’a été écrasé. Choisissez la version à garder : l’autre est archivée sur ce poste et tracée dans le journal d’audit.</p>`;
     for (const e of confl){
       const d = await syncDescribe(e), G = isAdminG(currentUser());
-      const may = e.kind === 'meta' ? true : canCompany(e.cid), mayMine = e.kind === 'meta' ? G : may;
+      const lost = syncLostCo(e, d), may = e.kind === 'meta' ? true : canCompany(e.cid) || lost.may, mayMine = e.kind === 'meta' ? G : canCompany(e.cid) || lost.mine;
       html += `<div class="synccf"><strong>${esc(d.label)}</strong><br><small class="muted">Modifié sur ce poste par ${esc(e.by || '—')} le ${esc(frDateTime(e.ts))} · conflit détecté le ${esc(frDateTime(e.detectedAt))}</small>
         ${!d.readable && d.mineLost && d.srvOk && may ? '<p>La version de ce poste a été chiffrée avec une clé de l’entreprise qui n’existe plus (renouvellement de clé interrompu). Elle ne peut plus être lue : gardez la version du serveur. La version de ce poste reste archivée sur ce poste.</p>'
           : !d.readable ? '<p class="muted">Contenu chiffré : connectez-vous avec un compte autorisé sur cette entreprise pour le voir.</p>'
           : !d.mine ? '<p>Sur ce poste, l’élément a été <strong>supprimé</strong> ; sur le serveur il a été modifié.</p>'
           : !d.theirs ? '<p>Sur le serveur, l’élément a été <strong>supprimé</strong> ; sur ce poste il a été modifié.</p>'
           : `<div class="tablewrap"><table><thead><tr><th>Champ</th><th>Version de ce poste</th><th>Version du serveur</th></tr></thead><tbody>${syncDiff(d.mine, d.theirs).map(([k, a, b])=>`<tr><td>${esc(k)}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Contenus identiques.</td></tr>'}</tbody></table></div>`}
-        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${mayMine && d.readable ? `<button class="btn sm" data-act="sync-mine" data-k="${esc(e.key)}">Garder la version de ce poste</button>` : ''}${may && (d.readable || (d.mineLost && d.srvOk)) ? `<button class="btn secondary sm" data-act="sync-theirs" data-k="${esc(e.key)}">Garder la version du serveur</button>` : ''}${!may || (!d.readable && !(d.mineLost && d.srvOk)) || (e.kind === 'meta' && !G) ? '<small class="muted">Un utilisateur autorisé (administrateur pour les réglages généraux) doit choisir la version.</small>' : ''}</div></div>`;
+        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${mayMine && d.readable ? `<button class="btn sm" data-act="sync-mine" data-k="${esc(e.key)}"${!d.mine ? ` data-del="${esc(d.label)}"` : ''}>${!d.mine ? 'Garder la version de ce poste (suppression)' : 'Garder la version de ce poste'}</button>` : ''}${may && (d.readable || (d.mineLost && d.srvOk)) ? `<button class="btn secondary sm" data-act="sync-theirs" data-k="${esc(e.key)}">Garder la version du serveur</button>` : ''}${!may || !mayMine || (!d.readable && !(d.mineLost && d.srvOk)) || (e.kind === 'meta' && !G) ? '<small class="muted">Un utilisateur autorisé (administrateur pour les réglages généraux) doit choisir la version.</small>' : ''}</div></div>`;
     }
   }
   if (errs.length){
@@ -1852,8 +1864,8 @@ async function syncResolve(key, choice){
   const G = isAdminG(currentUser());
   if (choice === 'drop'){ if (e.state !== 'erreur') return; }
   else if (e.state !== 'conflit') return;
-  if (e.kind === 'meta' ? (choice === 'mine' && !G) : !canCompany(e.cid)) throw new Error('Vous n’êtes pas autorisé à résoudre ce conflit.');
-  const d = await syncDescribe(e);
+  const d = await syncDescribe(e), lost = syncLostCo(e, d);
+  if (e.kind === 'meta' ? (choice === 'mine' && !G) : !(canCompany(e.cid) || (choice === 'mine' ? lost.mine : lost.may))) throw new Error('Vous n’êtes pas autorisé à résoudre ce conflit.');
   const kept = choice === 'mine' ? d.mine : d.theirs, gone = choice === 'mine' ? d.theirs : d.mine;
   syncArchive({ key, label:d.label, choix:choice, ecarte: choice === 'mine' ? e.srv : e.data });
   const sum = o => o ? syncDiff(o, choice === 'mine' ? d.theirs : d.mine).map(([k, a])=>`${k}: ${a}`).join(' ; ').slice(0, 300) : 'supprimé';
@@ -10564,7 +10576,8 @@ document.addEventListener('click', async e=>{
   case 'sec-sess': { if (!isAdminG(currentUser())) break; const d = +b.dataset.v; if (!SESS_CHOICES.includes(d)) break; S.securite.sessionJours = d; Store.saveMeta(); audit('securite', `Durée des sessions mémorisées réglée sur ${d} jour(s)`, { companyId:'', module:'securite' }); render(); break; }
   case 'logout': audit('deconnexion', `Déconnexion de ${userLabel()}`, { companyId:'', module:'securite' }); await endSession(); break;
   case 'sync-open': await syncPanel(); break;
-  case 'sync-mine': await syncResolve(b.dataset.k, 'mine'); $('.modal-back')?.remove(); toast('Version de ce poste conservée : envoi en cours.'); break;
+  case 'sync-mine': if (b.dataset.del){ const k = b.dataset.k; confirmModal('Confirmer la suppression', `${esc(b.dataset.del)} sera supprimé sur le serveur, donc pour tous les utilisateurs et sur tous les postes. La version du serveur restera archivée sur ce poste et tracée dans le journal d’audit.`, 'Supprimer', async ()=>{ await syncResolve(k, 'mine'); $('.modal-back')?.remove(); toast('Suppression conservée : envoi en cours.'); }); break; }
+    await syncResolve(b.dataset.k, 'mine'); $('.modal-back')?.remove(); toast('Version de ce poste conservée : envoi en cours.'); break;
   case 'sync-theirs': confirmModal('Garder la version du serveur', 'La modification faite sur ce poste sera remplacée par celle du serveur. Elle restera archivée sur ce poste et tracée dans le journal d’audit.', 'Garder la version du serveur', async ()=>{ await syncResolve(b.dataset.k, 'theirs'); toast('Version du serveur conservée.'); }, ''); break;
   case 'sync-retry': { const x = Sync.pend.get(b.dataset.k); if (x){ x.state = 'attente'; x.err = ''; syncSave(); syncSchedule(50); } $('.modal-back')?.remove(); syncUI(); break; }
   case 'sync-drop': confirmModal('Abandonner la modification', 'Cette modification ne sera jamais envoyée au serveur. Elle reste archivée sur ce poste et tracée dans le journal d’audit.', 'Abandonner', async ()=>{ await syncResolve(b.dataset.k, 'drop'); }); break;
