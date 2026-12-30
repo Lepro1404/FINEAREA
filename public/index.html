@@ -15374,7 +15374,8 @@ body.login #main .fa-auth .btn[disabled]::before{content:"";width:16px;height:16
 .fn-trust{list-style:none;display:flex;flex-wrap:wrap;gap:8px 22px;margin:28px 0 0;padding:0;font-size:14px;color:#c9d6ee}
 .fn-trust li:before{content:"✓";color:var(--fo);font-weight:700;margin-right:7px}
 @media(max-width:860px){.fn-h .fn-hb{margin-left:auto}}
-@media(max-width:520px){.fn-hb .fn-btn{padding:8px 12px;font-size:13px}.fn-hb .fn-btn:not(.ol){display:none}.fn-logo img{height:42px}}
+@media(max-width:520px){.fn-hb .fn-btn{padding:8px 12px;font-size:13px;white-space:nowrap}.fn-logo img{height:42px}}
+@media(max-width:400px){.fn-h .fn-w{gap:10px;padding:0 14px}.fn-hb{gap:8px}.fn-hb .fn-btn{padding:7px 10px}.fn-logo img{height:38px}}
 /* pages d’accès épurées (connexion, mot de passe oublié) */
 .fa-auth.solo{grid-template-columns:1fr;background:linear-gradient(165deg,#0b2a5b 0%,#12408a 36%,#f3f6fb 36.2%)}
 .fa-auth.solo .fa-panel{align-items:center;min-height:100vh;min-height:100dvh;padding:32px 16px}
@@ -15396,14 +15397,13 @@ body.login #main .fa-auth .btn[disabled]::before{content:"";width:16px;height:16
  <header class="fn-h"><div class="fn-w">
   <a href="#fn-top" class="fn-logo"><span class="fn-lg">FINAREA</span></a>
   <nav class="fn-nav"><a href="#fn-top">Accueil</a><a href="#fn-fonc">Fonctionnalités</a><a href="#fn-apropos">À propos</a><a href="#fn-assist">Assistance</a></nav>
-  <div class="fn-hb"><button class="fn-btn ol" data-fa-go="login">Se connecter</button></div>
+  <div class="fn-hb"><button class="fn-btn ol" data-fa-go="login">Se connecter</button><button class="fn-btn" data-fa-go="signup">Créer un compte</button></div>
  </div></header>
  <section class="fn-hero" id="fn-top"><div class="fn-w">
   <div>
    <span class="fn-kick">FINAREA</span>
    <h1>La gestion financière de votre entreprise, simplifiée.</h1>
    <p>FINAREA réunit votre comptabilité, vos factures, votre caisse et votre trésorerie dans une plateforme unique et sécurisée. Chaque collaborateur accède uniquement aux entreprises et aux fonctions qui le concernent.</p>
-   <div class="fn-cta"><button class="fn-btn" data-fa-go="signup">Créer un compte</button></div>
    <ul class="fn-trust"><li>Données chiffrées par entreprise</li><li>Accès selon les rôles</li><li>SYSCOHADA révisé</li></ul>
   </div>
   <svg class="fn-ill" viewBox="0 0 440 340" role="img" aria-label="Tableau de bord financier">
