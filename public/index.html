@@ -3818,7 +3818,7 @@ function render(){
     if (!hasAdminAccount() && !Vault.on){ renderSetup(); return; }   // premier lancement : créer le compte administrateur (jamais sur une base déjà chiffrée)
     S.securite.loginActif = true; UI.session = null; try{ Store.saveMeta(); }catch(e){}   // l'identification est obligatoire
   }
-  if (!currentUser()){ renderLogin(); return; }
+  if (!currentUser()){ const keep = faKeep(); renderLogin(); faRestore(keep); return; }
   faCleanHash();
   if (currentUser().mustSetup){ renderFirstLogin(); return; }       // personnalisation obligatoire des accès
   if (!S.companies.length){ renderNoCompany(); return; }
@@ -5891,7 +5891,7 @@ function faGo(v, opts={}){
   UI.authView = v; UI.authMsg = opts.msg || ''; UI.authSent = ''; UI.authNoMail = false; if (v !== 'reset') UI.resetDone = null;
   if (opts.push !== false){ try{ const h = FA_HASH[v] || ''; if (location.hash !== h) history.pushState({ fa:v }, '', h || (location.pathname + location.search)); }catch(e){} }
   render(); try{ window.scrollTo(0, 0); }catch(e){}
-  if (v !== 'home') setTimeout(()=>{ const f = $({ login:'#lgLogin', signup:'#sgNom', forgot:'#fgId' }[v] || '#suNom') || $('#suNom'); if (f) f.focus({ preventScroll:true }); }, 40);
+  if (v !== 'home') faFocus({ login:'#lgLogin', signup:'#sgNom', forgot:'#fgId' }[v] || '#suNom', '#suNom');
 }
 function faCleanHash(){ try{ if (Object.values(FA_HASH).includes(location.hash)) history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
 window.addEventListener('popstate', ()=>{ if (!UI.ready || currentUser()) return; const v = faFromHash(); if (v !== 'done') FA.pending = null; UI.authView = v; UI.authMsg = ''; UI.authSent = ''; render(); });
@@ -5923,6 +5923,36 @@ function faShell(inner, wide, solo){
     <div class="fa-copy">© ${new Date().getFullYear()} FINAREA. Tous droits réservés.</div></div></section></div>`;
 }
 const faTyping = () => { const a = document.activeElement; return !!(a && $('#main').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); };
+/* curseur placé dans le premier champ à l’ouverture d’une page d’accès. Vérifié au moment de le placer : jamais si l’on a
+   déjà choisi un champ ou touché la page entre-temps (le curseur ne saute plus dans « Identifiant » pendant la saisie
+   du mot de passe), et jamais sur écran tactile, où il sauterait sous le doigt sans ouvrir le clavier. */
+let faTouchAt = 0;
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, ()=>{ faTouchAt = Date.now(); }, true));
+function faFocus(sel, alt){
+  const t = Date.now();
+  setTimeout(()=>{
+    if (faTouchAt > t || faTyping()) return;
+    try{ if (matchMedia('(pointer: coarse)').matches) return; }catch(e){}
+    const f = $(sel) || (alt && $(alt)); if (f) f.focus({ preventScroll:true });
+  }, 30);
+}
+/* page d’accès redessinée sans changer de page : ce qui était saisi (et le champ en cours) reste en place */
+function faKeep(){
+  if (!$('#main .fa-auth')) return null;
+  const a = document.activeElement, out = { view:UI.authView, focus: a && a.id && $('#main').contains(a) ? a.id : '', vals:[] };
+  try{ out.sel = out.focus ? [a.selectionStart, a.selectionEnd] : null; }catch(e){ out.sel = null; }
+  $('#main').querySelectorAll('input[id],select[id],textarea[id]').forEach(el=>{ if (el.type !== 'file' && el.type !== 'hidden') out.vals.push([el.id, el.type, el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value]); });
+  return out;
+}
+function faRestore(k){
+  if (!k || k.view !== UI.authView) return;
+  for (const [id, type, v] of k.vals){
+    const el = document.getElementById(id); if (!el || el.type !== type || !$('#main').contains(el)) continue;
+    if (type === 'checkbox' || type === 'radio') el.checked = v; else if (!el.value && v) el.value = v;
+  }
+  const f = k.focus && document.getElementById(k.focus);
+  if (f){ f.focus({ preventScroll:true }); try{ if (k.sel) f.setSelectionRange(k.sel[0], k.sel[1]); }catch(e){} }
+}
 /* ---------- serveur FINAREA : authentification vérifiée par le serveur ---------- */
 const srvOn = () => !!(Store.db && Store.db.__finarea);
 const FA_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -5984,7 +6014,7 @@ function renderLogin(){
       <button class="btn" data-act="login">Se connecter</button>
     </form>
     <p class="fa-alt">Vous n’avez pas encore de compte ? <a href="#" data-fa-go="signup">Créer un compte</a></p>`, false, true);
-  if (v === 'login' && !faTyping()) setTimeout(()=>$('#lgLogin')?.focus({ preventScroll:true }), 30);
+  if (v === 'login') faFocus('#lgLogin');
 }
 /* ---------- mot de passe oublié : e-mail avec lien sécurisé (serveur FINAREA) ---------- */
 function faForgotSrvPage(){
@@ -6005,7 +6035,7 @@ function faForgotSrvPage(){
       <button type="button" class="btn" data-act="fa-forgot">Envoyer le lien de réinitialisation</button>
     </form>
     <p class="fa-alt"><a href="#" data-fa-go="login">← Retour à la connexion</a></p>`, false, true);
-  if (!faTyping()) setTimeout(()=>$('#fgId')?.focus({ preventScroll:true }), 30);
+  faFocus('#fgId');
 }
 async function faForgotSrvSubmit(){
   const email = ($('#fgId')?.value || '').trim().toLowerCase(), btn = $('[data-act="fa-forgot"]');
@@ -6036,7 +6066,7 @@ function faResetPage(){
       <button type="button" class="btn" data-act="fa-reset">Enregistrer le nouveau mot de passe</button>
     </form>
     <p class="fa-alt"><a href="#" data-fa-go="login">← Retour à la connexion</a></p>`, false, true);
-  if (!faTyping()) setTimeout(()=>$('#rsPwd')?.focus({ preventScroll:true }), 30);
+  faFocus('#rsPwd');
 }
 document.addEventListener('input', e=>{
   const f = e.target.closest && e.target.closest('#rsForm'); if (!f) return;
@@ -6134,7 +6164,7 @@ function faForgotPage(){
   if (!sent){
     if (Vault.on && S.recovery) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="recovery">Super administrateur : utiliser la clé de secours</button>`;
     else if (Store.mode==='db' && Store.userCap) Store.userCap.isOwner().then(o=>{ if (o && $('#ownerReset')) $('#ownerReset').innerHTML = `<button class="btn ghost sm" data-act="owner-reset">Propriétaire : réinitialiser l’accès</button>`; }).catch(()=>{});
-    if (!faTyping()) setTimeout(()=>$('#fgId')?.focus({ preventScroll:true }), 30);
+    faFocus('#fgId');
   }
 }
 function faForgotSubmit(){
@@ -6356,7 +6386,7 @@ function renderSetup(){
       <button class="btn" data-act="setup-admin" style="width:100%">Créer le compte et ouvrir l’outil</button>
     </form>
     <p class="muted" style="margin-top:12px;font-size:.85em">Notez bien ce mot de passe : sans lui, personne ne pourra plus ouvrir l’outil sur cet appareil.</p>${TRANSFER_BLOCK()}`);
-  if (UI.authView !== 'home' && !faTyping()) setTimeout(()=>$('#suNom')?.focus({ preventScroll:true }), 30);
+  if (UI.authView !== 'home') faFocus('#suNom');
 }
 async function doSetupAdmin(){
   const nom = ($('#suNom')?.value||'').trim(), login = ($('#suLogin')?.value||'').trim().toLowerCase(), pwd = $('#suPwd')?.value||'', pwd2 = $('#suPwd2')?.value||'';
