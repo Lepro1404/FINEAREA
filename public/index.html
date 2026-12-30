@@ -8832,7 +8832,7 @@ function pgNotifications(){
   let body = '';
   if (sub==='feed'){ const rows = nfApply(act); body = nfOverview(u) + `<section class="card">${nfFilterBar()}${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Priorité</th><th>Notification</th><th>Module</th><th>Date</th><th>Statut</th><th></th></tr></thead><tbody>${rows.map(x=>nfRow(x,false)).join('')}</tbody></table></div>` : `<div class="muted" style="padding:14px 0">${all.length && (f.module||f.prio||f.statut||f.du||f.au||f.q) ? 'Aucune notification ne correspond aux filtres.' : 'Aucune notification en cours : tout est à jour.'}</div>`}</section>`; }
   else if (sub==='histo'){ const rows = nfApply(all.filter(x=>x.resolved || x.read)); body = `<section class="card"><p class="muted" style="margin-top:0">Alertes résolues automatiquement (facture payée, stock réapprovisionné…) et notifications déjà lues. L’historique des alertes est conservé 120 jours.</p>${nfFilterBar()}${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Priorité</th><th>Notification</th><th>Module</th><th>Date</th><th>État</th><th></th></tr></thead><tbody>${rows.map(x=>nfRow(x,true)).join('')}</tbody></table></div>` : '<div class="muted">Historique vide.</div>'}</section>`; }
-  else if (sub==='eche') body = `<section class="card"><div class="row"><h2 style="margin:0">Échéancier fiscal et administratif</h2><span class="spacer"></span>${can('compta')?'<button class="btn" data-nf="enew">Ajouter une échéance</button>':''}</div><p class="muted">Ce registre est tenu par vous : FINAREA ne connaît pas vos dates légales et n’en invente aucune. Chaque échéance déclenche un rappel avant sa date limite et une alerte urgente si elle est dépassée.</p>${nfEcheRows(co)}</section>`;
+  else if (sub==='eche') body = calHtml(co) + `<section class="card"><div class="row"><h2 style="margin:0">Échéancier fiscal et administratif</h2><span class="spacer"></span>${can('compta')?'<button class="btn" data-nf="enew">Ajouter une échéance</button>':''}</div><p class="muted">Vos autres obligations (attestations, documents, échéances propres à l’entreprise), tenues par vous. Chaque échéance déclenche un rappel avant sa date limite et une alerte urgente si elle est dépassée.</p>${nfEcheRows(co)}</section>`;
   else body = nfParams(co, u);
   return pageHead('Notifications', `${esc(co.nom)} · ${unread} non lue(s)`, acts) + seg + body;
 }
@@ -8890,6 +8890,124 @@ function echeRoll(co){
       dates.add(nd); added++; cur = { date:nd, fait:false }; } });
   return added > 0;
 }
+/* =====================================================================
+   CALENDRIER FISCAL ET SOCIAL (CÔTE D’IVOIRE)
+   Échéances calculées selon le régime, le rattachement fiscal et l’effectif ; dates reportées au jour ouvré suivant
+   (samedi, dimanche). Sources : calendrier fiscal et social 2026 (DGE le 10, DME et CDI le 15 ; TVA mensuelle au réel
+   normal, trimestrielle au réel simplifié, aucune pour la microentreprise ; CNPS et CMU dans les 15 jours qui suivent le
+   mois, ou le trimestre en dessous de 20 salariés ; dates annuelles : 15 février, 15 mars, 31 mars, 20 avril, 30 avril,
+   30 mai, 20 juin, 30 juin, 15 juillet, 20 septembre). Tout reste réglable : votre centre des impôts fait foi.
+   Préparée et payée sont reconnues dans Finarea ; déposée est confirmée par vous (le dépôt se fait sur e-impôts et e-CNPS).
+   ===================================================================== */
+const CAL_RATT = { DGE:['Direction des grandes entreprises (DGE)', 10], DME:['Direction des moyennes entreprises (DME)', 15], CDI:['Centre des impôts (CDI)', 15] };
+const calRegime = co => { const r = String(co.regime||''); return /normal/i.test(r) ? 'RNI' : /simplifi/i.test(r) ? 'RSI' : /micro/i.test(r) ? 'MICRO' : /synth|entreprenant/i.test(r) ? 'TEE' : 'RNI'; };
+function calCfg(co){
+  const c = co.calFiscal || {}, reg = calRegime(co), ratt = CAL_RATT[c.ratt] ? c.ratt : (reg === 'RNI' || reg === 'RSI' ? 'DME' : 'CDI');
+  const first = firstUseDate(co);
+  return { actif:c.actif !== false, reg, ratt, jour:(+c.jour >= 1 && +c.jour <= 28) ? +c.jour : CAL_RATT[ratt][1], cnps:['mensuel','trimestriel'].includes(c.cnps) ? c.cnps : 'auto',
+    dsf:['grand','petit','cac'].includes(c.dsf) ? c.dsf : 'petit', debut:/^\d{4}-\d{2}$/.test(c.debut||'') ? c.debut : (first ? first.slice(0,7) : today().slice(0,7)) };
+}
+function calOuvre(d){ const x = new Date(d + 'T12:00:00'); while (x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() + 1); return x.toISOString().slice(0,10); }
+const calAddM = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = (m - 1) + n; return `${y + Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2,'0')}`; };
+const calMoisLib = ym => `${MOIS[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`;
+function calEffectif(co){ return salariesOf(co).filter(e=>e.statut === 'actif' && e.contrat !== 'Prestataire').length; }
+/* liste des obligations dont la date limite tombe entre il y a 12 mois et dans 2 mois, à partir du mois de suivi */
+function calObligations(co){
+  const C = calCfg(co), t = today(), from = addDays(t, -366), to = addDays(t, 62), out = [];
+  if (!C.actif) return out;
+  const sal = calEffectif(co) > 0 || paiesOf(co).some(x=>paieValidated(x)), reel = C.reg === 'RNI' || C.reg === 'RSI';
+  const cnpsMens = C.cnps === 'mensuel' || (C.cnps === 'auto' && calEffectif(co) >= 20);
+  const add = (key, code, libelle, periode, du, type, note) => { if (du < from || du > to) return; out.push({ key, code, libelle, periode, du, type, note:note || '' }); };
+  for (let p = calAddM(t.slice(0,7), -13); p <= t.slice(0,7); p = calAddM(p, 1)){
+    if (p < C.debut) continue;
+    const nx = calAddM(p, 1), du = calOuvre(`${nx}-${String(C.jour).padStart(2,'0')}`), q = Math.ceil(+p.slice(5,7) / 3), finT = +p.slice(5,7) % 3 === 0;
+    if (co.assujetti && C.reg === 'RNI') add(`TVA|${p}`, 'TVA', 'Déclaration et paiement de la TVA', calMoisLib(p), du, 'fiscal');
+    if (co.assujetti && C.reg === 'RSI' && finT) add(`TVA|${p.slice(0,4)}-T${q}`, 'TVA', 'Déclaration et paiement de la TVA (trimestrielle)', `${q}${q===1?'er':'e'} trimestre ${p.slice(0,4)}`, du, 'fiscal');
+    if (sal) add(`ITS|${p}`, 'ITS', 'ITS, contribution employeur et FDFP', calMoisLib(p), du, 'fiscal');
+    if (reel && invoicesOf(co).some(i=>!isCancelled(i) && String(i.date||'').startsWith(p) && (i.groupes||[]).some(g=>(g.lines||[]).some(l=>/^Retenue à la source/.test(l.libelle||'') && +l.credit > 0)))) add(`RAS|${p}`, 'RAS', 'Retenues à la source sur prestataires', calMoisLib(p), du, 'fiscal');
+    if (C.reg === 'MICRO') add(`IME|${p}`, 'IME', 'Impôt des microentreprises', calMoisLib(p), du, 'fiscal', 'Date et périodicité à confirmer avec votre centre des impôts.');
+    if (C.reg === 'TEE') add(`TEE|${p}`, 'TEE', 'Taxe d’État de l’entreprenant', calMoisLib(p), du, 'fiscal', 'Date et périodicité à confirmer avec votre centre des impôts.');
+    if (sal && (cnpsMens || finT)) add(cnpsMens ? `CNPS|${p}` : `CNPS|${p.slice(0,4)}-T${q}`, 'CNPS', 'Cotisations CNPS et CMU', cnpsMens ? calMoisLib(p) : `${q}${q===1?'er':'e'} trimestre ${p.slice(0,4)}`, calOuvre(`${nx}-15`), 'cnps');
+  }
+  for (let y = +t.slice(0,4) - 1; y <= +t.slice(0,4) + 1; y++){
+    const an = (k, code, lib, md, type, cond, note) => { if (!cond) return; const du = calOuvre(`${y}-${md}`); if (du.slice(0,7) <= C.debut) return; add(`${k}|${y}`, code, lib, `Année ${y - (/DISA|REGITS|DSF|E301|RECAP/.test(k) ? 1 : 0)}`, du, type, note); };
+    an('REGITS', 'ITS', 'Régularisation annuelle de l’ITS', '02-15', 'fiscal', sal);
+    an('PAT1', 'PAT', 'Patente : déclaration et premier paiement', '03-15', 'fiscal', reel);
+    an('DISA', 'DISA', 'DISA – déclaration annuelle des salaires', '03-31', 'cnps', sal);
+    an('BIC1', 'BIC', 'Premier acompte d’impôt sur les bénéfices', '04-20', 'fiscal', reel);
+    an('RECAP', 'RECAP', 'Récapitulatifs annuels : contribution employeur, états 302 et 303', '04-30', 'fiscal', reel);
+    an('DSF', 'DSF', 'DSF – déclaration statistique et fiscale', C.dsf === 'grand' ? '04-30' : C.dsf === 'cac' ? '06-30' : '05-30', 'fiscal', reel);
+    an('E301', 'E301', 'État 301 – récapitulatif annuel des salaires', C.dsf === 'cac' ? '06-30' : '05-30', 'fiscal', reel && sal);
+    an('BIC2', 'BIC', 'Deuxième acompte d’impôt sur les bénéfices', '06-20', 'fiscal', reel);
+    an('PAT2', 'PAT', 'Patente : deuxième paiement', '07-15', 'fiscal', reel);
+    an('BIC3', 'BIC', 'Troisième acompte d’impôt sur les bénéfices', '09-20', 'fiscal', reel);
+  }
+  return out.sort((a,b)=>a.du.localeCompare(b.du)).map(o=>({ ...o, etat:calEtat(co, o) }));
+}
+/* ce que Finarea sait de chaque obligation */
+function calTvaPaye(co){                       // TVA due par liquidation et règlements du 4441, imputés du plus ancien au plus récent
+  const C = tvaCpt(co), liqs = tvaLiqOf(co).slice().sort((a,b)=>a.meta.tvaLiq.localeCompare(b.meta.tvaLiq)).map(r=>({ mois:r.meta.tvaLiq, du:round2(r.groupes[0].lines.filter(l=>String(l.compte)===C.due).reduce((a,l)=>a + (+l.credit||0) - (+l.debit||0), 0)) }));
+  let paye = 0; recordsOf(co).forEach(r=>{ if (r.meta && r.meta.tvaLiq) return; (r.groupes||[]).forEach(g=>g.lines.forEach(l=>{ if (String(l.compte)===C.due) paye += (+l.debit||0) - (+l.credit||0); })); });
+  const out = {}; liqs.forEach(x=>{ const pris = Math.min(Math.max(0, paye), x.du); paye -= pris; out[x.mois] = { du:x.du, reste:round2(x.du - pris) }; }); return out;
+}
+function calEtat(co, o){
+  const done = (co.calDone || {})[o.key], [k, p] = o.key.split('|');
+  const e = { depose:done || null, prep:false, paye:false, info:'' };
+  const mois = /-T\d$/.test(p) ? [1,2,3].map(i=>`${p.slice(0,4)}-${String((+p.slice(-1)-1)*3+i).padStart(2,'0')}`) : [p];
+  if (k === 'TVA'){
+    const L = new Set(tvaLiqOf(co).map(r=>r.meta.tvaLiq)), P = calTvaPaye(co);
+    e.prep = mois.every(m=>L.has(m));
+    if (e.prep){ const du = mois.reduce((a,m)=>a + (P[m]?.du || 0), 0), reste = mois.reduce((a,m)=>a + (P[m]?.reste || 0), 0); e.paye = reste <= 1; e.info = du > 0 ? `TVA due ${fmt(du)}${reste > 1 ? `, reste ${fmt(reste)}` : ''}` : 'Crédit de TVA : rien à payer, la déclaration reste à déposer'; }
+  } else if (k === 'ITS' || k === 'CNPS'){
+    const runs = paiesOf(co).filter(x=>paieValidated(x) && mois.includes(`${x.annee}-${String(x.mois).padStart(2,'0')}`));
+    e.prep = runs.length > 0 && mois.every(m=>runs.some(x=>`${x.annee}-${String(x.mois).padStart(2,'0')}` === m));
+    if (e.prep){ const orgs = k === 'ITS' ? ['DGI','FDFP'] : ['CNPS','CMU']; const dues = runs.flatMap(x=>paieOrgDues(co, x)).filter(d=>orgs.includes(d.org)); const reste = dues.reduce((a,d)=>a + d.reste, 0), du = dues.reduce((a,d)=>a + d.du, 0);
+      e.paye = reste <= 1; e.info = `${fmt(du)} à verser${reste > 1 ? `, reste ${fmt(reste)}` : ''}`; }
+  }
+  return e;
+}
+const calStatut = o => o.etat.depose ? ['good', 'Déposée'] : o.du < today() ? ['danger', 'En retard'] : o.etat.paye ? ['info', 'Payée, dépôt à confirmer'] : o.etat.prep ? ['info', 'Préparée'] : ['warn', 'À préparer'];
+function calHtml(co){
+  const C = calCfg(co), adm = canAdminCompany(co.id), ok = can('compta');
+  const sel = (k, v, opts) => `<select data-calcfg="${k}" ${adm?'':'disabled'} style="width:auto">${opts.map(([o,l])=>`<option value="${o}" ${String(o)===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  const list = calObligations(co), t = today();
+  const rows = list.filter(o=>!o.etat.depose || o.du >= addDays(t, -45));
+  return `<section class="card"><div class="row"><h2 style="margin:0">Calendrier fiscal et social – Côte d’Ivoire</h2><span class="spacer"></span><label class="check" style="width:auto"><input type="checkbox" data-calcfg="actif" ${C.actif?'checked':''} ${adm?'':'disabled'}><span>Suivre les déclarations</span></label></div>
+    <p class="muted">Échéances établies d’après votre régime (${esc(co.regime || 'non renseigné')}, Paramètres › Fiscalité), votre rattachement et vos salariés. Finarea reconnaît une déclaration préparée (TVA liquidée, paie validée) et payée (règlement enregistré). Le dépôt sur e-impôts ou e-CNPS se confirme ici, avec « Marquer déposée ». Les dates suivent le calendrier fiscal 2026 ; votre centre des impôts fait foi.</p>
+    <div class="row" style="flex-wrap:wrap;gap:10px">
+      <label class="f" style="width:auto"><span>Rattachement</span>${sel('ratt', C.ratt, Object.entries(CAL_RATT).map(([k,[l]])=>[k,l]))}</label>
+      <label class="f" style="width:auto"><span>Jour limite des déclarations mensuelles</span><input type="number" min="1" max="28" data-calcfg="jour" value="${C.jour}" ${adm?'':'disabled'} style="width:80px"></label>
+      <label class="f" style="width:auto"><span>CNPS</span>${sel('cnps', C.cnps, [['auto',`Selon l’effectif (${calEffectif(co)} salarié(s))`],['mensuel','Mensuelle'],['trimestriel','Trimestrielle']])}</label>
+      <label class="f" style="width:auto"><span>DSF</span>${sel('dsf', C.dsf, [['petit','Chiffre d’affaires sous 1 milliard (30 mai)'],['grand','Chiffre d’affaires d’1 milliard ou plus (30 avril)'],['cac','Comptes certifiés par un commissaire aux comptes (30 juin)']])}</label>
+      <label class="f" style="width:auto"><span>Suivi depuis</span><input type="month" data-calcfg="debut" value="${esc(C.debut)}" ${adm?'':'disabled'}></label></div>
+    ${!C.actif ? '<p class="muted">Suivi désactivé.</p>' : rows.length ? `<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Date limite</th><th>Déclaration</th><th>Période</th><th>Dans Finarea</th><th>Statut</th><th></th></tr></thead><tbody>
+      ${rows.map(o=>{ const [c, l] = calStatut(o); return `<tr class="${c==='danger'?'hot':''}"><td>${frDate(o.du)}</td><td><strong>${esc(o.libelle)}</strong>${o.note?`<br><small class="muted">${esc(o.note)}</small>`:''}</td><td>${esc(o.periode)}</td>
+        <td><small>${o.etat.prep ? '✓ préparée' : (['TVA','ITS','CNPS'].includes(o.code) ? '○ à préparer' : '—')}${o.etat.paye ? ' · ✓ payée' : ''}${o.etat.info ? `<br>${esc(o.etat.info)}` : ''}</small></td>
+        <td><span class="tag ${c}">${l}</span>${o.etat.depose ? `<br><small class="muted">le ${frDate(String(o.etat.depose.at).slice(0,10))}${o.etat.depose.ref ? ' · ' + esc(o.etat.depose.ref) : ''}</small>` : ''}</td>
+        <td style="white-space:nowrap">${ok ? (o.etat.depose ? `<button class="btn ghost sm" data-cal="undo" data-k="${esc(o.key)}">Annuler</button>` : `<button class="btn sm" data-cal="done" data-k="${esc(o.key)}">Marquer déposée</button>`) : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<p class="muted">Aucune échéance sur la période suivie.</p>'}
+    <p class="muted" style="margin-bottom:0">Si vous aviez saisi ces mêmes déclarations à la main dans l’échéancier ci-dessous, vous pouvez les supprimer pour éviter les doublons.</p></section>`;
+}
+/* rappels et retards dans la cloche (mêmes catégories que l’échéancier) */
+ALERT_SOURCES.push(co => { const out = [], cfg = alertCfg(co), t = today();
+  calObligations(co).filter(o=>!o.etat.depose).forEach(o=>{ const j = daysBetween(t, o.du), lib = `${o.libelle} (${o.periode})`;
+    if (j < 0) out.push({ cat:'eche_retard', subj:'cal:' + o.key, titre:`Déclaration en retard — ${lib}`, desc:`Date limite le ${frDate(o.du)}, ${-j} jour(s) de retard${o.etat.prep ? ', préparée dans Finarea' : ''}. Déposez-la sur ${o.type === 'cnps' ? 'e-CNPS' : 'e-impôts'}, puis marquez-la déposée.` });
+    else if (j <= cfg.rappelEche) out.push({ cat:'eche_proche', subj:'cal:' + o.key, titre:`${j === 0 ? 'Aujourd’hui' : 'Dans ' + j + ' jour(s)'} — ${lib}`, desc:`Date limite le ${frDate(o.du)}${o.etat.prep ? ' (préparée dans Finarea)' : ''}.` }); });
+  return out; });
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-cal]'); if (!b) return; const co = company(); if (!co || !can('compta')) return;
+  const k = b.dataset.k; co.calDone = co.calDone || {};
+  if (b.dataset.cal === 'done'){
+    modal('Déclaration déposée', `<p>Confirmez que la déclaration a été déposée sur la plateforme (e-impôts ou e-CNPS).</p><label class="f"><span>Référence ou n° de quittance (facultatif)</span><input id="calRef"></label>`,
+      [{label:'Annuler'},{label:'Marquer déposée', kind:'primary', run: async w=>{ co.calDone[k] = { at:nowIso(), by:userLabel(), ref:(w.querySelector('#calRef').value||'').trim().slice(0,80) }; await Store.saveCompany(co); audit('notifications', `Déclaration marquée déposée : ${k}`, { module:'notifications' }); alertScan(co, true); render(); }}]);
+  } else if (b.dataset.cal === 'undo'){ delete co.calDone[k]; Store.saveCompany(co); audit('notifications', `Dépôt annulé : ${k}`, { module:'notifications' }); alertScan(co, true); render(); }
+});
+document.addEventListener('change', async e=>{
+  const el = e.target.closest('[data-calcfg]'); if (!el) return; const co = company(); if (!co || !canAdminCompany(co.id)) return;
+  const f = el.dataset.calcfg, c = co.calFiscal = co.calFiscal || {};
+  if (f === 'actif') c.actif = el.checked; else if (f === 'jour') c.jour = Math.min(28, Math.max(1, Math.round(+el.value || 15))); else c[f] = el.value;
+  await Store.saveCompany(co); audit('parametres', `Calendrier des déclarations : ${f} modifié`, { companyId:co.id }); alertScan(co, true); render();
+});
 function nfItemById(co, id){ return nfAll(co, currentUser()).find(x=>x.id===id); }
 document.addEventListener('click', e=>{
   const b = e.target.closest('[data-nf]'); if (!b) return; const co = company(), u = currentUser(); if (!co) return; const act = b.dataset.nf, id = b.dataset.id;
