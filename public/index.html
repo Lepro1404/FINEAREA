@@ -676,7 +676,7 @@ label.busy{ opacity:.6; pointer-events:none; }
   <div class="content">
     <div class="topbar"><button data-act="nav-open" aria-label="Ouvrir le menu">Menu</button><span class="tt" id="topTitle"></span><span class="tb-sp"></span><button class="tb-bell tb-msg" id="msgBtn" type="button" data-act="go" data-r="messagerie" aria-label="Messagerie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="tb-badge" id="msgBadge" hidden></span></button><button class="tb-bell" id="bellBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg><span class="tb-badge" id="bellBadge" hidden></span></button><button class="tb-user" id="topUser" type="button" data-act="user-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Mon compte et déconnexion" hidden></button></div>
     <main id="main"></main>
-    <footer>Écritures établies selon le SYSCOHADA révisé. Toute écriture validée est scellée : elle ne se corrige que par une écriture d’annulation (extourne).</footer>
+    <footer id="appFoot">Écritures établies selon le SYSCOHADA révisé. Toute écriture validée est scellée : elle ne se corrige que par une écriture d’annulation (extourne).</footer>
   </div>
 </div>
 <input type="file" id="fileInput" class="sr" multiple accept=".pdf,image/*,.xlsx,.xls,.csv,.txt,.docx">
@@ -924,6 +924,7 @@ const DEFAULT_RULES = [
   ['A',"fourniture de bureau, fournitures de bureau, papeterie, ramette, cartouche, toner",'6055','Fournitures de bureau'],
   ['A',"petit matériel, outillage, outil",'6056','Petit matériel et outillage'],
   ['A',"fret, transitaire, dédouanement, transport sur achat",'6015','Frais sur achats'],
+  ['A',"restaurant, restauration, repas, réception, cocktail, traiteur",'6383','Réceptions'],
   ['A',"taxi, voyage, déplacement, billet d'avion, mission",'6181','Voyages et déplacements'],
   ['A',"loyer, location, bail",'622','Locations et charges locatives'],
   ['A',"entretien, réparation, maintenance, dépannage",'624','Entretien, réparations et maintenance'],
@@ -1140,6 +1141,11 @@ function upgradeCompany(co){
     co.regles.forEach(r=>{ if (String(r.compte) === '611' && /^transports? sur achats?$/i.test(String(r.libelle||'').trim())){ r.compte = '6015'; r.libelle = 'Frais sur achats'; } });
     co.migRegle6015 = nowIso();
   }
+  /* repas et réceptions : compte 6383 proposé (et l’alerte TVA non déductible de l’art. 372) */
+  if (!co.migRegle6383 && Array.isArray(co.regles)){
+    if (!co.regles.some(r=>String(r.compte) === '6383')) co.regles.push({ id:'r_6383', sens:'A', mots:'restaurant, restauration, repas, réception, cocktail, traiteur', compte:'6383', libelle:'Réceptions' });
+    co.migRegle6383 = '2026-12-31';   // valeur fixe : deux postes qui migrent en même temps écrivent la même chose
+  }
   if (!co.migPlan2017){
     if (co.comptes.autresAchat === '646') co.comptes.autresAchat = '648';
     if (co.comptes.autresVente === '447') co.comptes.autresVente = '446';
@@ -1232,8 +1238,9 @@ function lgFail(login){
 function lgOk(login){ const g = lgRead(); delete g['u:'+login]; if (g['*']) g['*'].n = 0; lgWrite(g); }
 /* --- verrouillage automatique après inactivité --- */
 const IDLE = { last: Date.now() };
-const IDLE_CHOICES = [5, 10, 15, 30];
-function idleMinutes(){ const m = +((S.securite || {}).inactivite); return IDLE_CHOICES.includes(m) ? m : 10; }
+const IDLE_CHOICES = [5, 10, 15, 30, 60, 240];
+function idleMinutes(){ const m = +((S.securite || {}).inactivite); return IDLE_CHOICES.includes(m) ? m : 30; }
+const idleLabel = m => m >= 60 ? `${m / 60} h` : `${m} min`;
 /* --- images sûres (logos) --- */
 const safeSrc = v => /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i.test(String(v||'')) ? String(v) : '';
 function currentUser(){
@@ -1749,7 +1756,49 @@ function syncErrText(err){
     : c === 'quota_exceeded' ? 'Espace de stockage en ligne plein.'
     : c === 'revoked' || c === 'not_granted' ? 'Accès en ligne retiré pour ce poste.' : (err && err.message) || 'Erreur inconnue.';
 }
+/* fiche entreprise : les notifications (alertes, lues par chacun) et les déclarations marquées déposées
+   changent sur chaque poste. Si les deux versions ne diffèrent que par ces champs, on les fusionne
+   sans rien demander : aucune alerte ni lecture n’est perdue. */
+const SYNC_AUTO_FIELDS = ['alertes', 'calDone'];
+function mergeAlertes(a, b){
+  const out = {}, A = isPlainObj(a) ? a : {}, B = isPlainObj(b) ? b : {};
+  for (const k of new Set([...Object.keys(A), ...Object.keys(B)])){
+    const x = A[k], y = B[k];
+    if (!x || !y){ out[k] = clone(x || y); continue; }
+    const tx = String(x.resolved || x.updated || x.created || ''), ty = String(y.resolved || y.updated || y.created || '');
+    const keep = clone(tx >= ty ? x : y);
+    keep.lu = { ...(x.lu || {}), ...(y.lu || {}) };
+    out[k] = keep;
+  }
+  return out;
+}
+async function syncAutoMerge(e){
+  try{
+    if (!e || e.kind !== 'doc' || e.coll !== 'entreprises' || e.state !== 'conflit' || !e.data || !e.srv) return false;
+    const d = await syncDescribe(e); if (!d.readable || !d.mine || !d.theirs) return false;
+    const keys = [...new Set([...Object.keys(d.mine), ...Object.keys(d.theirs)])].filter(k=>!['_rev','companyId','id'].includes(k) && !jeq(d.mine[k], d.theirs[k]));
+    if (!keys.every(k=>SYNC_AUTO_FIELDS.includes(k))) return false;   // contenus identiques, ou seules les notifications diffèrent
+    const co = companyById(e.cid); if (!co || !canCompany(co.id)) return false;
+    const merged = clone(d.theirs);
+    merged.alertes = mergeAlertes(d.mine.alertes, d.theirs.alertes);
+    merged.calDone = { ...(isPlainObj(d.theirs.calDone) ? d.theirs.calDone : {}), ...(isPlainObj(d.mine.calDone) ? d.mine.calDone : {}) };
+    if (!Object.keys(merged.calDone).length && d.mine.calDone === undefined && d.theirs.calDone === undefined) delete merged.calDone;
+    e.base = e.srvRev || null; e.state = 'attente'; delete e.srv; delete e.srvRev; Sync.warned.delete(e.key);
+    for (const k of SYNC_AUTO_FIELDS){ if (merged[k] === undefined) delete co[k]; else co[k] = merged[k]; }
+    await Store.saveCompany(co);
+    syncSave(); syncUI(); scheduleRender();
+    return true;
+  }catch(x){ return false; }
+}
 function syncOnConflict(e){
+  if (e && e.kind === 'doc' && e.coll === 'entreprises' && !e.autoTried){
+    e.autoTried = true;
+    syncAutoMerge(e).then(ok=>{ delete e.autoTried; if (!ok) syncWarnConflict(e); });
+    return;
+  }
+  syncWarnConflict(e);
+}
+function syncWarnConflict(e){
   audit('conflit', `Conflit détecté : ${SYNC_LABELS[e.coll] || 'Réglages généraux'} modifié(e) sur un autre poste pendant que ce poste le modifiait. Aucune version n’a été écrasée.`, { companyId: e.cid && canCompany(e.cid) ? e.cid : '', module:'synchronisation' });
   if (!Sync.warned.has(e.key)){ Sync.warned.add(e.key); toast('Conflit de modification détecté : aucune donnée n’a été écrasée. Cliquez sur l’indicateur en bas à droite pour choisir la version à garder.', true); }
 }
@@ -1915,7 +1964,7 @@ function saveLocal(){
 function applyMeta(d){
   d = clone(d || {});                     // copie : l’état en mémoire ne partage jamais d’objet avec l’image de la base
   S.prefs = {...defaultPrefs(), ...(d.prefs||{})};
-  S.securite = {loginActif:false, chiffrement:false, inactivite:10, ...(d.securite||{})};
+  S.securite = {loginActif:false, chiffrement:false, inactivite:30, ...(d.securite||{})};
   if (!S.securite.chiffrement && Object.values(RAW.docs.entreprises||{}).some(x=>x && x.e !== undefined)){ S.securite.chiffrement = true; UI.tamper = true; }
   S.roles = {...defaultRoles(), ...(d.roles||{})}; S.roles.admin = defaultRoles().admin;
   ['accueil','medecin','infirmier','technicien','biologiste','pharmacien','caissier_cli'].forEach(k=>{ delete S.roles[k]; });   // anciens profils du module clinique retiré
@@ -3793,6 +3842,7 @@ document.addEventListener('click', e=>{
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('userMenu')){ userMenuClose(); document.getElementById('topUser')?.focus(); } });
 
 function renderShell(){
+  { const ft = document.getElementById('appFoot'); if (ft) ft.hidden = !!(UI.session && S.currentCompany && !can('compta') && !can('factures') && !can('gestion')); }   // mention comptable masquée aux comptes sans comptabilité ni facturation
   const co = company(), u = currentUser();
   $('#sideCo').innerHTML = `
     <div class="logo ${S.logos[co.id]?.data?'':'initials'}">${logoImg(co) || esc(initials(co.nom))}</div>
@@ -4067,7 +4117,7 @@ function cardHtml(d){
         <label class="f"><span>Désignation</span><textarea data-f="designation" rows="2">${esc(d.designation)}</textarea></label>
         ${lignesEdit}
         <div class="grid g3">${numf('ht','Montant HT', d.emise)}${numf('tva','TVA', d.emise)}${numf('autres','Autres taxes')}${numf('ttc','Montant TTC', d.emise)}</div>
-        ${TYPES[d.type]?.sens==='A' && +d.tva && assujEff(co) ? `<label class="check"><input type="checkbox" data-f="tvaNonDed" ${d.tvaNonDed?'checked':''}><span>TVA non déductible (CGI art. 372 et 373) : l’ajouter à la charge</span></label>` : ''}
+        ${TYPES[d.type]?.sens==='A' && assujEff(co) ? `<label class="check tvand-row"${+d.tva ? '' : ' style="display:none"'}><input type="checkbox" data-f="tvaNonDed" ${d.tvaNonDed?'checked':''}><span>TVA non déductible (CGI art. 372 et 373) : l’ajouter à la charge</span></label>` : ''}
         ${retApplies(d) ? `<div class="grid g3"><label class="f"><span>Retenue à la source (prestataire)</span><select data-f="retCode">${RET_SOURCE.map(([c,l,t])=>`<option value="${c}" ${(d.retCode||'')===c?'selected':''}>${esc(l)}${t?` — ${String(t).replace('.',',')} %`:''}</option>`).join('')}</select></label>${d.retCode ? `<label class="f"><span>Taux de retenue (%)</span><input class="num" data-f="retTaux" type="number" step="any" min="0" value="${d.retTaux===''||d.retTaux==null?'':esc(d.retTaux)}" placeholder="${esc(String((RET_SOURCE.find(r=>r[0]===d.retCode)||[])[2]??''))}"></label>` : ''}</div>` : ''}
         <div class="row" style="margin:2px 0 10px">
           ${d.emise?'':`<button class="btn ghost sm" data-act="calc-tva">Calculer la TVA à ${esc(co.tva)} %</button>`}
@@ -4173,6 +4223,7 @@ function updateSide(card, d){
   const vb = card.querySelector('[data-act="inv-validate"]'); if (vb) vb.disabled = r.blocked;
   const src = card.querySelector('.src'); if (src) src.textContent = `Compte ${SOURCE_TXT[d.compteSource]||''}${d.compteDetail?` (« ${d.compteDetail} »)`:''}.`;
   ['compte','compteLibelle','ht','tva','ttc'].forEach(f=>{ const el = card.querySelector(`[data-f="${f}"]`); if (el && el !== document.activeElement) el.value = d[f] ?? ''; });
+  const nd = card.querySelector('.tvand-row'); if (nd) nd.style.display = +d.tva ? '' : 'none';   // case « TVA non déductible » dès qu’une TVA est saisie
 }
 /* =====================================================================
    19. GESTION DES FACTURES
@@ -5752,7 +5803,8 @@ function pgUtilisateurs(){
       <div class="tablewrap"><table><thead><tr><th>Entreprise</th><th>Concerne</th><th></th></tr></thead><tbody>${UI.keyAlerts.map(a=>`<tr><td>${esc(a.co)}</td><td>${esc(a.label)}</td><td>${canAdminCompany(a.cid) && (a.who!=='_recovery' || G) ? `<button class="btn ghost sm" data-act="sec-approve" data-co="${esc(a.cid)}" data-who="${esc(a.who)}">Approuver la nouvelle clé</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     <section class="card"><h2>3. Session et mots de passe</h2>
       <p class="lead">Verrouillage automatique de la session après une période sans activité : les clés et les données déchiffrées sont effacées de la mémoire.</p>
-      <div class="seg" role="group" aria-label="Délai d’inactivité">${IDLE_CHOICES.map(m=>`<button data-act="sec-idle" data-v="${m}" class="${idleMinutes()===m?'on':''}">${m} min</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Délai d’inactivité">${IDLE_CHOICES.map(m=>`<button data-act="sec-idle" data-v="${m}" class="${idleMinutes()===m?'on':''}">${idleLabel(m)}</button>`).join('')}</div>
+      <p class="muted" style="font-size:.88em;margin-top:6px">Une fois la session verrouillée, la messagerie ne reçoit plus ni messages ni appels. Pendant un appel, la session ne se verrouille jamais. Sur un appareil personnel, « Se souvenir de moi » à la connexion garde la session ouverte (durée ci-dessous).</p>
       <p class="lead" style="margin-top:14px">Durée maximale d’une session mémorisée (« Se souvenir de moi »), après laquelle un nouveau mot de passe est demandé :</p>
       <div class="seg" role="group" aria-label="Durée des sessions mémorisées">${SESS_CHOICES.map(d=>`<button data-act="sec-sess" data-v="${d}" class="${sessionDays()===d?'on':''}">${d} jour${d>1?'s':''}</button>`).join('')}</div>
       <ul class="muted" style="font-size:.9em;margin-top:12px">
@@ -6022,6 +6074,7 @@ function renderLogin(){
       <label class="f"><span>Identifiant</span><input id="lgLogin" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Votre identifiant"></label>
       <label class="f" style="margin-bottom:8px"><span>Mot de passe</span>${faPwField('lgPwd', 'current-password', 'Votre mot de passe')}</label>
       <div class="fa-row"><label class="check"><input type="checkbox" id="lgRem"><span>Se souvenir de moi</span></label><a href="#" data-fa-go="forgot">Mot de passe oublié ?</a></div>
+      <small class="fa-hint">Sur votre appareil personnel, cochez « Se souvenir de moi » pour rester connecté et recevoir messages et appels même sans activité.</small>
       <div id="lgErr" aria-live="assertive"></div>
       <button class="btn" data-act="login">Se connecter</button>
     </form>
@@ -6229,6 +6282,8 @@ function faSignupPage(){
         <label class="f"><span>Numéro RCCM</span><input id="sgRccm" autocomplete="off" maxlength="40" placeholder="ex. CI-ABJ-2024-B-12345"><small class="fa-hint">Facultatif pour une association.</small></label></div>
       <div class="fa-g2"><label class="f"><span>N° compte contribuable (NCC)</span><input id="sgNcc" autocomplete="off" maxlength="30" placeholder="facultatif"></label>
         <label class="f"><span>Capital social</span><input id="sgCapital" autocomplete="off" maxlength="40" placeholder="facultatif, ex. 1 000 000 FCFA"></label></div>
+      <div class="fa-g2"><label class="f"><span>Régime d’imposition</span><select id="sgRegime"><option value="">Choisir…</option><option value="Synthétique">Entreprenant (taxe d’État) – chiffre d’affaires jusqu’à 50 M</option><option value="Microentreprise">Microentreprise – de 50 à 200 M</option><option value="Réel simplifié">Réel simplifié (RSI) – de 200 à 500 M</option><option value="Réel normal">Réel normal (RNI) – plus de 500 M</option></select><small class="fa-hint">Celui de votre attestation fiscale ; à défaut, d’après le chiffre d’affaires annuel TTC. Modifiable ensuite dans Paramètres.</small></label>
+        <label class="f"><span>Service des impôts de rattachement</span><select id="sgRatt"><option value="">Je ne sais pas encore</option><option value="DGE">Direction des grandes entreprises (DGE)</option><option value="DME">Direction des moyennes entreprises (DME)</option><option value="CDI">Centre des impôts (CDI)</option></select><input id="sgCentre" autocomplete="off" maxlength="60" placeholder="Nom du centre, ex. CDI Cocody (facultatif)" style="margin-top:6px"></label></div>
       <div class="fa-g2"><label class="f"><span>Adresse du siège</span><input id="sgAdr" autocomplete="street-address" maxlength="120" placeholder="Rue, quartier"></label>
         <label class="f"><span>Ville</span><input id="sgVille" autocomplete="address-level2" maxlength="60"></label></div>
       <div class="fa-g2"><label class="f"><span>E-mail de l’entreprise</span><input id="sgCoMail" type="email" autocomplete="off" maxlength="120" placeholder="contact@entreprise.com"></label>
@@ -6292,6 +6347,7 @@ async function faSignupSubmit(){
   const nom = v('sgNom').slice(0, 60), prenom = v('sgPrenom').slice(0, 60), email = v('sgMail').toLowerCase(), tel = v('sgTel').slice(0, 30);
   const login = v('sgLogin').toLowerCase(), pwd = w.querySelector('#sgPwd').value, pwd2 = w.querySelector('#sgPwd2').value;
   const coNom = v('sgCo').slice(0, 80), act = v('sgAct'), pays = COUNTRIES[v('sgPays')] ? v('sgPays') : 'CI', coTel = v('sgCoTel').slice(0, 30);
+  const regime = v('sgRegime'), ratt = CAL_RATT[v('sgRatt')] ? v('sgRatt') : '', centre = v('sgCentre').slice(0, 60);
   const forme = v('sgForme'), rccm = v('sgRccm').slice(0, 40), ncc = v('sgNcc').slice(0, 30), capitalSocial = v('sgCapital').slice(0, 40), adresse = v('sgAdr').slice(0, 120), ville = v('sgVille').slice(0, 60), coMail = v('sgCoMail').toLowerCase().slice(0, 120);
   /* protections contre les inscriptions automatisées ou abusives (reprises de l’inscription existante) */
   if (v('sgSite') || Date.now() - FA.opened < 3000) return fail('Inscription refusée. Réessayez dans quelques secondes.');
@@ -6313,6 +6369,7 @@ async function faSignupSubmit(){
   if (!act) return fail('Choisissez le type d’activité de l’entreprise.', 'sgAct');
   if (!FA_FORMES.some(([k])=>k === forme)) return fail('Choisissez la forme juridique de l’entreprise.', 'sgForme');
   if (forme !== 'Association' && rccm.length < 4) return fail('Indiquez le numéro RCCM de l’entreprise.', 'sgRccm');
+  if (!['Synthétique','Microentreprise','Réel simplifié','Réel normal'].includes(regime)) return fail('Choisissez le régime d’imposition de l’entreprise.', 'sgRegime');
   if (adresse.length < 3) return fail('Indiquez l’adresse du siège de l’entreprise.', 'sgAdr');
   if (!ville) return fail('Indiquez la ville du siège.', 'sgVille');
   if (!pzEmailOk(coMail)) return fail('Adresse e-mail de l’entreprise invalide.', 'sgCoMail');
@@ -6321,7 +6378,7 @@ async function faSignupSubmit(){
   FA.busy = true; $('#sgErr').innerHTML = ''; if (btn){ btn.disabled = true; btn.textContent = 'Création de votre espace…'; }
   let u;
   if (srvOn()){
-    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel, ident:{ forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail } }); }
+    try{ u = await faSignupServer({ nom, prenom, email, tel, login, pwd, coNom, pays, act, coTel, ident:{ forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail, regime, centre, ...(ratt ? { calFiscal:{ ratt } } : {}) } }); }
     catch(e){ return fail(e.message || String(e), e.field); }
   }
   else try{
@@ -6330,7 +6387,7 @@ async function faSignupSubmit(){
     await setPassword(u, pwd);
     const co = newCompany(coNom, pays);
     co.modules = faModules(act); co.secteur = act; co.tel = coTel;
-    Object.assign(co, { forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail });
+    Object.assign(co, { forme, rccm, ncc, capitalSocial, adresse, ville, email:coMail, regime, centre }); if (ratt) co.calFiscal = { ...(co.calFiscal || {}), ratt };
     co.activite = { industrie:'production', agriculture:'production', commerce:'commerce' }[act] || 'services';
     co.comptes.produitDefaut = { commerce:'701', services:'706', production:'702' }[co.activite];
     co.acces = { [u.id]:{ role:'admin_ent' } }; u.acces = { [co.id]:'admin_ent' }; u.orgId = co.id;
@@ -7495,6 +7552,7 @@ function computeBulletin(co, x, e){
   else if (+P.smig > 0 && base > 0 && base < +P.smig) anomalies.push({s:'warn', m:`Salaire de base inférieur au SMIG paramétré (${fmt(+P.smig)}).`});
   const mode = modeById(co, e.modePaiement);
   if (mode && (mode.types||[]).includes('banque') && !e.rib) anomalies.push({s:'warn', m:'Paiement par virement sans RIB sur la fiche.'});
+  if (!statut && transpRub(P) && !lines.some(l=>l.code==='TRANSP' && l.montant > 0)) anomalies.push({s:'warn', m:`Aucune indemnité de transport : elle est due à tout salarié (minimum ${fmt(transpMinimum(co))} par mois pour ${co.ville || 'Abidjan'}). Ajoutez la rubrique « Indemnité de transport » dans les éléments permanents de la fiche.`});
   const D = brut + cotPat + impPat, C = avantages + retenues + cotSal + impSal + net + cotPat + impPat;
   if (Math.abs(D - C) > 1) anomalies.push({s:'danger', m:`Incohérence de calcul : ${fmt(D)} ≠ ${fmt(C)}.`});
   return { empId:e.id, numero:'', matricule:e.matricule, nom:empName(e), fonction:e.fonction||'', service:e.service||'', departement:e.departement||'', categorie:e.categorie||'', echelon:e.echelon||'',
@@ -7838,12 +7896,16 @@ function pgSalaries(){
   ${list.length ? list.map(e=>`<tr class="${e.statut!=='actif'?'cancel':''}"><td>${esc(e.matricule)}</td><td><strong>${esc(empName(e))}</strong></td><td>${esc(e.fonction)}</td><td>${esc(e.service)}</td><td>${esc(e.contrat)}</td><td>${frDate(e.embauche)}</td><td class="n">${fmt(e.salaireBase)}</td><td>${esc(modeById(co, e.modePaiement)?.libelle||'')}</td><td>${e.statut==='actif'?'<span class="tag good">Actif</span>':'<span class="tag mute">Inactif</span>'}</td><td><button class="btn ghost sm" data-act="sal-open" data-id="${e.id}">Fiche</button></td></tr>`).join('') : '<tr><td colspan="10" class="muted">Aucun salarié.</td></tr>'}
   </tbody></table></div></section>`;
 }
+/* indemnité de transport : minimum par ville (arrêté 2020-012/MEPS/CAB, depuis le 1er août 2019), exonérée jusqu’au montant de la rubrique */
+const transpRub = P => (P.rubriques||[]).find(r=>r.code==='TRANSP' && r.actif!==false) || null;
+const transpMinimum = co => /abidjan/i.test(co.ville||'') ? 30000 : /bouak/i.test(co.ville||'') ? 24000 : (co.ville ? 20000 : 30000);
 function salarieModal(existing){
   const co = company(), P = co.paie, ro = !can('salaries');
   const e = existing ? clone(existing) : { id:uid(), companyId:co.id, matricule:'', nom:'', prenoms:'', naissance:'', sexe:'M', situation:'C', enfants:0, ayantsDroit:'', adresse:'', tel:'', email:'',
     fonction:'', service:'', departement:'', etablissement:P.etablissements[0]||'', embauche:today(), sortie:'', contrat:'CDI', categorie:'', echelon:'', statut:'actif', nationalite:'national',
     salaireBase:0, modePaiement:'virement', banque:'', rib:'', journalPaiement:'', cnps:'', fiscal:'', elements:[], prets:[], createdAt:nowIso(), createdBy:userLabel() };
   e.elements = e.elements || []; e.prets = e.prets || [];
+  if (!existing){ const tr = transpRub(P); if (tr) e.elements.push({ rub:tr.id, montant:transpMinimum(co) }); }   // indemnité de transport proposée d’office
   let tab = 'id';
   const w = modal(existing ? `Salarié ${esc(e.matricule)} — ${esc(empName(e))}` : 'Nouveau salarié', '<div id="seT"></div><div id="seB" style="margin-top:12px"></div>', [], {wide:true, sticky:true});
   const body = w.querySelector('#seB'), acts = w.querySelector('.modal-actions');
@@ -8773,7 +8835,7 @@ const ALERT_SOURCES = [
       if (p.statut==='retard') out.push({ cat:V?'fv_retard':'fa_retard', subj:i.id, titre:`${V?'Facture client':'Facture fournisseur'} en retard : ${i.numero}`, desc:`${i.tiers} · reste ${fmt(p.reste)} ${co.devise} · ${p.retard} jour(s) de retard (échéance ${frDate(p.due)})`, prio:p.retard > 30 && alertBasePrio(co, V?'fv_retard':'fa_retard')==='warn' ? 'urg' : null });
       else if (p.jours >= 0 && p.jours <= cfg.rappel) out.push({ cat:V?'fv_echeance':'fa_echeance', subj:i.id, titre:`Échéance ${p.jours===0?'aujourd’hui':'dans '+p.jours+' jour(s)'} : ${i.numero}`, desc:`${who} · reste ${fmt(p.reste)} ${co.devise} · échéance ${frDate(p.due)}` });
     }); return out; },
-  co => { const out = [], dr = S.drafts.filter(d=>d.companyId===co.id && d.dtype==='facture' && d.status!=='lecture');
+  co => { const out = [], dr = S.drafts.filter(d=>d.companyId===co.id && d.dtype==='facture' && d.status!=='lecture' && !(d.emise && !(+d.ttc)));   // une facture tout juste ouverte, encore vide, n’est pas « en attente »
     if (dr.length) out.push({ cat:'draft_attente', subj:'all', titre:`${dr.length} facture(s) importée(s) en attente de validation`, desc:'Rien n’est comptabilisé tant que ces pièces ne sont pas validées.' });
     if (!ALERT_T.heavy) return out;
     const an = dr.filter(d=>{ try{ const r = computeEcritures(d, co); return r.blocked || r.alerts.some(a=>a.s==='danger'); }catch(e){ return false; } });
@@ -8815,7 +8877,10 @@ function alertScan(co, force){
   found.forEach((a, key)=>{ const cur = al[key], cat = ALERT_CATS[a.cat];
     if (!cur || cur.resolved){ al[key] = { key, cat:a.cat, module:cat[0], prio:a.prio, titre:a.titre, desc:a.desc, created:now, updated:now, resolved:null, lu:{} }; }
     else if (cur.titre !== a.titre || cur.desc !== a.desc || cur.prio !== a.prio){ if (ALERT_RANK[a.prio] > ALERT_RANK[cur.prio]) cur.lu = {}; Object.assign(cur, { titre:a.titre, desc:a.desc, prio:a.prio, updated:now }); } });
-  Object.values(al).forEach(cur=>{ if (!cur.resolved && !found.has(cur.key) && (ALERT_T.heavy || !['draft_anomalie'].includes(cur.cat) && !/^compta_incoh:(?!chaine)/.test(cur.key))) cur.resolved = now; });
+  /* une alerte n’est close que par un poste qui voit les données de sa catégorie : un compte limité
+     (technicien, caissier…) ne doit pas fermer les alertes des modules qui lui sont fermés */
+  const mayClose = cat => { const c = ALERT_CATS[cat]; if (!c || !can(c[3], co.id)) return false; if (/^stock_/.test(cat) && !stockOn(co.id)) return false; return true; };
+  Object.values(al).forEach(cur=>{ if (!cur.resolved && !found.has(cur.key) && mayClose(cur.cat) && (ALERT_T.heavy || !['draft_anomalie'].includes(cur.cat) && !/^compta_incoh:(?!chaine)/.test(cur.key))) cur.resolved = now; });
   const lim = addDays(today(), -120); Object.values(al).filter(x=>x.resolved && x.resolved.slice(0,10) < lim).forEach(x=>delete al[x.key]);
   const res = Object.values(al).filter(x=>x.resolved).sort((a,b)=>b.resolved.localeCompare(a.resolved)); res.slice(400).forEach(x=>delete al[x.key]);
   if (rolled || JSON.stringify(al) !== before){ Store.saveCompany(co); return true; } return false;
@@ -9275,7 +9340,7 @@ function etat301Modal(mois){
     <label class="f"><span>Mois d’imposition (mois du dépôt)</span><select id="e3mois">${MOIS.map((l,i)=>`<option value="${i+1}" ${i+1===dep.mois?'selected':''}>${l}</option>`).join('')}</select></label>
     <label class="f"><span>Exercice</span><input id="e3ex" type="number" value="${dep.annee}"></label></div>
     <p class="muted">Salaires de ${esc(MOIS[mo-1].toLowerCase())} ${y} déclarés au titre de ${esc(MOIS[dep.mois-1].toLowerCase())} ${dep.annee}, le mois du dépôt sur e-impôts. Vous pouvez le changer avant de générer le fichier.</p>
-    ${manque.length ? `<div class="alert warn">Fiches salarié incomplètes (complétez-les dans Paie › Salariés, onglet Informations professionnelles) : ${manque.map(r=>`${esc(r.nom)} (${esc(r.manque.join(', '))})`).join(' ; ')}. En attendant, le code emploi est mis à « A – Autre » et la nationalité à « A – Autre ».</div>` : ''}
+    ${manque.length ? `<div class="alert warn">Fiches salarié incomplètes (complétez-les dans Paie › Salariés, onglet Informations professionnelles) : ${manque.map(r=>`${esc(r.nom)} (${esc(r.manque.join(', '))})`).join(' ; ')}.${(()=>{ const all = manque.flatMap(r=>r.manque), t = []; if (all.includes('code emploi')) t.push('le code emploi manquant est mis à « A – Autre »'); if (all.includes('nationalité')) t.push('la nationalité manquante est mise à « A – Autre »'); if (all.includes('n° CNPS')) t.push('le n° CNPS reste vide, ce que e-impôts peut refuser'); return t.length ? ' En attendant, ' + t.join(', ') + '.' : ''; })()}</div>` : ''}
     ${ecarts.length ? `<div class="alert info">ITS retenu différent du barème pour ${ecarts.map(r=>esc(r.nom)).join(', ')} : l’écart figure dans la colonne Ajustement.</div>` : ''}
     <p class="muted">Les caractères spéciaux (/, *, parenthèses, &, apostrophes) sont retirés des noms, comme le demande la DGI.</p>`;
   modal('État 301 mensuel – fichier XML pour e-impôts', html, [{label:'Annuler'},{label:'Générer le fichier XML', kind:'primary', run: async w=>{
@@ -11543,7 +11608,7 @@ const itvUserName = id => { const u = S.users.find(x=>x.id===id); return u ? (u.
 const itvTechNames = x => (x.techIds||[]).map(itvUserName).join(', ') || '—';
 const addMonths = (d, n) => { const x = new Date((d||today())+'T12:00:00'), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + (+n||0)); const last = new Date(x.getFullYear(), x.getMonth()+1, 0).getDate(); x.setDate(Math.min(day, last)); return x.toISOString().slice(0,10); };
 function itvTechs(co){ return S.users.filter(u=>u.actif !== false && !u.pending && accessOf(u, co.id) && userHasPerm(u.id, 'itv_tech', co)).sort((a,b)=>String(a.nom||a.login).localeCompare(String(b.nom||b.login))); }
-function itvUsers(co){ return S.users.filter(u=>u.actif !== false && !u.pending && accessOf(u, co.id)).sort((a,b)=>String(a.nom||a.login).localeCompare(String(b.nom||b.login))); }
+function itvUsers(co){ return S.users.filter(u=>u.actif !== false && !u.pending && accessOf(u, co.id) && ['itv_voir','itv_tech','itv_gerer'].some(p=>userHasPerm(u.id, p, co))).sort((a,b)=>String(a.nom||a.login).localeCompare(String(b.nom||b.login))); }
 function itvMine(x){ return (x.techIds||[]).includes(itvMe()); }
 function itvCanEdit(x){ return can('itv_gerer') || (can('itv_tech') && itvMine(x)); }
 function itvClientNom(x){ return x.tiers || tiersById(x.tiersId)?.nom || '—'; }
@@ -13245,6 +13310,7 @@ function idleCheck(){
   if (!UI.ready || !UI.session || !S.securite.loginActif) return;
   if (SESS.u && (currentUser()?.epoch || 0) !== SESS.epoch){ endSession('Session fermée : déconnexion de tous les appareils.'); return; }
   if (SESS.exp && Date.now() > SESS.exp){ endSession('Votre session a expiré : reconnectez-vous.'); return; }
+  if (typeof CALL !== 'undefined' && CALL.cur || typeof GC !== 'undefined' && GC.cur){ IDLE.last = Date.now(); return; }   // appel en cours : jamais de verrouillage
   if (!SESS.rem && Date.now() - IDLE.last > idleMinutes()*60000){
     audit('deconnexion', `Verrouillage automatique après ${idleMinutes()} min d’inactivité (${userLabel()})`, { companyId:'', module:'securite' });
     endSession(`Session verrouillée après ${idleMinutes()} minutes d’inactivité : reconnectez-vous.`);
@@ -13370,6 +13436,15 @@ function onField(e){
     if (['ht','tva','ttc','autres','tauxTva'].includes(f)) d[f] = parseFloat(el.value) || 0;
     else d[f] = el.value;
     if (f==='tauxTva' && d.emise) recalcLines(d, c);
+    /* pièce saisie à la main : TVA proposée au taux de l’entreprise et TTC recalculé tant que l’utilisateur ne les a pas fixés */
+    if (!d.emise && !live && ['ht','tva','autres','ttc'].includes(f)){
+      if (f==='tva') d.tvaFixee = true;
+      if (f==='ttc') d.ttcFixe = true;
+      if (f==='ht' && !d.tvaFixee && !(d.lignes||[]).length && assujEff(c) && !(+d.tva)){ const t = (+d.ht||0) * (+c.tva || 18) / 100; d.tva = c.devise === 'XOF' ? Math.round(t) : round2(t); }
+      if (f!=='ttc' && (!d.ttcFixe || !(+d.ttc))) { d.ttc = round2((+d.ht||0) + (+d.tva||0) + (+d.autres||0)); d.ttcFixe = false; }
+    }
+    if (f==='compteLibelle') d.libFixe = true;
+    if (f==='compte' && !live){ const lib = planLabel(el.value.replace(/\s/g,'')); if (lib && !d.libFixe) d.compteLibelle = lib; }
     if (f==='compte' || f==='compteLibelle'){ d.compteSource = 'manuel'; d.compteDetail = ''; if (f==='compte') d.compte = el.value.replace(/\s/g,''); }
     if (f==='designation' && d.compteSource!=='manuel' && !live){ d.compteSource=''; resolveCompte(d, c); }
     if (live){ updateSide(el.closest('.invcard'), d); return; }
@@ -13554,13 +13629,17 @@ async function msgLoad(){
       MSG.reads = new Map(); (j.reads || []).forEach(r=>msgSetRead(r));
       MSG.max = Math.max(MSG.max, +j.max || 0);
       await Promise.all([...MSG.convs.values()].map(c=>msgOpen(c.last)));
-      MSG.loaded = true; MSG.err = '';
+      MSG.loaded = true; MSG.err = ''; MSG.loadedAt = Date.now();
       msgRosterCheck();
     }catch(e){ if (MSG.co === cid) { MSG.err = e.message || 'Messagerie indisponible.'; MSG.loaded = true; } }
     finally{ if (MSG.loading === p) MSG.loading = null; }
     msgBadges(); msgRefresh(true);
   })();
   return p;
+}
+/* liste des collègues relue avant de choisir un destinataire : un compte créé ou activé depuis l’ouverture apparaît sans recharger la page */
+async function msgFresh(){
+  try{ if (MSG.loading) await MSG.loading; else if (MSG.co && Date.now() - (MSG.loadedAt || 0) > 8000) await msgLoad(); }catch(e){}
 }
 function msgSetRead(r){ let m = MSG.reads.get(r.conv); if (!m) MSG.reads.set(r.conv, m = new Map()); m.set(r.user, Math.max(m.get(r.user) || 0, +r.last || 0)); }
 function msgTick(cid, max){
@@ -13988,7 +14067,7 @@ document.addEventListener('click', async e=>{
     case 'msg-go': b.closest('.toast')?.remove(); msgGo(b.dataset.conv); break;
     case 'msg-open': msgOpenConv(b.dataset.conv); break;
     case 'msg-back': if (MSG.rec) msgRecCancel(); voiceStop(); MSG.emo = null; MSG.open = null; MSG.thread = null; render(); break;
-    case 'msg-new': msgNewModal(); break;
+    case 'msg-new': msgFresh().then(msgNewModal); break;
     case 'msg-older': msgOlder(); break;
     case 'msg-ttl': msgTtlModal(MSG.open); break;
     case 'msg-file': msgShowFile(b.dataset.id); break;
@@ -15220,7 +15299,7 @@ function gcToggle(kind){
 document.addEventListener('click', e=>{
   const b = e.target.closest('[data-act^="msg-gcall"]'); if (!b) return;
   switch (b.dataset.act){
-    case 'msg-gcall': gcPickModal(); break;
+    case 'msg-gcall': msgFresh().then(gcPickModal); break;
     case 'msg-gcall-accept': gcAccept(); break;
     case 'msg-gcall-hang': { const cur = GC.cur; if (!cur) break; if (cur.state === 'ended'){ gcClose(); break; } gcHang(cur, cur.state === 'ringing' ? 'Appel refusé.' : 'Vous avez quitté l’appel.'); break; }
     case 'msg-gcall-close': gcClose(); break;
